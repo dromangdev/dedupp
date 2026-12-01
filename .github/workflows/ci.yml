@@ -15,7 +15,7 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: 'Target GitHub Release tag to attach installers'
+        description: 'Target GitHub Release tag to attach installers (use -linux, -windows or -macos suffix for single-OS release)'
         required: false
         default: 'v0.4.0'
 
@@ -23,13 +23,44 @@ permissions:
   contents: write
 
 jobs:
+  prepare:
+    name: Resolve Target Platforms
+    runs-on: ubuntu-22.04
+    outputs:
+      matrix: ${{ steps.resolve.outputs.matrix }}
+      is_prerelease: ${{ steps.resolve.outputs.is_prerelease }}
+    steps:
+      - name: Determine target OS matrix and release type
+        id: resolve
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TARGET="${{ github.event.inputs.tag_name }}"
+          else
+            TARGET="${{ github.ref_name }}"
+          fi
+
+          if [[ "$TARGET" == *-linux ]]; then
+            echo 'matrix=["ubuntu-22.04"]' >> "$GITHUB_OUTPUT"
+            echo 'is_prerelease=true' >> "$GITHUB_OUTPUT"
+          elif [[ "$TARGET" == *-windows ]]; then
+            echo 'matrix=["windows-latest"]' >> "$GITHUB_OUTPUT"
+            echo 'is_prerelease=true' >> "$GITHUB_OUTPUT"
+          elif [[ "$TARGET" == *-macos ]]; then
+            echo 'matrix=["macos-latest"]' >> "$GITHUB_OUTPUT"
+            echo 'is_prerelease=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'matrix=["macos-latest","windows-latest","ubuntu-22.04"]' >> "$GITHUB_OUTPUT"
+            echo 'is_prerelease=false' >> "$GITHUB_OUTPUT"
+          fi
+
   test:
     name: Unit Tests (${{ matrix.os }})
+    needs: prepare
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest, ubuntu-22.04]
+        os: ${{ fromJson(needs.prepare.outputs.matrix) }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -51,12 +82,12 @@ jobs:
 
   build-desktop:
     name: Build Desktop Bundle (${{ matrix.os }})
-    needs: test
+    needs: [prepare, test]
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest, ubuntu-22.04]
+        os: ${{ fromJson(needs.prepare.outputs.matrix) }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -150,6 +181,7 @@ jobs:
         with:
           tag_name: ${{ github.event.inputs.tag_name || (startsWith(github.ref, 'refs/tags/v') && github.ref_name) || 'v0.4.0' }}
           name: Dedupp ${{ github.event.inputs.tag_name || (startsWith(github.ref, 'refs/tags/v') && github.ref_name) || 'v0.4.0' }}
+          prerelease: ${{ needs.prepare.outputs.is_prerelease == 'true' }}
           generate_release_notes: true
           files: |
             target/release/bundle/dmg/*.dmg
