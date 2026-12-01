@@ -6,8 +6,10 @@ use flate2::Compression;
 use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
+use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use thiserror::Error;
 
 #[derive(Error, Debug)]
@@ -368,24 +370,25 @@ impl EngineDjDatabase {
         }
 
         let backup = self.create_backup()?;
-        let mut conn = Connection::open(&self.db_path)?;
-        conn.execute("PRAGMA foreign_keys = ON;", [])?;
-        let tx = conn.transaction()?;
+        with_staged_sqlite_write(&self.db_path, false, |conn| {
+            conn.execute("PRAGMA foreign_keys = ON;", [])?;
+            let tx = conn.transaction()?;
 
-        for &id in track_ids {
-            // En Engine DJ, eliminar de PlaylistEntity dispara trigger_before_delete_PlaylistEntity
-            // que actualiza nextEntityId para no dejar huecos rotos en la lista enlazada
-            tx.execute("DELETE FROM PlaylistEntity WHERE trackId = ?1", [id])?;
-            let _ = tx.execute("DELETE FROM PreparelistEntity WHERE trackId = ?1", [id]);
-            let _ = tx.execute("DELETE FROM PerformanceData WHERE trackId = ?1", [id]);
-            tx.execute("DELETE FROM Track WHERE id = ?1", [id])?;
-        }
+            for &id in track_ids {
+                // En Engine DJ, eliminar de PlaylistEntity dispara trigger_before_delete_PlaylistEntity
+                // que actualiza nextEntityId para no dejar huecos rotos en la lista enlazada
+                tx.execute("DELETE FROM PlaylistEntity WHERE trackId = ?1", [id])?;
+                let _ = tx.execute("DELETE FROM PreparelistEntity WHERE trackId = ?1", [id]);
+                let _ = tx.execute("DELETE FROM PerformanceData WHERE trackId = ?1", [id]);
+                tx.execute("DELETE FROM Track WHERE id = ?1", [id])?;
+            }
 
-        tx.commit()?;
-        Ok(EngineCleanupResult {
-            purged_count: track_ids.len(),
-            relinked_playlists_count: 0,
-            backup_path: Some(backup.display().to_string()),
+            tx.commit()?;
+            Ok(EngineCleanupResult {
+                purged_count: track_ids.len(),
+                relinked_playlists_count: 0,
+                backup_path: Some(backup.display().to_string()),
+            })
         })
     }
 
@@ -404,97 +407,98 @@ impl EngineDjDatabase {
         }
 
         let backup = self.create_backup()?;
-        let mut conn = Connection::open(&self.db_path)?;
-        conn.execute("PRAGMA foreign_keys = ON;", [])?;
+        with_staged_sqlite_write(&self.db_path, false, |conn| {
+            conn.execute("PRAGMA foreign_keys = ON;", [])?;
 
-        // 1. Mapear todas las pistas de m.db por nombre de archivo y por path
-        let mut path_to_id: HashMap<String, i64> = HashMap::new();
-        let mut fname_to_id: HashMap<String, i64> = HashMap::new();
+            // 1. Mapear todas las pistas de m.db por nombre de archivo y por path
+            let mut path_to_id: HashMap<String, i64> = HashMap::new();
+            let mut fname_to_id: HashMap<String, i64> = HashMap::new();
 
-        {
-            let mut stmt = conn.prepare("SELECT id, path, filename FROM Track")?;
-            let rows = stmt.query_map([], |row| {
-                let id: i64 = row.get(0)?;
-                let path: String = row.get(1)?;
-                let filename: String = row.get(2).unwrap_or_default();
-                Ok((id, path, filename))
-            })?;
+            {
+                let mut stmt = conn.prepare("SELECT id, path, filename FROM Track")?;
+                let rows = stmt.query_map([], |row| {
+                    let id: i64 = row.get(0)?;
+                    let path: String = row.get(1)?;
+                    let filename: String = row.get(2).unwrap_or_default();
+                    Ok((id, path, filename))
+                })?;
 
-            for (id, path, filename) in rows.flatten() {
-                path_to_id.insert(path.replace('\\', "/"), id);
-                if !filename.is_empty() {
-                    fname_to_id.insert(filename, id);
-                }
-            }
-        }
-
-        let mut relinked_playlists = 0;
-        let mut purged_tracks = HashSet::new();
-
-        let tx = conn.transaction()?;
-
-        for (winner_path, discarded_path) in pairs {
-            let win_fname = winner_path.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default();
-            let disc_fname = discarded_path.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default();
-
-            // Buscar IDs en la base de datos
-            let winner_id = fname_to_id.get(&win_fname).copied();
-            let discarded_id = fname_to_id.get(&disc_fname).copied();
-
-            if let (Some(win_id), Some(disc_id)) = (winner_id, discarded_id) {
-                if win_id == disc_id {
-                    continue;
-                }
-
-                // Buscar playlists donde estaba la pista descartada
-                let mut pl_stmt = tx.prepare("SELECT id, listId FROM PlaylistEntity WHERE trackId = ?1")?;
-                let pl_rows: Vec<(i64, i64)> = pl_stmt
-                    .query_map([disc_id], |row| Ok((row.get(0)?, row.get(1)?)))?
-                    .flatten()
-                    .collect();
-
-                for (_entity_id, list_id) in pl_rows {
-                    // Comprobar si la pista ganadora ya está en esa misma playlist
-                    let already_in_pl: bool = tx
-                        .query_row(
-                            "SELECT EXISTS(SELECT 1 FROM PlaylistEntity WHERE listId = ?1 AND trackId = ?2)",
-                            [list_id, win_id],
-                            |row| row.get(0),
-                        )
-                        .unwrap_or(false);
-
-                    if already_in_pl {
-                        // Si ya está, eliminamos la descartada para que no aparezca repetida
-                        tx.execute(
-                            "DELETE FROM PlaylistEntity WHERE listId = ?1 AND trackId = ?2",
-                            [list_id, disc_id],
-                        )?;
-                    } else {
-                        // Si no estaba, re-vinculamos la posición al nuevo track ganador
-                        tx.execute(
-                            "UPDATE PlaylistEntity SET trackId = ?1 WHERE listId = ?2 AND trackId = ?3",
-                            [win_id, list_id, disc_id],
-                        )?;
-                        relinked_playlists += 1;
+                for (id, path, filename) in rows.flatten() {
+                    path_to_id.insert(path.replace('\\', "/"), id);
+                    if !filename.is_empty() {
+                        fname_to_id.insert(filename, id);
                     }
                 }
-
-                // Purgar de Track, PerformanceData, PreparelistEntity
-                let _ = tx.execute("DELETE FROM PreparelistEntity WHERE trackId = ?1", [disc_id]);
-                let _ = tx.execute("DELETE FROM PerformanceData WHERE trackId = ?1", [disc_id]);
-                let _ = tx.execute("DELETE FROM PlaylistEntity WHERE trackId = ?1", [disc_id]);
-                let _ = tx.execute("DELETE FROM Track WHERE id = ?1", [disc_id]);
-
-                purged_tracks.insert(disc_id);
             }
-        }
 
-        tx.commit()?;
+            let mut relinked_playlists = 0;
+            let mut purged_tracks = HashSet::new();
 
-        Ok(EngineCleanupResult {
-            purged_count: purged_tracks.len(),
-            relinked_playlists_count: relinked_playlists,
-            backup_path: Some(backup.display().to_string()),
+            let tx = conn.transaction()?;
+
+            for (winner_path, discarded_path) in pairs {
+                let win_fname = winner_path.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default();
+                let disc_fname = discarded_path.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default();
+
+                // Buscar IDs en la base de datos
+                let winner_id = fname_to_id.get(&win_fname).copied();
+                let discarded_id = fname_to_id.get(&disc_fname).copied();
+
+                if let (Some(win_id), Some(disc_id)) = (winner_id, discarded_id) {
+                    if win_id == disc_id {
+                        continue;
+                    }
+
+                    // Buscar playlists donde estaba la pista descartada
+                    let mut pl_stmt = tx.prepare("SELECT id, listId FROM PlaylistEntity WHERE trackId = ?1")?;
+                    let pl_rows: Vec<(i64, i64)> = pl_stmt
+                        .query_map([disc_id], |row| Ok((row.get(0)?, row.get(1)?)))?
+                        .flatten()
+                        .collect();
+
+                    for (_entity_id, list_id) in pl_rows {
+                        // Comprobar si la pista ganadora ya está en esa misma playlist
+                        let already_in_pl: bool = tx
+                            .query_row(
+                                "SELECT EXISTS(SELECT 1 FROM PlaylistEntity WHERE listId = ?1 AND trackId = ?2)",
+                                [list_id, win_id],
+                                |row| row.get(0),
+                            )
+                            .unwrap_or(false);
+
+                        if already_in_pl {
+                            // Si ya está, eliminamos la descartada para que no aparezca repetida
+                            tx.execute(
+                                "DELETE FROM PlaylistEntity WHERE listId = ?1 AND trackId = ?2",
+                                [list_id, disc_id],
+                            )?;
+                        } else {
+                            // Si no estaba, re-vinculamos la posición al nuevo track ganador
+                            tx.execute(
+                                "UPDATE PlaylistEntity SET trackId = ?1 WHERE listId = ?2 AND trackId = ?3",
+                                [win_id, list_id, disc_id],
+                            )?;
+                            relinked_playlists += 1;
+                        }
+                    }
+
+                    // Purgar de Track, PerformanceData, PreparelistEntity
+                    let _ = tx.execute("DELETE FROM PreparelistEntity WHERE trackId = ?1", [disc_id]);
+                    let _ = tx.execute("DELETE FROM PerformanceData WHERE trackId = ?1", [disc_id]);
+                    let _ = tx.execute("DELETE FROM PlaylistEntity WHERE trackId = ?1", [disc_id]);
+                    let _ = tx.execute("DELETE FROM Track WHERE id = ?1", [disc_id]);
+
+                    purged_tracks.insert(disc_id);
+                }
+            }
+
+            tx.commit()?;
+
+            Ok(EngineCleanupResult {
+                purged_count: purged_tracks.len(),
+                relinked_playlists_count: relinked_playlists,
+                backup_path: Some(backup.display().to_string()),
+            })
         })
     }
 }
@@ -1194,6 +1198,117 @@ pub fn parse_engine_mdb(
 
 /// Inserta o actualiza una playlist y sus pistas en `Engine Library/Database2/m.db`.
 /// Si el archivo SQLite no existe, inicializa el esquema Engine DJ `2.21.2`.
+static ENGINE_STAGE_SEQ: AtomicU64 = AtomicU64::new(1);
+
+fn sqlite_sidecar_path(base: &Path, suffix: &str) -> PathBuf {
+    let mut os = OsString::from(base.as_os_str());
+    os.push(suffix);
+    PathBuf::from(os)
+}
+
+struct StageTempDirGuard(PathBuf);
+
+impl Drop for StageTempDirGuard {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn clear_readonly_if_needed(path: &Path) {
+    if let Ok(meta) = std::fs::metadata(path) {
+        let mut perms = meta.permissions();
+        if perms.readonly() {
+            perms.set_readonly(false);
+            let _ = std::fs::set_permissions(path, perms);
+        }
+    }
+}
+
+/// Stages SQLite writes through a local temporary directory so FAT32/exFAT/macOS FSKit
+/// removable volumes never fail with `SQLITE_READONLY` (`attempt to write a readonly database`)
+/// or stray `-wal`/`-shm` locking issues, then persists a clean `DELETE`-journal `m.db`.
+fn with_staged_sqlite_write<T, F>(
+    db_path: &Path,
+    ensure_schema: bool,
+    f: F,
+) -> Result<T, EngineDjError>
+where
+    F: FnOnce(&mut Connection) -> Result<T, EngineDjError>,
+{
+    if let Some(parent) = db_path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let seq = ENGINE_STAGE_SEQ.fetch_add(1, Ordering::Relaxed);
+    let stage_dir = std::env::temp_dir().join(format!(
+        "dedupp_eng_stage_{}_{}_{}",
+        std::process::id(),
+        nanos,
+        seq
+    ));
+    std::fs::create_dir_all(&stage_dir)?;
+    let _guard = StageTempDirGuard(stage_dir.clone());
+
+    let staged_db = stage_dir.join("m.db");
+    let has_nonempty_db = std::fs::metadata(db_path)
+        .map(|m| m.is_file() && m.len() > 0)
+        .unwrap_or(false);
+    if has_nonempty_db {
+        std::fs::copy(db_path, &staged_db)?;
+        clear_readonly_if_needed(&staged_db);
+        for suffix in ["-wal", "-shm", "-journal"] {
+            let src_sidecar = sqlite_sidecar_path(db_path, suffix);
+            if src_sidecar.is_file() {
+                let dst_sidecar = sqlite_sidecar_path(&staged_db, suffix);
+                let _ = std::fs::copy(&src_sidecar, &dst_sidecar);
+                clear_readonly_if_needed(&dst_sidecar);
+            }
+        }
+    }
+
+    let mut conn = Connection::open(&staged_db)?;
+    let _ = conn.execute_batch(
+        "PRAGMA busy_timeout = 5000; PRAGMA wal_checkpoint(TRUNCATE); PRAGMA journal_mode = DELETE;",
+    );
+
+    if ensure_schema
+        && (table_columns(&conn, "Information").is_empty()
+            || table_columns(&conn, "Track").is_empty()
+            || table_columns(&conn, "Playlist").is_empty()
+            || table_columns(&conn, "PlaylistEntity").is_empty())
+    {
+        conn.execute_batch(ENGINE_2_21_2_DDL)?;
+    }
+
+    let result = f(&mut conn)?;
+
+    let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE); PRAGMA journal_mode = DELETE;");
+    drop(conn);
+
+    clear_readonly_if_needed(db_path);
+    let tmp_dest = sqlite_sidecar_path(db_path, ".dedupp_tmp");
+    clear_readonly_if_needed(&tmp_dest);
+    std::fs::copy(&staged_db, &tmp_dest)?;
+    if std::fs::rename(&tmp_dest, db_path).is_err() {
+        std::fs::copy(&staged_db, db_path)?;
+        let _ = std::fs::remove_file(&tmp_dest);
+    }
+
+    for suffix in ["-wal", "-shm", "-journal"] {
+        let stale = sqlite_sidecar_path(db_path, suffix);
+        if stale.exists() {
+            clear_readonly_if_needed(&stale);
+            let _ = std::fs::remove_file(&stale);
+        }
+    }
+
+    Ok(result)
+}
+
 pub fn upsert_engine_playlist_mdb(
     db_path: &Path,
     playlist_title: &str,
@@ -1201,37 +1316,28 @@ pub fn upsert_engine_playlist_mdb(
     tracks: &[EngineTrackInsertInput],
     db_dir_on_usb: &str,
 ) -> Result<String, EngineDjError> {
-    if let Some(parent) = db_path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let existed = db_path.is_file();
-    let mut conn = Connection::open(db_path)?;
+    with_staged_sqlite_write(db_path, true, |conn| {
+        let db_uuid: String = conn
+            .query_row("SELECT uuid FROM Information LIMIT 1", [], |r| r.get::<_, String>(0))
+            .unwrap_or_default();
+        let db_uuid = if db_uuid.trim().is_empty() {
+            let new_uuid = crate::utils::generate_uuid_v4();
+            conn.execute(
+                "INSERT INTO Information (uuid, schemaVersionMajor, schemaVersionMinor, schemaVersionPatch, currentPlayedIndiciator, lastEditTimeStamp) VALUES (?1, 2, 21, 2, 0, datetime('now'))",
+                rusqlite::params![&new_uuid],
+            )?;
+            new_uuid
+        } else {
+            db_uuid
+        };
 
-    if !existed {
-        conn.execute_batch(ENGINE_2_21_2_DDL)?;
-    }
-
-    let db_uuid: String = conn
-        .query_row("SELECT uuid FROM Information LIMIT 1", [], |r| r.get::<_, String>(0))
-        .unwrap_or_default();
-    let db_uuid = if db_uuid.trim().is_empty() {
-        let new_uuid = crate::utils::generate_uuid_v4();
-        conn.execute(
-            "INSERT INTO Information (uuid, schemaVersionMajor, schemaVersionMinor, schemaVersionPatch, currentPlayedIndiciator, lastEditTimeStamp) VALUES (?1, 2, 21, 2, 0, datetime('now'))",
-            rusqlite::params![&new_uuid],
-        )?;
-        new_uuid
-    } else {
-        db_uuid
-    };
-
-    let mut track_cols = table_columns(&conn, "Track");
-    if !track_cols.contains("quickCues") {
-        let _ = conn.execute("ALTER TABLE Track ADD COLUMN quickCues BLOB", []);
-        track_cols = table_columns(&conn, "Track");
-    }
-    let pl_cols = table_columns(&conn, "Playlist");
-    let pe_cols = table_columns(&conn, "PlaylistEntity");
+        let mut track_cols = table_columns(conn, "Track");
+        if !track_cols.contains("quickCues") {
+            let _ = conn.execute("ALTER TABLE Track ADD COLUMN quickCues BLOB", []);
+            track_cols = table_columns(conn, "Track");
+        }
+        let pl_cols = table_columns(conn, "Playlist");
+        let pe_cols = table_columns(conn, "PlaylistEntity");
 
     let tx = conn.transaction()?;
 
@@ -1532,6 +1638,7 @@ pub fn upsert_engine_playlist_mdb(
 
     tx.commit()?;
     Ok(final_title)
+    })
 }
 
 #[cfg(test)]
@@ -1672,6 +1779,65 @@ mod studio_tests {
 
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn test_engine_mdb_recovers_partial_schema_and_readonly_file() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("dedupp_eng_partial_{nanos}"));
+        let db_dir = dir.join("Engine Library/Database2");
+        std::fs::create_dir_all(&db_dir).unwrap();
+        let db_path = db_dir.join("m.db");
+
+        // Simulate partial m.db interrupted after creating only Information (like failed FAT32 write)
+        {
+            let conn = Connection::open(&db_path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE Information (id INTEGER PRIMARY KEY AUTOINCREMENT, uuid TEXT, schemaVersionMajor INTEGER, schemaVersionMinor INTEGER, schemaVersionPatch INTEGER, currentPlayedIndiciator INTEGER, lastEditTimeStamp TEXT);",
+            )
+            .unwrap();
+        }
+        // Mark read-only permission on the file itself to verify clear_readonly_if_needed
+        let mut perms = std::fs::metadata(&db_path).unwrap().permissions();
+        perms.set_readonly(true);
+        std::fs::set_permissions(&db_path, perms).unwrap();
+
+        let written = upsert_engine_playlist_mdb(
+            &db_path,
+            "Recovered",
+            crate::types::ConflictStrategy::Update,
+            &[EngineTrackInsertInput {
+                usb_path: "HOUSE/Recovered Track.mp3".into(),
+                title: "Recovered Track".into(),
+                artist: "Fisher".into(),
+                album: None,
+                genre: None,
+                bpm: Some(126.0),
+                musical_key: Some("12A".into()),
+                duration_sec: Some(200.0),
+                bitrate_kbps: Some(320),
+                file_size: Some(4_000_000),
+                year: None,
+                comment: None,
+                sample_rate: Some(44100),
+                cue_points: Vec::new(),
+            }],
+            "Engine Library/Database2",
+        )
+        .expect("must recover partial schema & readonly db");
+        assert_eq!(written, "Recovered");
+
+        let parsed = parse_engine_mdb(&db_path, "Engine Library/Database2", None).unwrap();
+        assert_eq!(parsed.playlists.len(), 1);
+        assert_eq!(parsed.tracks.len(), 1);
+        assert_eq!(parsed.tracks[0].usb_path, "HOUSE/Recovered Track.mp3");
+        assert!(!sqlite_sidecar_path(&db_path, "-wal").exists());
+        assert!(!sqlite_sidecar_path(&db_path, "-shm").exists());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
 #[cfg(test)]
@@ -1769,6 +1935,7 @@ mod tests {
         assert_eq!(missing[0].in_playlists, vec!["House"]);
 
         // 2. Re-vincular y purgar duplicados
+        drop(conn);
         let pairs = vec![(file_winner.clone(), file_discard.clone())];
         let cleanup_res = engine_db.relink_and_purge_duplicates(&pairs).unwrap();
         assert_eq!(cleanup_res.purged_count, 1);
@@ -1776,6 +1943,7 @@ mod tests {
         assert!(cleanup_res.backup_path.is_some());
 
         // Comprobar que en PlaylistEntity ahora el trackId es 1 (la ganadora)
+        let conn = Connection::open(&db_file).unwrap();
         let new_track_id: i64 = conn
             .query_row("SELECT trackId FROM PlaylistEntity WHERE id = 10", [], |row| row.get(0))
             .unwrap();

@@ -1415,7 +1415,13 @@ fn find_matching_usb_track<'a>(
         if usb_root.join(&clean).is_file() {
             if let Some(found) = usb_tracks
                 .iter()
-                .find(|u| u.usb_relative_path.as_deref().map(str::to_ascii_lowercase) == Some(clean.to_ascii_lowercase()))
+                .find(|u| {
+                    u.usb_relative_path.as_deref().map(str::to_ascii_lowercase)
+                        == Some(clean.to_ascii_lowercase())
+                        && (track.file_size == 0
+                            || u.file_size == 0
+                            || track.file_size == u.file_size)
+                })
             {
                 return Some(found);
             }
@@ -1424,6 +1430,30 @@ fn find_matching_usb_track<'a>(
     usb_tracks
         .iter()
         .find(|u| tracks_are_equivalent(track, *u))
+}
+
+fn sanitize_usb_relative_path(raw_rel: &str) -> String {
+    let normalized = ensure_usb_relative_path(raw_rel);
+    let raw_segs: Vec<&str> = normalized
+        .split('/')
+        .filter(|s| !s.is_empty() && *s != "." && *s != "..")
+        .collect();
+    if raw_segs.is_empty() {
+        return String::new();
+    }
+    let last_idx = raw_segs.len() - 1;
+    raw_segs
+        .into_iter()
+        .enumerate()
+        .map(|(idx, seg)| {
+            if idx == last_idx {
+                sanitize_filename(seg)
+            } else {
+                sanitize_folder_segment(seg)
+            }
+        })
+        .collect::<Vec<String>>()
+        .join("/")
 }
 
 fn compute_unique_renamed_title(base: &str, existing: &[&StudioPlaylist]) -> String {
@@ -1781,13 +1811,24 @@ fn copy_or_reuse_track_on_usb(
                 return Err(format!("Archivo de audio no disponible: {local_src}"));
             }
             let src_size = src_path.metadata().map(|m| m.len()).unwrap_or(tr.file_size);
-            let artist_dir = sanitize_folder_segment(if tr.artist.trim().is_empty() {
-                "Unknown Artist"
+            let preserved_rel = tr
+                .usb_relative_path
+                .as_deref()
+                .map(sanitize_usb_relative_path)
+                .filter(|p| {
+                    !p.is_empty() && !p.to_ascii_lowercase().starts_with("_dj_usb_sync_backup/")
+                });
+            let desired_rel = if let Some(rel) = preserved_rel {
+                rel
             } else {
-                &tr.artist
-            });
-            let safe_file = sanitize_filename(&tr.filename);
-            let desired_rel = format!("{shared_audio_root}/{artist_dir}/{safe_file}");
+                let artist_dir = sanitize_folder_segment(if tr.artist.trim().is_empty() {
+                    "Unknown Artist"
+                } else {
+                    &tr.artist
+                });
+                let safe_file = sanitize_filename(&tr.filename);
+                format!("{shared_audio_root}/{artist_dir}/{safe_file}")
+            };
             let (dest_rel, was_reused) =
                 resolve_non_colliding_usb_rel(usb_root, &desired_rel, src_size);
             let dest_abs = usb_root.join(&dest_rel);
@@ -2376,9 +2417,21 @@ fn resolve_source_playlist_tracks(
         if track.file_size == 0 {
             track.file_size = valid_src.metadata().map(|m| m.len()).unwrap_or(0);
         }
+        let source_usb_rel = valid_src
+            .strip_prefix(source_usb_root)
+            .ok()
+            .map(|rel| ensure_usb_relative_path(&rel.to_string_lossy()))
+            .filter(|s| !s.is_empty())
+            .or_else(|| {
+                track
+                    .usb_relative_path
+                    .as_deref()
+                    .map(ensure_usb_relative_path)
+                    .filter(|s| !s.is_empty())
+            });
         track.local_path = Some(valid_src.display().to_string());
-        // Clear usb_relative_path so target evaluation checks target_usb_root cleanly
-        track.usb_relative_path = None;
+        // Preserve the relative folder structure from source_usb_root for target placement
+        track.usb_relative_path = source_usb_rel;
         hydrated.push(track);
     }
 
@@ -3043,28 +3096,51 @@ mod tests {
         )
         .unwrap();
 
-        let src_scan = scan_usb_studio(&usb_src).unwrap();
-        assert!(src_scan.existing_playlists.len() >= 2);
+        // Also place a distinct track inside a custom nested source folder and reference it in M3U8 on usb_src
+        let custom_rel = "HOUSE/AMNESIA IBIZA/Fisher - Amnesia Exclusivo.mp3";
+        let custom_abs = usb_src.join(custom_rel);
+        fs::create_dir_all(custom_abs.parent().unwrap()).unwrap();
+        fs::write(&custom_abs, vec![0xDDu8; 2560]).unwrap();
+        let playlists_src_dir = usb_src.join("Playlists");
+        fs::create_dir_all(&playlists_src_dir).unwrap();
+        fs::write(
+            playlists_src_dir.join("Ibiza Custom.m3u8"),
+            format!("#EXTM3U\n#EXTINF:200,Fisher - Amnesia Exclusivo\n../{custom_rel}\n"),
+        )
+        .unwrap();
 
-        // Convert both playlists from Source USB to Destination USB as Rekordbox PDB + M3U8
+        let src_scan = scan_usb_studio(&usb_src).unwrap();
+        assert!(src_scan.existing_playlists.len() >= 3);
+
+        // Convert all Engine DJ, Serato, and M3U8 playlists from Source USB to Destination USB
+        // including EngineDj target to verify SQLite write staging and source folder layout preservation
         let batch: Vec<UsbTransferPlaylistInput> = src_scan
             .existing_playlists
             .iter()
-            .filter(|p| p.format == DjSoftwareId::EngineDj || p.format == DjSoftwareId::Serato)
+            .filter(|p| {
+                matches!(
+                    p.format,
+                    DjSoftwareId::EngineDj | DjSoftwareId::Serato | DjSoftwareId::M3u8
+                )
+            })
             .map(|p| UsbTransferPlaylistInput {
                 id: p.id.clone(),
                 name: p.name.clone(),
                 source_format: p.format,
-                target_formats: vec![DjSoftwareId::RekordboxPdb, DjSoftwareId::M3u8],
+                target_formats: vec![
+                    DjSoftwareId::RekordboxPdb,
+                    DjSoftwareId::EngineDj,
+                    DjSoftwareId::M3u8,
+                ],
                 tracks: p.tracks.clone(),
             })
             .collect();
 
         let analysis = analyze_usb_to_usb_transfer(&usb_src, &usb_dst, &batch).unwrap();
         assert_eq!(analysis.playlist_count, batch.len());
-        assert_eq!(analysis.unique_tracks_count, 3);
+        assert_eq!(analysis.unique_tracks_count, 4);
         assert_eq!(analysis.existing_on_target_count, 0);
-        assert_eq!(analysis.bytes_to_copy, 2048 + 3072 + 4096);
+        assert_eq!(analysis.bytes_to_copy, 2048 + 3072 + 4096 + 2560);
 
         let res = execute_usb_to_usb_transfer(
             &usb_src,
@@ -3078,9 +3154,22 @@ mod tests {
         .unwrap();
 
         assert_eq!(res.exported_playlists, batch.len());
-        // `t_shared` appears in both playlists, so only 3 unique audio files should be copied!
-        assert_eq!(res.copied_audio_files, 3);
+        // `t_shared` appears in Engine+Serato, so 4 unique audio files copied total
+        assert_eq!(res.copied_audio_files, 4);
         assert!(res.reused_audio_files >= 1);
+
+        // Source USB relative folder layout must be preserved rather than rewritten under Contents/<Artist>
+        assert!(
+            usb_dst.join(custom_rel).is_file(),
+            "Expected source USB hierarchy '{}' to be preserved on target USB",
+            custom_rel
+        );
+        assert!(
+            !usb_dst
+                .join("Contents/Fisher/Fisher - Amnesia Exclusivo.mp3")
+                .exists(),
+            "Must not force source-USB tracks into Contents/<Artist>/<File>"
+        );
 
         let dst_scan = scan_usb_studio(&usb_dst).unwrap();
         assert!(dst_scan
@@ -3090,7 +3179,15 @@ mod tests {
         assert!(dst_scan
             .existing_playlists
             .iter()
+            .any(|p| p.name == "Denon Warmup" && p.format == DjSoftwareId::EngineDj));
+        assert!(dst_scan
+            .existing_playlists
+            .iter()
             .any(|p| p.name == "Serato Peak" && p.format == DjSoftwareId::M3u8));
+        assert!(dst_scan
+            .existing_playlists
+            .iter()
+            .any(|p| p.name == "Ibiza Custom" && p.format == DjSoftwareId::EngineDj));
 
         let _ = fs::remove_dir_all(&root);
     }
