@@ -1,6 +1,14 @@
 pub mod engine_dj;
+pub mod harmonic;
+pub mod m3u8;
 pub mod rekordbox;
+pub mod rekordbox_anlz;
+pub mod rekordbox_pdb_codec;
+pub mod rekordbox_xml;
 pub mod serato;
+pub mod traktor;
+pub mod types;
+pub mod utils;
 
 pub use rekordbox::{
     is_rekordbox_running, RekordboxCleanupResult, RekordboxInspector, RekordboxMissingTrack,

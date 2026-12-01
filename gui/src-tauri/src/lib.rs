@@ -1,3 +1,5 @@
+mod studio_commands;
+
 use dedupp_core::{
     group_duplicates, DecisionEngine, DedupeCriterion, DedupeDecision, DiskSpaceInfo,
     DuplicateGroup, SafeActionExecutor, Scanner,
@@ -14,7 +16,13 @@ use serde::{Deserialize, Serialize};
 use std::path::Path;
 #[allow(unused_imports)]
 use std::path::PathBuf;
-use tauri::Emitter;
+use studio_commands::{
+    analyze_studio_export_cmd, check_studio_running_apps_cmd, execute_studio_export_cmd,
+    export_standalone_playlist_cmd, get_track_preview_data_cmd, import_studio_playlist_cmd,
+    inspect_local_audio_files_cmd, pick_audio_files_cmd, pick_playlist_file_cmd,
+    scan_usb_studio_cmd, StudioState,
+};
+use tauri::{DragDropEvent, Emitter, WindowEvent};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EngineStatusInfo {
@@ -723,6 +731,14 @@ async fn sync_rekordbox_duplicates(
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_log::Builder::default().build())
+        .manage(StudioState::new())
+        .on_window_event(|window, event| {
+            if let WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) = event {
+                let raw_paths: Vec<String> =
+                    paths.iter().map(|p| p.display().to_string()).collect();
+                let _ = window.emit("studio-files-dropped", raw_paths);
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             list_available_drives,
             browse_folder,
@@ -740,7 +756,17 @@ pub fn run() {
             check_rekordbox_status,
             get_rekordbox_missing_tracks,
             purge_rekordbox_missing_tracks,
-            sync_rekordbox_duplicates
+            sync_rekordbox_duplicates,
+            scan_usb_studio_cmd,
+            pick_audio_files_cmd,
+            inspect_local_audio_files_cmd,
+            pick_playlist_file_cmd,
+            import_studio_playlist_cmd,
+            analyze_studio_export_cmd,
+            execute_studio_export_cmd,
+            get_track_preview_data_cmd,
+            export_standalone_playlist_cmd,
+            check_studio_running_apps_cmd
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

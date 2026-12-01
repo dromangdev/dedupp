@@ -1,7 +1,12 @@
+use crate::types::{default_cue_color_hex, parse_hex_rgb, rgb_to_hex, StudioCuePoint};
 use chrono::Local;
+use flate2::read::ZlibDecoder;
+use flate2::write::ZlibEncoder;
+use flate2::Compression;
 use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
+use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
 use thiserror::Error;
 
@@ -491,6 +496,1181 @@ impl EngineDjDatabase {
             relinked_playlists_count: relinked_playlists,
             backup_path: Some(backup.display().to_string()),
         })
+    }
+}
+
+// ============================================================================
+// Playlist Studio: Engine DJ SQLite (2.21.2 / 3.x) Full Parser & Upsert Writer
+// ============================================================================
+
+#[derive(Debug, Clone)]
+pub struct EngineTrackRecord {
+    pub id: i64,
+    pub usb_path: String,
+    pub raw_path: String,
+    pub title: String,
+    pub artist: String,
+    pub album: Option<String>,
+    pub genre: Option<String>,
+    pub bpm: Option<f64>,
+    pub musical_key: Option<String>,
+    pub duration_sec: Option<f64>,
+    pub bitrate_kbps: Option<u32>,
+    pub file_size: Option<u64>,
+    pub year: Option<u16>,
+    pub comment: Option<String>,
+    pub origin_track_id: Option<i64>,
+    pub origin_db_uuid: Option<String>,
+    pub cue_points: Vec<StudioCuePoint>,
+}
+
+#[derive(Debug, Clone)]
+pub struct EnginePlaylistRecord {
+    pub id: i64,
+    pub title: String,
+    pub parent_list_id: i64,
+    pub folder_path: String,
+    pub track_ids: Vec<i64>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ParsedEngineDb {
+    pub db_uuid: String,
+    pub schema_major: i64,
+    pub tracks: Vec<EngineTrackRecord>,
+    pub playlists: Vec<EnginePlaylistRecord>,
+}
+
+#[derive(Debug, Clone)]
+pub struct EngineTrackInsertInput {
+    pub usb_path: String,
+    pub title: String,
+    pub artist: String,
+    pub album: Option<String>,
+    pub genre: Option<String>,
+    pub bpm: Option<f64>,
+    pub musical_key: Option<String>,
+    pub duration_sec: Option<f64>,
+    pub bitrate_kbps: Option<u32>,
+    pub file_size: Option<u64>,
+    pub year: Option<u16>,
+    pub comment: Option<String>,
+    pub sample_rate: Option<u32>,
+    pub cue_points: Vec<StudioCuePoint>,
+}
+
+const ENGINE_2_21_2_DDL: &str = r#"
+CREATE TABLE IF NOT EXISTS Information (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    uuid TEXT,
+    schemaVersionMajor INTEGER,
+    schemaVersionMinor INTEGER,
+    schemaVersionPatch INTEGER,
+    currentPlayedIndiciator INTEGER,
+    lastEditTimeStamp TEXT
+);
+CREATE TABLE IF NOT EXISTS AlbumArt (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    hash TEXT,
+    albumArt BLOB
+);
+CREATE TABLE IF NOT EXISTS Track (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    playOrder INTEGER,
+    length INTEGER,
+    bpm INTEGER,
+    year INTEGER,
+    path TEXT,
+    filename TEXT,
+    bitrate INTEGER,
+    bpmAnalyzed REAL,
+    albumArtId INTEGER,
+    fileBytes INTEGER,
+    title TEXT,
+    artist TEXT,
+    album TEXT,
+    genre TEXT,
+    comment TEXT,
+    label TEXT,
+    composer TEXT,
+    remixer TEXT,
+    key INTEGER,
+    rating INTEGER,
+    albumArt TEXT,
+    timeLastPlayed TEXT,
+    isPlayed BOOLEAN,
+    fileType TEXT,
+    isAnalyzed BOOLEAN,
+    dateCreated TEXT,
+    dateAdded TEXT,
+    isAvailable BOOLEAN,
+    isMetadataOfPackedTrackChanged BOOLEAN,
+    isPerfomanceDataOfPackedTrackChanged BOOLEAN,
+    playedIndicator INTEGER,
+    isMetadataImported BOOLEAN,
+    pdbImportKey INTEGER,
+    streamingSource TEXT,
+    uri TEXT,
+    isBeatGridLocked BOOLEAN,
+    originDatabaseUuid TEXT,
+    originTrackId INTEGER,
+    streamingFlags INTEGER,
+    explicitLyrics BOOLEAN,
+    lastEditTime TEXT,
+    trackData BLOB,
+    overviewWaveFormData BLOB,
+    beatData BLOB,
+    quickCues BLOB,
+    loops BLOB
+);
+CREATE TABLE IF NOT EXISTS Playlist (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT,
+    parentListId INTEGER,
+    isPersisted BOOLEAN,
+    nextListId INTEGER,
+    lastEditTime TEXT,
+    isExplicitlyExported BOOLEAN,
+    CONSTRAINT C_NAME_UNIQUE_FOR_PARENT UNIQUE (title, parentListId),
+    CONSTRAINT C_NEXT_LIST_ID_UNIQUE_FOR_PARENT UNIQUE (parentListId, nextListId)
+);
+CREATE TABLE IF NOT EXISTS PlaylistEntity (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    listId INTEGER,
+    trackId INTEGER,
+    databaseUuid TEXT,
+    nextEntityId INTEGER,
+    membershipReference INTEGER,
+    CONSTRAINT C_NAME_UNIQUE_FOR_LIST UNIQUE (listId, databaseUuid, trackId),
+    FOREIGN KEY (listId) REFERENCES Playlist (id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS Pack (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    packId TEXT,
+    changeLogDatabaseUuid TEXT,
+    changeLogId INTEGER,
+    lastEditTime TEXT
+);
+CREATE TABLE IF NOT EXISTS PreparelistEntity (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    trackId INTEGER,
+    trackNumber INTEGER
+);
+CREATE TABLE IF NOT EXISTS Smartlist (
+    listUuid TEXT NOT NULL PRIMARY KEY,
+    title TEXT,
+    parentPlaylistPath TEXT,
+    nextPlaylistPath TEXT,
+    nextListUuid TEXT,
+    rules TEXT,
+    lastEditTime TEXT
+);
+"#;
+
+/// Resuelve una ruta almacenada en `Track.path` (p. ej. `../Music/Track.mp3` relativa a
+/// `Engine Library/Database2`) a una ruta relativa normalizada desde la raíz del USB.
+pub fn resolve_engine_track_usb_path(
+    raw_path: &str,
+    db_dir_on_usb: &str,
+    known_paths_lower: Option<&HashSet<String>>,
+) -> String {
+    let mut cleaned = crate::utils::normalize_path_separators(raw_path);
+    if cleaned.is_empty() {
+        return String::new();
+    }
+
+    let base_norm = crate::utils::normalize_path_separators(db_dir_on_usb);
+    let mut stack: Vec<String> = base_norm
+        .split('/')
+        .filter(|p| !p.is_empty())
+        .map(str::to_string)
+        .collect();
+
+    if cleaned.starts_with('/') {
+        cleaned = cleaned.trim_start_matches('/').to_string();
+        stack.clear();
+    }
+
+    for seg in cleaned.split('/') {
+        if seg.is_empty() || seg == "." {
+            continue;
+        }
+        if seg == ".." {
+            stack.pop();
+        } else {
+            stack.push(seg.to_string());
+        }
+    }
+
+    let candidate = crate::utils::ensure_usb_relative_path(&stack.join("/"));
+    if let Some(known) = known_paths_lower {
+        if known.contains(&candidate.to_ascii_lowercase()) {
+            return candidate;
+        }
+        let stripped = crate::utils::ensure_usb_relative_path(
+            raw_path.replace('\\', "/").trim_start_matches("../"),
+        );
+        if known.contains(&stripped.to_ascii_lowercase()) {
+            return stripped;
+        }
+        let el_candidate =
+            crate::utils::ensure_usb_relative_path(&format!("Engine Library/{stripped}"));
+        if known.contains(&el_candidate.to_ascii_lowercase()) {
+            return el_candidate;
+        }
+    }
+    candidate
+}
+
+/// Convierte una ruta relativa del USB (p. ej. `Engine Library/Music/Tune.mp3`) al path
+/// relativo que Engine DJ espera en `Track.path` respecto al directorio de `m.db`.
+pub fn usb_path_to_engine_db_path(usb_path: &str, db_dir_on_usb: &str) -> String {
+    let target = crate::utils::ensure_usb_relative_path(usb_path);
+    let target_parts: Vec<&str> = target.split('/').filter(|p| !p.is_empty()).collect();
+    let base_norm = crate::utils::ensure_usb_relative_path(db_dir_on_usb);
+    let base_parts: Vec<&str> = base_norm.split('/').filter(|p| !p.is_empty()).collect();
+
+    let mut common = 0usize;
+    while common < target_parts.len()
+        && common < base_parts.len()
+        && target_parts[common].eq_ignore_ascii_case(base_parts[common])
+    {
+        common += 1;
+    }
+
+    let ups = base_parts.len().saturating_sub(common);
+    let mut parts: Vec<String> = vec!["..".to_string(); ups];
+    for p in &target_parts[common..] {
+        parts.push((*p).to_string());
+    }
+    if parts.is_empty() {
+        target
+    } else {
+        parts.join("/")
+    }
+}
+
+fn table_columns(conn: &Connection, table: &str) -> HashSet<String> {
+    let mut cols = HashSet::new();
+    let sql = format!("PRAGMA table_info({table})");
+    if let Ok(mut stmt) = conn.prepare(&sql) {
+        if let Ok(rows) = stmt.query_map([], |row| row.get::<_, String>(1)) {
+            for col in rows.flatten() {
+                cols.insert(col);
+            }
+        }
+    }
+    cols
+}
+
+fn sort_linked_playlist_entities(
+    rows: &[(i64, i64, Option<String>, i64)],
+) -> Vec<(i64, Option<String>)> {
+    if rows.is_empty() {
+        return Vec::new();
+    }
+    let by_id: HashMap<i64, &(i64, i64, Option<String>, i64)> =
+        rows.iter().map(|r| (r.0, r)).collect();
+    let referenced_next: HashSet<i64> = rows.iter().map(|r| r.3).filter(|n| *n > 0).collect();
+
+    let mut ordered = Vec::with_capacity(rows.len());
+    let mut visited = HashSet::new();
+
+    for r in rows {
+        if !referenced_next.contains(&r.0) {
+            let mut cur = Some(r.0);
+            while let Some(cid) = cur {
+                if !visited.insert(cid) {
+                    break;
+                }
+                if let Some(node) = by_id.get(&cid) {
+                    ordered.push((node.1, node.2.clone()));
+                    cur = if node.3 > 0 { Some(node.3) } else { None };
+                } else {
+                    break;
+                }
+            }
+        }
+    }
+    for r in rows {
+        if visited.insert(r.0) {
+            ordered.push((r.1, r.2.clone()));
+        }
+    }
+    ordered
+}
+
+fn q_decompress(blob: &[u8]) -> Option<Vec<u8>> {
+    if blob.len() < 4 {
+        return None;
+    }
+    let expected = u32::from_be_bytes([blob[0], blob[1], blob[2], blob[3]]) as usize;
+    if expected == 0 || expected > 8 * 1024 * 1024 {
+        return None;
+    }
+    let mut decoder = ZlibDecoder::new(&blob[4..]);
+    let mut out = Vec::with_capacity(expected);
+    decoder.read_to_end(&mut out).ok()?;
+    Some(out)
+}
+
+fn q_compress(raw: &[u8]) -> Vec<u8> {
+    let mut encoder = ZlibEncoder::new(Vec::new(), Compression::default());
+    let _ = encoder.write_all(raw);
+    let compressed = encoder.finish().unwrap_or_default();
+    let mut out = Vec::with_capacity(4 + compressed.len());
+    out.extend_from_slice(&(raw.len() as u32).to_be_bytes());
+    out.extend_from_slice(&compressed);
+    out
+}
+
+fn parse_track_data_sample_rate(blob: &[u8]) -> Option<u32> {
+    let raw = q_decompress(blob)?;
+    if raw.len() < 8 {
+        return None;
+    }
+    let sr = f64::from_be_bytes(raw[0..8].try_into().ok()?);
+    if sr.is_finite() && (8000.0..=384000.0).contains(&sr) {
+        Some(sr.round() as u32)
+    } else {
+        None
+    }
+}
+
+/// Encodes up to 8 Hot Cues into Engine DJ `Track.quickCues` (`qCompress` + big-endian frames).
+pub fn encode_engine_quick_cues(cues: &[StudioCuePoint], sample_rate: u32) -> Vec<u8> {
+    let sr = if sample_rate > 0 { sample_rate as f64 } else { 44100.0 };
+    let mut by_slot: HashMap<u8, &StudioCuePoint> = HashMap::new();
+    for cue in cues {
+        if cue.slot <= 7 && cue.position_sec.is_finite() && cue.position_sec >= 0.0 {
+            by_slot.entry(cue.slot).or_insert(cue);
+        }
+    }
+
+    let mut raw = Vec::with_capacity(8 + 8 * 32);
+    raw.extend_from_slice(&8u64.to_be_bytes());
+    for slot in 0u8..8 {
+        if let Some(cue) = by_slot.get(&slot) {
+            let mut label = if cue.name.trim().is_empty() {
+                format!("Cue {}", slot + 1)
+            } else {
+                cue.name.trim().to_string()
+            };
+            while label.len() > 250 {
+                label.pop();
+            }
+            let label_bytes = label.as_bytes();
+            let pos_samples = (cue.position_sec * sr).round().max(0.0);
+            let color_hex = if cue.color.trim().is_empty() {
+                default_cue_color_hex(slot)
+            } else {
+                cue.color.as_str()
+            };
+            let (r, g, b) = parse_hex_rgb(color_hex);
+            let argb = (0xFFu32 << 24) | ((r as u32) << 16) | ((g as u32) << 8) | (b as u32);
+            raw.push(label_bytes.len() as u8);
+            raw.extend_from_slice(label_bytes);
+            raw.extend_from_slice(&pos_samples.to_be_bytes());
+            raw.extend_from_slice(&argb.to_be_bytes());
+        } else {
+            raw.push(0u8);
+            raw.extend_from_slice(&(-1.0f64).to_be_bytes());
+            raw.extend_from_slice(&0u32.to_be_bytes());
+        }
+    }
+    // Flags/footer byte preserved by libdjinterop / Engine OS
+    raw.push(0x01);
+    raw.push(0x00);
+    q_compress(&raw)
+}
+
+/// Decodes Engine DJ `Track.quickCues` BLOB into `StudioCuePoint` entries.
+pub fn decode_engine_quick_cues(blob: &[u8], sample_rate: u32) -> Vec<StudioCuePoint> {
+    let sr = if sample_rate > 0 { sample_rate as f64 } else { 44100.0 };
+    let Some(raw) = q_decompress(blob) else {
+        return Vec::new();
+    };
+    if raw.len() < 8 {
+        return Vec::new();
+    }
+    let count = u64::from_be_bytes(raw[0..8].try_into().unwrap_or([0; 8])).min(16) as usize;
+    let mut off = 8usize;
+    let mut out = Vec::new();
+
+    for idx in 0..count {
+        if off >= raw.len() {
+            break;
+        }
+        let label_len = raw[off] as usize;
+        off += 1;
+        if off + label_len + 12 > raw.len() {
+            break;
+        }
+        let name = String::from_utf8_lossy(&raw[off..off + label_len])
+            .trim()
+            .to_string();
+        off += label_len;
+        let pos_samples = f64::from_be_bytes(raw[off..off + 8].try_into().unwrap_or([0; 8]));
+        off += 8;
+        let argb = u32::from_be_bytes([raw[off], raw[off + 1], raw[off + 2], raw[off + 3]]);
+        off += 4;
+
+        if idx < 8 && pos_samples.is_finite() && pos_samples >= 0.0 {
+            let slot = idx as u8;
+            let r = ((argb >> 16) & 0xFF) as u8;
+            let g = ((argb >> 8) & 0xFF) as u8;
+            let b = (argb & 0xFF) as u8;
+            let color = if (argb >> 24) != 0 && (r != 0 || g != 0 || b != 0) {
+                rgb_to_hex(r, g, b)
+            } else {
+                default_cue_color_hex(slot).to_string()
+            };
+            out.push(StudioCuePoint {
+                slot,
+                position_sec: pos_samples / sr,
+                name,
+                color,
+            });
+        }
+    }
+    out
+}
+
+/// Parsea `Engine Library/Database2/m.db` (o `Engine Library/m.db`) extrayendo pistas, playlists, cues y claves Camelot.
+pub fn parse_engine_mdb(
+    db_path: &Path,
+    db_dir_on_usb: &str,
+    known_paths_lower: Option<&HashSet<String>>,
+) -> Result<ParsedEngineDb, EngineDjError> {
+    let conn = Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+
+    let mut db_uuid = String::new();
+    let mut schema_major = 2i64;
+    if let Ok(mut stmt) = conn.prepare("SELECT uuid, schemaVersionMajor FROM Information LIMIT 1") {
+        if let Ok(mut rows) = stmt.query([]) {
+            if let Ok(Some(row)) = rows.next() {
+                db_uuid = row.get::<_, Option<String>>(0)?.unwrap_or_default();
+                schema_major = row.get::<_, Option<i64>>(1)?.unwrap_or(2);
+            }
+        }
+    }
+
+    let track_cols = table_columns(&conn, "Track");
+    let has_origin =
+        track_cols.contains("originDatabaseUuid") && track_cols.contains("originTrackId");
+    let has_bpm_analyzed = track_cols.contains("bpmAnalyzed");
+    let has_file_bytes = track_cols.contains("fileBytes");
+    let has_comment = track_cols.contains("comment");
+    let has_year = track_cols.contains("year");
+    let has_is_analyzed = track_cols.contains("isAnalyzed");
+    let has_quick_cues = track_cols.contains("quickCues");
+    let has_track_data = track_cols.contains("trackData");
+
+    let sql = format!(
+        "SELECT id, path, filename, title, artist, album, genre, bpm, key, length, bitrate, {}, {}, {}, {}, {}, {}, {}, {} FROM Track",
+        if has_bpm_analyzed { "bpmAnalyzed" } else { "NULL" },
+        if has_file_bytes { "fileBytes" } else { "NULL" },
+        if has_comment { "comment" } else { "NULL" },
+        if has_year { "year" } else { "NULL" },
+        if has_is_analyzed { "isAnalyzed" } else { "NULL" },
+        if has_origin {
+            "originDatabaseUuid, originTrackId"
+        } else {
+            "NULL, NULL"
+        },
+        if has_quick_cues { "quickCues" } else { "NULL" },
+        if has_track_data { "trackData" } else { "NULL" }
+    );
+
+    let mut tracks = Vec::new();
+    let mut track_by_origin: HashMap<(String, i64), i64> = HashMap::new();
+    let mut stmt = conn.prepare(&sql)?;
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        let id: i64 = row.get(0)?;
+        let raw_path: String = row.get::<_, Option<String>>(1)?.unwrap_or_default();
+        let filename: String = row.get::<_, Option<String>>(2)?.unwrap_or_default();
+        let path_input = if raw_path.trim().is_empty() {
+            filename.clone()
+        } else {
+            raw_path.clone()
+        };
+        let usb_path = resolve_engine_track_usb_path(&path_input, db_dir_on_usb, known_paths_lower);
+        let title_raw: String = row.get::<_, Option<String>>(3)?.unwrap_or_default();
+        let artist_raw: String = row.get::<_, Option<String>>(4)?.unwrap_or_default();
+        let album = row
+            .get::<_, Option<String>>(5)?
+            .filter(|s| !s.trim().is_empty());
+        let genre = row
+            .get::<_, Option<String>>(6)?
+            .filter(|s| !s.trim().is_empty());
+        let bpm_int: Option<f64> = row.get::<_, Option<i64>>(7)?.map(|v| v as f64);
+        let bpm_real: Option<f64> = row.get::<_, Option<f64>>(11)?;
+        let bpm = bpm_real
+            .filter(|b| *b > 0.0)
+            .or_else(|| bpm_int.filter(|b| *b > 0.0))
+            .map(|b| (b * 100.0).round() / 100.0);
+        let key_idx: Option<i64> = row.get(8)?;
+        let duration_sec = row
+            .get::<_, Option<i64>>(9)?
+            .filter(|d| *d > 0)
+            .map(|d| d as f64);
+        let bitrate_kbps = row
+            .get::<_, Option<i64>>(10)?
+            .filter(|b| *b > 0)
+            .map(|b| b as u32);
+        let file_size = row
+            .get::<_, Option<i64>>(12)?
+            .filter(|s| *s > 0)
+            .map(|s| s as u64);
+        let comment = row
+            .get::<_, Option<String>>(13)?
+            .filter(|s| !s.trim().is_empty());
+        let year = row
+            .get::<_, Option<i64>>(14)?
+            .filter(|y| *y > 0)
+            .map(|y| y as u16);
+        let is_analyzed = row
+            .get::<_, Option<i64>>(15)?
+            .map(|v| v != 0);
+        let musical_key = Some(crate::harmonic::engine_key_to_camelot(key_idx, is_analyzed))
+            .filter(|s| !s.is_empty());
+        let origin_db_uuid: Option<String> = row.get(16)?;
+        let origin_track_id: Option<i64> = row.get(17)?;
+        let quick_cues_blob: Option<Vec<u8>> = row.get(18)?;
+        let track_data_blob: Option<Vec<u8>> = row.get(19)?;
+        let inferred_sr = track_data_blob
+            .as_deref()
+            .and_then(parse_track_data_sample_rate)
+            .unwrap_or(44100);
+        let cue_points = quick_cues_blob
+            .as_deref()
+            .map(|b| decode_engine_quick_cues(b, inferred_sr))
+            .unwrap_or_default();
+
+        if let (Some(ou), Some(ot)) = (&origin_db_uuid, origin_track_id) {
+            track_by_origin.insert((ou.clone(), ot), id);
+        }
+
+        let fallback_title = if filename.is_empty() {
+            usb_path.rsplit('/').next().unwrap_or("Track").to_string()
+        } else {
+            filename
+        };
+
+        tracks.push(EngineTrackRecord {
+            id,
+            usb_path,
+            raw_path,
+            title: if title_raw.trim().is_empty() {
+                fallback_title
+            } else {
+                title_raw
+            },
+            artist: if artist_raw.trim().is_empty() {
+                "Unknown Artist".to_string()
+            } else {
+                artist_raw
+            },
+            album,
+            genre,
+            bpm,
+            musical_key,
+            duration_sec,
+            bitrate_kbps,
+            file_size,
+            year,
+            comment,
+            origin_track_id,
+            origin_db_uuid,
+            cue_points,
+        });
+    }
+
+    let track_id_set: HashSet<i64> = tracks.iter().map(|t| t.id).collect();
+
+    let pl_cols = table_columns(&conn, "Playlist");
+    let has_persisted = pl_cols.contains("isPersisted");
+    let mut raw_playlists: Vec<(i64, String, i64, bool)> = Vec::new();
+    let pl_sql = format!(
+        "SELECT id, title, parentListId, {} FROM Playlist ORDER BY id ASC",
+        if has_persisted { "isPersisted" } else { "1" }
+    );
+    if let Ok(mut pl_stmt) = conn.prepare(&pl_sql) {
+        if let Ok(mut pl_rows) = pl_stmt.query([]) {
+            while let Ok(Some(row)) = pl_rows.next() {
+                let id: i64 = row.get(0)?;
+                let title: String = row.get::<_, Option<String>>(1)?.unwrap_or_default();
+                let parent_id: i64 = row.get::<_, Option<i64>>(2)?.unwrap_or(0);
+                let persisted: i64 = row.get::<_, Option<i64>>(3)?.unwrap_or(1);
+                raw_playlists.push((id, title, parent_id, persisted != 0));
+            }
+        }
+    }
+
+    let pl_lookup: HashMap<i64, (String, i64)> = raw_playlists
+        .iter()
+        .map(|(id, t, p, _)| (*id, (t.clone(), *p)))
+        .collect();
+
+    let pe_cols = table_columns(&conn, "PlaylistEntity");
+    let has_db_uuid = pe_cols.contains("databaseUuid");
+    let has_next_ent = pe_cols.contains("nextEntityId");
+    let pe_sql = format!(
+        "SELECT id, listId, trackId, {}, {} FROM PlaylistEntity ORDER BY id ASC",
+        if has_db_uuid { "databaseUuid" } else { "NULL" },
+        if has_next_ent { "nextEntityId" } else { "0" }
+    );
+
+    let mut entities_by_list: HashMap<i64, Vec<(i64, i64, Option<String>, i64)>> = HashMap::new();
+    if let Ok(mut pe_stmt) = conn.prepare(&pe_sql) {
+        if let Ok(mut pe_rows) = pe_stmt.query([]) {
+            while let Ok(Some(row)) = pe_rows.next() {
+                let eid: i64 = row.get(0)?;
+                let lid: i64 = row.get(1)?;
+                let tid: i64 = row.get(2)?;
+                let dbuuid: Option<String> = row.get(3)?;
+                let next_eid: i64 = row.get::<_, Option<i64>>(4)?.unwrap_or(0);
+                entities_by_list
+                    .entry(lid)
+                    .or_default()
+                    .push((eid, tid, dbuuid, next_eid));
+            }
+        }
+    }
+
+    let mut playlists = Vec::new();
+    for (pid, title, parent_id, is_persisted) in raw_playlists {
+        if !is_persisted || title.trim().is_empty() {
+            continue;
+        }
+        let ents = entities_by_list.remove(&pid).unwrap_or_default();
+        let ordered = sort_linked_playlist_entities(&ents);
+        let mut resolved_ids = Vec::with_capacity(ordered.len());
+        for (tid, ent_uuid) in ordered {
+            if track_id_set.contains(&tid) {
+                resolved_ids.push(tid);
+            } else if let Some(u) = ent_uuid {
+                if let Some(&mapped_id) = track_by_origin.get(&(u, tid)) {
+                    resolved_ids.push(mapped_id);
+                }
+            }
+        }
+
+        if resolved_ids.is_empty() && pl_lookup.values().any(|(_, p)| *p == pid) {
+            continue;
+        }
+
+        let mut chain = Vec::new();
+        let mut cur = parent_id;
+        let mut guard = 0usize;
+        while cur > 0 && guard < 16 {
+            guard += 1;
+            if let Some((pname, gp)) = pl_lookup.get(&cur) {
+                chain.push(pname.clone());
+                cur = *gp;
+            } else {
+                break;
+            }
+        }
+        chain.reverse();
+
+        playlists.push(EnginePlaylistRecord {
+            id: pid,
+            title,
+            parent_list_id: parent_id,
+            folder_path: chain.join(" / "),
+            track_ids: resolved_ids,
+        });
+    }
+
+    Ok(ParsedEngineDb {
+        db_uuid,
+        schema_major,
+        tracks,
+        playlists,
+    })
+}
+
+/// Inserta o actualiza una playlist y sus pistas en `Engine Library/Database2/m.db`.
+/// Si el archivo SQLite no existe, inicializa el esquema Engine DJ `2.21.2`.
+pub fn upsert_engine_playlist_mdb(
+    db_path: &Path,
+    playlist_title: &str,
+    mode: crate::types::ConflictStrategy,
+    tracks: &[EngineTrackInsertInput],
+    db_dir_on_usb: &str,
+) -> Result<String, EngineDjError> {
+    if let Some(parent) = db_path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let existed = db_path.is_file();
+    let mut conn = Connection::open(db_path)?;
+
+    if !existed {
+        conn.execute_batch(ENGINE_2_21_2_DDL)?;
+    }
+
+    let db_uuid: String = conn
+        .query_row("SELECT uuid FROM Information LIMIT 1", [], |r| r.get::<_, String>(0))
+        .unwrap_or_default();
+    let db_uuid = if db_uuid.trim().is_empty() {
+        let new_uuid = crate::utils::generate_uuid_v4();
+        conn.execute(
+            "INSERT INTO Information (uuid, schemaVersionMajor, schemaVersionMinor, schemaVersionPatch, currentPlayedIndiciator, lastEditTimeStamp) VALUES (?1, 2, 21, 2, 0, datetime('now'))",
+            rusqlite::params![&new_uuid],
+        )?;
+        new_uuid
+    } else {
+        db_uuid
+    };
+
+    let mut track_cols = table_columns(&conn, "Track");
+    if !track_cols.contains("quickCues") {
+        let _ = conn.execute("ALTER TABLE Track ADD COLUMN quickCues BLOB", []);
+        track_cols = table_columns(&conn, "Track");
+    }
+    let pl_cols = table_columns(&conn, "Playlist");
+    let pe_cols = table_columns(&conn, "PlaylistEntity");
+
+    let tx = conn.transaction()?;
+
+    let mut existing_tracks: HashMap<String, i64> = HashMap::new();
+    {
+        let mut stmt = tx.prepare("SELECT id, path FROM Track")?;
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            let tid: i64 = row.get(0)?;
+            let p: String = row.get::<_, Option<String>>(1)?.unwrap_or_default();
+            let resolved = resolve_engine_track_usb_path(&p, db_dir_on_usb, None);
+            existing_tracks.insert(resolved.to_ascii_lowercase(), tid);
+        }
+    }
+
+    let mut target_track_ids = Vec::with_capacity(tracks.len());
+    for t in tracks {
+        let rel = crate::utils::ensure_usb_relative_path(&t.usb_path);
+        let key = rel.to_ascii_lowercase();
+        let engine_key = crate::harmonic::camelot_to_engine_key(t.musical_key.as_deref());
+        if let Some(&tid) = existing_tracks.get(&key) {
+            let mut set_clauses: Vec<String> = Vec::new();
+            let mut uvals: Vec<rusqlite::types::Value> = Vec::new();
+            let mut add_set = |col: &str, val: rusqlite::types::Value| {
+                if track_cols.contains(col) {
+                    let idx = uvals.len() + 1;
+                    set_clauses.push(format!("{col} = ?{idx}"));
+                    uvals.push(val);
+                }
+            };
+            if !t.title.trim().is_empty() {
+                add_set("title", t.title.clone().into());
+            }
+            if !t.artist.trim().is_empty() && t.artist != "Unknown Artist" {
+                add_set("artist", t.artist.clone().into());
+            }
+            if let Some(alb) = t.album.as_deref().filter(|s| !s.trim().is_empty()) {
+                add_set("album", alb.to_string().into());
+            }
+            if let Some(gen) = t.genre.as_deref().filter(|s| !s.trim().is_empty()) {
+                add_set("genre", gen.to_string().into());
+            }
+            if let Some(com) = t.comment.as_deref().filter(|s| !s.trim().is_empty()) {
+                add_set("comment", com.to_string().into());
+            }
+            if let Some(b) = t.bpm.filter(|v| *v > 0.0) {
+                add_set("bpm", (b.round() as i64).into());
+                add_set("bpmAnalyzed", b.into());
+            }
+            if let Some(ek) = engine_key {
+                add_set("key", ek.into());
+            }
+            if let Some(yr) = t.year.filter(|y| *y > 0) {
+                add_set("year", (yr as i64).into());
+            }
+            if !t.cue_points.is_empty() {
+                let blob = encode_engine_quick_cues(&t.cue_points, t.sample_rate.unwrap_or(44100));
+                add_set("quickCues", blob.into());
+            }
+            if !set_clauses.is_empty() {
+                let id_param = uvals.len() + 1;
+                uvals.push(tid.into());
+                let usql = format!(
+                    "UPDATE Track SET {} WHERE id = ?{id_param}",
+                    set_clauses.join(", ")
+                );
+                let _ = tx.execute(&usql, rusqlite::params_from_iter(uvals));
+            }
+            target_track_ids.push(tid);
+            continue;
+        }
+
+        let engine_rel = usb_path_to_engine_db_path(&rel, db_dir_on_usb);
+        let filename = rel.rsplit('/').next().unwrap_or("track.mp3").to_string();
+        let file_type = rel
+            .rsplit('.')
+            .next()
+            .unwrap_or("mp3")
+            .to_ascii_lowercase();
+
+        let mut col_names: Vec<&str> = Vec::new();
+        let mut values: Vec<rusqlite::types::Value> = Vec::new();
+
+        macro_rules! push_col {
+            ($col:expr, $val:expr) => {
+                if track_cols.contains($col) {
+                    col_names.push($col);
+                    values.push($val.into());
+                }
+            };
+        }
+
+        push_col!("path", engine_rel);
+        push_col!("filename", filename);
+        push_col!("title", t.title.clone());
+        push_col!("artist", t.artist.clone());
+        push_col!("album", t.album.clone().unwrap_or_default());
+        push_col!("genre", t.genre.clone().unwrap_or_default());
+        push_col!("comment", t.comment.clone().unwrap_or_default());
+        push_col!("length", t.duration_sec.map(|d| d.round() as i64).unwrap_or(0));
+        push_col!("bpm", t.bpm.map(|b| b.round() as i64).unwrap_or(0));
+        if let Some(b) = t.bpm.filter(|v| *v > 0.0) {
+            push_col!("bpmAnalyzed", b);
+        }
+        if let Some(ek) = engine_key {
+            push_col!("key", ek);
+        }
+        if let Some(br) = t.bitrate_kbps {
+            push_col!("bitrate", br as i64);
+        }
+        if let Some(sz) = t.file_size {
+            push_col!("fileBytes", sz as i64);
+        }
+        if let Some(yr) = t.year {
+            push_col!("year", yr as i64);
+        }
+        if !t.cue_points.is_empty() {
+            let blob = encode_engine_quick_cues(&t.cue_points, t.sample_rate.unwrap_or(44100));
+            push_col!("quickCues", blob);
+        }
+        push_col!("fileType", file_type);
+        push_col!("isAvailable", 1i64);
+        push_col!("isPlayed", 0i64);
+        push_col!("isAnalyzed", 1i64);
+        push_col!("isMetadataImported", 1i64);
+        push_col!("originDatabaseUuid", db_uuid.clone());
+
+        let placeholders: Vec<String> = (1..=col_names.len()).map(|i| format!("?{i}")).collect();
+        let insert_sql = format!(
+            "INSERT INTO Track ({}) VALUES ({})",
+            col_names.join(", "),
+            placeholders.join(", ")
+        );
+        tx.execute(&insert_sql, rusqlite::params_from_iter(values))?;
+        let new_id = tx.last_insert_rowid();
+        existing_tracks.insert(key, new_id);
+        target_track_ids.push(new_id);
+    }
+
+    let mut final_title = playlist_title.trim().to_string();
+    if final_title.is_empty() {
+        final_title = "Setlist".to_string();
+    }
+    if mode == crate::types::ConflictStrategy::Rename {
+        let mut names = HashSet::new();
+        {
+            let mut stmt = tx.prepare("SELECT title FROM Playlist WHERE parentListId = 0")?;
+            let mut rows = stmt.query([])?;
+            while let Some(row) = rows.next()? {
+                if let Ok(Some(t)) = row.get::<_, Option<String>>(0) {
+                    names.insert(t.to_ascii_lowercase());
+                }
+            }
+        }
+        let base = final_title.clone();
+        let mut idx = 2usize;
+        while names.contains(&final_title.to_ascii_lowercase()) {
+            final_title = format!("{base} ({idx})");
+            idx += 1;
+        }
+    }
+
+    let existing_pl_id: Option<i64> = tx
+        .query_row(
+            "SELECT id FROM Playlist WHERE lower(title) = lower(?1) AND parentListId = 0 LIMIT 1",
+            rusqlite::params![&final_title],
+            |r| r.get(0),
+        )
+        .ok();
+
+    let playlist_id = if let Some(pid) = existing_pl_id {
+        pid
+    } else {
+        let has_next_list = pl_cols.contains("nextListId");
+        let temp_next_id = if has_next_list {
+            tx.query_row(
+                "SELECT COALESCE(MIN(nextListId), 0) - 1 FROM Playlist WHERE parentListId = 0",
+                [],
+                |r| r.get::<_, i64>(0),
+            )
+            .unwrap_or(-1)
+            .min(-1)
+        } else {
+            0
+        };
+
+        let mut pcols = vec!["title", "parentListId"];
+        let mut pvals: Vec<rusqlite::types::Value> = vec![final_title.clone().into(), 0i64.into()];
+        if pl_cols.contains("isPersisted") {
+            pcols.push("isPersisted");
+            pvals.push(1i64.into());
+        }
+        if has_next_list {
+            pcols.push("nextListId");
+            pvals.push(temp_next_id.into());
+        }
+        if pl_cols.contains("isExplicitlyExported") {
+            pcols.push("isExplicitlyExported");
+            pvals.push(1i64.into());
+        }
+        let ph: Vec<String> = (1..=pcols.len()).map(|i| format!("?{i}")).collect();
+        let psql = format!(
+            "INSERT INTO Playlist ({}) VALUES ({})",
+            pcols.join(", "),
+            ph.join(", ")
+        );
+        tx.execute(&psql, rusqlite::params_from_iter(pvals))?;
+        let new_pl_id = tx.last_insert_rowid();
+
+        if has_next_list {
+            // Link the previous tail playlist to this new playlist before setting nextListId = 0
+            tx.execute(
+                "UPDATE Playlist SET nextListId = ?1 WHERE parentListId = 0 AND nextListId = 0 AND id != ?1",
+                rusqlite::params![new_pl_id],
+            )?;
+            tx.execute(
+                "UPDATE Playlist SET nextListId = 0 WHERE id = ?1",
+                rusqlite::params![new_pl_id],
+            )?;
+        }
+        new_pl_id
+    };
+
+    let mut final_track_ids = Vec::new();
+    if mode == crate::types::ConflictStrategy::Merge && existing_pl_id.is_some() {
+        let mut stmt = tx.prepare("SELECT id, trackId, databaseUuid, nextEntityId FROM PlaylistEntity WHERE listId = ?1 ORDER BY id ASC")?;
+        let rows: Vec<(i64, i64, Option<String>, i64)> = stmt
+            .query_map(rusqlite::params![playlist_id], |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get::<_, Option<i64>>(3)?.unwrap_or(0),
+                ))
+            })?
+            .flatten()
+            .collect();
+        let ordered = sort_linked_playlist_entities(&rows);
+        let mut seen = HashSet::new();
+        for (tid, _) in ordered {
+            if seen.insert(tid) {
+                final_track_ids.push(tid);
+            }
+        }
+        for tid in target_track_ids {
+            if seen.insert(tid) {
+                final_track_ids.push(tid);
+            }
+        }
+    } else {
+        let mut seen = HashSet::new();
+        for tid in target_track_ids {
+            if seen.insert(tid) {
+                final_track_ids.push(tid);
+            }
+        }
+    }
+
+    tx.execute(
+        "DELETE FROM PlaylistEntity WHERE listId = ?1",
+        rusqlite::params![playlist_id],
+    )?;
+
+    let mut inserted_eids = Vec::with_capacity(final_track_ids.len());
+    for tid in final_track_ids {
+        let mut ecols = vec!["listId", "trackId"];
+        let mut evals: Vec<rusqlite::types::Value> = vec![playlist_id.into(), tid.into()];
+        if pe_cols.contains("databaseUuid") {
+            ecols.push("databaseUuid");
+            evals.push(db_uuid.clone().into());
+        }
+        if pe_cols.contains("nextEntityId") {
+            ecols.push("nextEntityId");
+            evals.push(0i64.into());
+        }
+        if pe_cols.contains("membershipReference") {
+            ecols.push("membershipReference");
+            evals.push(0i64.into());
+        }
+        let ph: Vec<String> = (1..=ecols.len()).map(|i| format!("?{i}")).collect();
+        let esql = format!(
+            "INSERT INTO PlaylistEntity ({}) VALUES ({})",
+            ecols.join(", "),
+            ph.join(", ")
+        );
+        tx.execute(&esql, rusqlite::params_from_iter(evals))?;
+        inserted_eids.push(tx.last_insert_rowid());
+    }
+
+    if pe_cols.contains("nextEntityId") && inserted_eids.len() > 1 {
+        for idx in 0..inserted_eids.len() - 1 {
+            tx.execute(
+                "UPDATE PlaylistEntity SET nextEntityId = ?1 WHERE id = ?2",
+                rusqlite::params![inserted_eids[idx + 1], inserted_eids[idx]],
+            )?;
+        }
+    }
+
+    tx.commit()?;
+    Ok(final_title)
+}
+
+#[cfg(test)]
+mod studio_tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn test_engine_mdb_upsert_and_parse_roundtrip() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("dedupp_eng_studio_{nanos}"));
+        let db_path = dir.join("Engine Library/Database2/m.db");
+
+        let written_name = upsert_engine_playlist_mdb(
+            &db_path,
+            "Warmup",
+            crate::types::ConflictStrategy::Update,
+            &[
+                EngineTrackInsertInput {
+                    usb_path: "Engine Library/Music/Deep.mp3".into(),
+                    title: "Deep".into(),
+                    artist: "Dixon".into(),
+                    album: Some("Innervisions".into()),
+                    genre: Some("Deep House".into()),
+                    bpm: Some(122.0),
+                    musical_key: Some("6A".into()),
+                    duration_sec: Some(360.0),
+                    bitrate_kbps: Some(320),
+                    file_size: Some(14_000_000),
+                    year: Some(2023),
+                    comment: None,
+                    sample_rate: Some(44100),
+                    cue_points: vec![StudioCuePoint {
+                        slot: 0,
+                        position_sec: 16.0,
+                        name: "Intro".into(),
+                        color: "#e8590c".into(),
+                    }],
+                },
+                EngineTrackInsertInput {
+                    usb_path: "Engine Library/Music/Peak.flac".into(),
+                    title: "Peak".into(),
+                    artist: "Âme".into(),
+                    album: None,
+                    genre: Some("Melodic House".into()),
+                    bpm: Some(124.5),
+                    musical_key: Some("7A".into()),
+                    duration_sec: Some(410.0),
+                    bitrate_kbps: Some(1024),
+                    file_size: Some(45_000_000),
+                    year: None,
+                    comment: None,
+                    sample_rate: Some(44100),
+                    cue_points: Vec::new(),
+                },
+            ],
+            "Engine Library/Database2",
+        )
+        .expect("upsert failed");
+        assert_eq!(written_name, "Warmup");
+
+        let parsed =
+            parse_engine_mdb(&db_path, "Engine Library/Database2", None).expect("parse failed");
+        assert_eq!(parsed.tracks.len(), 2);
+        assert_eq!(parsed.tracks[0].usb_path, "Engine Library/Music/Deep.mp3");
+        assert_eq!(parsed.tracks[0].musical_key.as_deref(), Some("6A"));
+        assert_eq!(parsed.tracks[0].cue_points.len(), 1);
+        assert_eq!(parsed.tracks[0].cue_points[0].name, "Intro");
+        assert!((parsed.tracks[0].cue_points[0].position_sec - 16.0).abs() < 0.01);
+        assert_eq!(parsed.tracks[0].cue_points[0].color, "#e8590c");
+        assert_eq!(parsed.playlists.len(), 1);
+        assert_eq!(parsed.playlists[0].title, "Warmup");
+        assert_eq!(parsed.playlists[0].track_ids.len(), 2);
+
+        upsert_engine_playlist_mdb(
+            &db_path,
+            "Warmup",
+            crate::types::ConflictStrategy::Merge,
+            &[EngineTrackInsertInput {
+                usb_path: "Engine Library/Music/Closing.wav".into(),
+                title: "Closing".into(),
+                artist: "Solomun".into(),
+                album: None,
+                genre: None,
+                bpm: Some(125.0),
+                musical_key: Some("8B".into()),
+                duration_sec: Some(390.0),
+                bitrate_kbps: Some(1411),
+                file_size: Some(65_000_000),
+                year: None,
+                comment: None,
+                sample_rate: Some(44100),
+                cue_points: Vec::new(),
+            }],
+            "Engine Library/Database2",
+        )
+        .expect("merge failed");
+
+        let parsed2 = parse_engine_mdb(&db_path, "Engine Library/Database2", None).unwrap();
+        assert_eq!(parsed2.tracks.len(), 3);
+        assert_eq!(parsed2.playlists[0].track_ids.len(), 3);
+
+        // Regression: inserting a second playlist must link nextListId without UNIQUE constraint failure
+        let second_name = upsert_engine_playlist_mdb(
+            &db_path,
+            "Peak Time",
+            crate::types::ConflictStrategy::Update,
+            &[EngineTrackInsertInput {
+                usb_path: "Engine Library/Music/Closing.wav".into(),
+                title: "Closing Edited".into(),
+                artist: "Solomun".into(),
+                album: None,
+                genre: None,
+                bpm: Some(126.0),
+                musical_key: Some("9B".into()),
+                duration_sec: Some(390.0),
+                bitrate_kbps: Some(1411),
+                file_size: Some(65_000_000),
+                year: None,
+                comment: None,
+                sample_rate: Some(44100),
+                cue_points: Vec::new(),
+            }],
+            "Engine Library/Database2",
+        )
+        .expect("second playlist insert failed");
+        assert_eq!(second_name, "Peak Time");
+
+        let parsed3 = parse_engine_mdb(&db_path, "Engine Library/Database2", None).unwrap();
+        assert_eq!(parsed3.playlists.len(), 2);
+        assert_eq!(parsed3.tracks.len(), 3);
+        let closing = parsed3.tracks.iter().find(|t| t.usb_path.ends_with("Closing.wav")).unwrap();
+        assert_eq!(closing.title, "Closing Edited");
+        assert_eq!(closing.musical_key.as_deref(), Some("9B"));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 

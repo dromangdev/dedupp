@@ -6,6 +6,30 @@ El formato está basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1
 
 ---
 
+## [0.4.0] - 2026-12-01
+### Añadido
+- **Playlist Studio & USB (Edición y Sincronización Multi-formato)**:
+  - Nuevo espacio de trabajo para explorar playlists y pistas del USB, importar archivos locales o listas externas (`.m3u8`, `.xml`, `.nml`, `.crate`), analizar conflictos (`Update`, `Merge`, `Rename` con backup automático) y exportar copiando los audios una sola vez.
+  - Exportación e importación nativa en 6 ecosistemas DJ: **Pioneer Rekordbox (`export.pdb` DeviceSQL + `ANLZ0000.DAT`/`.EXT`)**, **Rekordbox XML**, **Denon Engine DJ (`m.db`)**, **Serato DJ (`database V2` + `.crate`)**, **Traktor Pro (`collection.nml`)**, y **VirtualDJ (`database.xml`) / M3U8**.
+  - **Motor Armónico Camelot y Curva Interactiva**: Conversión Camelot (`1A–12B`), ordenación inteligente de setlists (`Orden Armónico`), etiquetas de compatibilidad respecto al Deck (`EXACT`, `REL`, `ADJ`, `SYNC`) y gráfica interactiva BPM/tonalidad con tooltip y clic para preescucha.
+- **Sistema Completo de Hot Cues (1–8)**:
+  - **8 Pads físicos interactivos** en el Deck VFD + botón `+ Cue aquí` y atajos de teclado (`1–8` marcar/saltar, `Shift + 1–8` borrar).
+  - **Banderas interactivas sobre la onda**: arrastrables para ajuste fino de posición y doble clic/botón `✎` para editar nombre, paleta de 8 colores, desplazamiento `±50 ms`, fijado al cursor actual o borrado.
+  - Lectura y escritura real en `ANLZ0000.DAT` (`PCOB`/`PCPT`), `ANLZ0000.EXT` (`PCO2`/`PCP2` con nombre UTF-16BE y color RGB), `rekordbox.xml` (`POSITION_MARK`), `collection.nml` (`CUE_V2`), `VirtualDJ/database.xml` (`Poi`), `Engine DJ m.db` (`Track.quickCues` comprimido zlib) y **Serato DJ** (`GEOB:Serato Markers2` y `Serato Markers_` aplicados únicamente sobre las copias de USB).
+- **Onda PCM Real Espectral de 3 Bandas (`symphonia`) y Zoom `1×–8×`**:
+  - Decodificación PCM real para `.flac`, `.mp3`, `.wav`, `.aiff`, `.m4a`/`.aac`/`.alac` y `.ogg` en 900 segmentos con picos reales, núcleo RMS y separación frecuencial Low/Mid/High (bajos/kicks en naranja-rojo, medios en verde-turquesa, agudos en azul hielo), con caché en memoria por pista.
+  - Zoom `1×`, `2×`, `4×` y `8×` mediante botones o rueda del ratón, tira panorámica superior interactiva en modo zoom, regla de tiempos y tooltip flotante `MM:SS.d`.
+- **Rediseño "Solaris Audio Console" y UX**:
+  - Nueva estética diurna retro-futurista de alto contraste sobre papel cálido y chasis táctil con módulo VFD de alto contraste, control de volumen integrado, filtro en vivo del setlist y adaptatividad mediante `@container` queries y `View Transitions`.
+
+### Corregido & Mejorado
+- **Engine DJ (`m.db`)**: Corregida la cadena enlazada `nextListId` al insertar múltiples playlists (`UNIQUE constraint`) y actualización de metadatos/cues en pistas ya existentes.
+- **Rekordbox PDB / XML / Traktor / VirtualDJ**: Preservación de jerarquías de carpetas, hijos existentes (`TEMPO`, marcas de memoria, `LOUDNESS`) y corrección de `empty_candidate` / guarda de páginas DeviceSQL en `export.pdb`.
+- **Coincidencia de pistas y rutas USB**: Validación estricta por extensión/códec, tamaño y duración (±4 s), prevención de pérdida de pistas sin referencia USB y rutas de respaldo alineadas con las ubicaciones reales.
+- **Servidor HTTP de preescucha en Tauri**: Búsqueda robusta con lectura incremental de cabeceras, soporte de rangos sufijo (`bytes=-N`) y respuesta estándar `416 Range Not Satisfiable`.
+
+---
+
 ## [0.3.0] - 2026-11-15
 ### Añadido
 - **Selector Multi-idioma en Ajustes (i18n)**:

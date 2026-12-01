@@ -3,8 +3,9 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Dedupp - Limpiador Inteligente de Colecciones DJ</title>
+  <title>Dedupp - USB DJ Suite</title>
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="studio.css">
 </head>
 <body>
   <div class="app-container">
@@ -19,8 +20,17 @@
         </span>
         <div class="brand-text">
           <h1>Dedupp</h1>
-          <span class="subtitle">Limpiador de Colecciones DJ</span>
+          <span class="subtitle">USB DJ Suite</span>
         </div>
+      </div>
+
+      <div class="workspace-tabs" id="workspace-tablist" role="tablist" aria-label="Modos de trabajo" data-tauri-drag-region="false">
+        <button type="button" class="ws-tab-btn" id="tab-dedupe" role="tab" aria-selected="true" data-panel="workspace-dedupe">
+          <span class="ws-tab-label">Limpieza &amp; Duplicados</span>
+        </button>
+        <button type="button" class="ws-tab-btn" id="tab-studio" role="tab" aria-selected="false" data-panel="workspace-studio" tabindex="-1">
+          <span class="ws-tab-label">Playlist Studio &amp; USB</span>
+        </button>
       </div>
 
       <div class="header-right" data-tauri-drag-region="false">
@@ -60,6 +70,7 @@
       </div>
     </header>
 
+    <div id="workspace-dedupe" class="workspace-panel" role="tabpanel" aria-labelledby="tab-dedupe">
     <!-- Main controls -->
     <section class="control-panel">
       <div class="control-grid">
@@ -264,6 +275,229 @@
         <div id="results-list" class="decision-list" style="display: none;"></div>
       </div>
     </main>
+    </div>
+
+    <div id="workspace-studio" class="workspace-panel" role="tabpanel" aria-labelledby="tab-studio" hidden>
+      <div class="studio-shell">
+        <!-- USB Telemetry Bay -->
+        <section class="studio-usb-bay">
+          <div class="studio-usb-controls">
+            <label for="studio-usb-select">USB Destino</label>
+            <select id="studio-usb-select" class="mac-select"></select>
+            <button type="button" id="studio-btn-rescan" class="mac-btn">
+              <span class="btn-txt">Reescanear USB</span>
+            </button>
+          </div>
+          <div id="studio-usb-telemetry" class="studio-usb-telemetry">
+            <p class="studio-muted">Selecciona una unidad USB o carpeta para analizar playlists.</p>
+          </div>
+        </section>
+
+        <div id="studio-app-warning" class="studio-app-warning" hidden></div>
+
+        <!-- VFD Fluorescent Waveform Preview Deck -->
+        <section id="studio-vfd-deck" class="studio-vfd-deck" aria-label="Deck de Preescucha Audio">
+          <div class="vfd-media-bay">
+            <div class="vfd-artwork-box">
+              <img id="vfd-artwork" alt="Portada" hidden />
+              <svg class="vfd-cassette-svg" viewBox="0 0 64 42" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                <rect x="2" y="2" width="60" height="38" rx="4" />
+                <line x1="12" y1="34" x2="52" y2="34" />
+                <g id="vfd-reel-left" class="vfd-reel">
+                  <circle cx="20" cy="18" r="7" />
+                  <line x1="20" y1="11" x2="20" y2="25" />
+                  <line x1="13" y1="18" x2="27" y2="18" />
+                </g>
+                <g id="vfd-reel-right" class="vfd-reel">
+                  <circle cx="44" cy="18" r="7" />
+                  <line x1="44" y1="11" x2="44" y2="25" />
+                  <line x1="37" y1="18" x2="51" y2="18" />
+                </g>
+                <rect x="27" y="14" width="10" height="8" rx="1" />
+              </svg>
+            </div>
+            <div class="vfd-meta-block">
+              <div id="vfd-track-title" class="vfd-track-title">DECK VACÍO — SELECCIONA UNA PISTA</div>
+              <div id="vfd-track-artist" class="vfd-track-artist">Haz clic en ▶ en cualquier fila o arrastra archivos</div>
+              <div class="vfd-badges-row">
+                <span id="vfd-bpm" class="vfd-badge-pill">--- BPM</span>
+                <span id="vfd-key" class="vfd-badge-pill vfd-badge-key">KEY --</span>
+                <span class="vfd-time-pill"><span id="vfd-time-elapsed">00:00</span> / <span id="vfd-time-total">00:00</span></span>
+              </div>
+            </div>
+          </div>
+
+          <div class="vfd-wave-center">
+            <div class="vfd-canvases">
+              <canvas id="vfd-waveform-canvas" title="Clic para saltar · Rueda para zoom 1x–8x · Arrastra banderas de cue"></canvas>
+              <canvas id="vfd-vu-canvas" aria-hidden="true"></canvas>
+            </div>
+            <div class="vfd-transport-bar">
+              <button type="button" id="vfd-btn-prev" class="vfd-btn" title="Pista anterior">⏮</button>
+              <button type="button" id="vfd-btn-back15" class="vfd-btn" title="Retroceder 15s (-15s)">-15s</button>
+              <button type="button" id="vfd-btn-play" class="vfd-btn vfd-btn-play" aria-pressed="false" title="Play / Pause (Espacio)">
+                <span class="vfd-play-icon">▶</span>
+              </button>
+              <button type="button" id="vfd-btn-fwd15" class="vfd-btn" title="Avanzar 15s (+15s)">+15s</button>
+              <button type="button" id="vfd-btn-next" class="vfd-btn" title="Siguiente pista">⏭</button>
+              <button type="button" id="vfd-btn-automix" class="vfd-btn vfd-btn-automix" aria-pressed="false" title="Continuar automáticamente con la siguiente pista al terminar">Auto-Mix</button>
+              <div class="vfd-zoom-group" id="vfd-zoom-group" role="group" aria-label="Zoom de forma de onda">
+                <span class="vfd-zoom-tag">ZOOM</span>
+                <button type="button" class="vfd-btn vfd-zoom-btn active" data-wave-zoom="1" aria-pressed="true">1×</button>
+                <button type="button" class="vfd-btn vfd-zoom-btn" data-wave-zoom="2" aria-pressed="false">2×</button>
+                <button type="button" class="vfd-btn vfd-zoom-btn" data-wave-zoom="4" aria-pressed="false">4×</button>
+                <button type="button" class="vfd-btn vfd-zoom-btn" data-wave-zoom="8" aria-pressed="false">8×</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="vfd-pitch-box">
+            <div class="vfd-pitch-top">
+              <span>PITCH</span>
+              <span id="vfd-pitch-val">0.0%</span>
+              <button type="button" id="vfd-pitch-reset" class="mac-btn mac-btn-xs" title="Reset Pitch 0%">0%</button>
+            </div>
+            <input type="range" id="vfd-pitch-slider" min="-10" max="10" step="0.1" value="0" aria-label="Ajuste de Pitch %" />
+            <div class="vfd-vol-row">
+              <label for="vfd-volume-slider">VOL</label>
+              <input type="range" id="vfd-volume-slider" min="0" max="100" step="1" value="90" aria-label="Volumen de preescucha %" />
+              <span id="vfd-volume-val">90%</span>
+            </div>
+          </div>
+
+          <div class="vfd-cues-dock" id="vfd-cues-dock">
+            <div class="vfd-cues-head">
+              <span class="vfd-cues-label">HOT CUES · PADS 1–8</span>
+              <span class="vfd-cues-hint">Clic o teclas 1–8 marcar/saltar · Shift+Clic borrar · Arrastra bandera en onda</span>
+              <button type="button" id="vfd-btn-add-cue" class="vfd-btn vfd-btn-add-cue" title="Añadir Hot Cue en el cursor actual">+ Cue aquí</button>
+            </div>
+            <div id="vfd-cue-pads" class="vfd-cue-pads" role="group" aria-label="Hot Cue Pads 1 a 8"></div>
+            <div id="vfd-cue-editor" class="vfd-cue-editor" hidden>
+              <span id="vfd-cue-editor-badge" class="vfd-cue-editor-badge">PAD 1</span>
+              <input type="text" id="vfd-cue-name-input" class="vfd-cue-name-input" maxlength="32" placeholder="Nombre (Intro, Drop, Break...)" aria-label="Nombre del cue" />
+              <div id="vfd-cue-swatches" class="vfd-cue-swatches" role="group" aria-label="Color del cue"></div>
+              <button type="button" id="vfd-cue-nudge-back" class="vfd-btn vfd-btn-xs" title="-50 ms">-50ms</button>
+              <button type="button" id="vfd-cue-nudge-fwd" class="vfd-btn vfd-btn-xs" title="+50 ms">+50ms</button>
+              <button type="button" id="vfd-cue-snap" class="vfd-btn vfd-btn-xs" title="Mover al cursor de reproducción">Aquí</button>
+              <button type="button" id="vfd-cue-editor-del" class="vfd-btn vfd-btn-xs vfd-btn-danger" title="Borrar cue">Borrar</button>
+              <button type="button" id="vfd-cue-editor-close" class="vfd-btn vfd-btn-xs" title="Cerrar editor">✓</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- 2-Column Main Studio Grid -->
+        <div class="studio-main-grid">
+          <!-- Left Sidebar: Explorer + Target Pads -->
+          <div class="studio-sidebar-col">
+            <section class="studio-card">
+              <div class="studio-explorer-tabs" id="studio-explorer-tablist" role="tablist" aria-label="Explorador del USB">
+                <button type="button" class="exp-tab-btn" id="exp-tab-playlists" data-exp-tab="playlists" role="tab" aria-selected="true" data-panel="exp-panel-playlists">Listas</button>
+                <button type="button" class="exp-tab-btn" id="exp-tab-tracks" data-exp-tab="tracks" role="tab" aria-selected="false" data-panel="exp-panel-tracks" tabindex="-1">Pistas USB</button>
+                <button type="button" class="exp-tab-btn" id="exp-tab-map" data-exp-tab="map" role="tab" aria-selected="false" data-panel="exp-panel-map" tabindex="-1">Mapa USB</button>
+              </div>
+
+              <div id="exp-panel-playlists" class="explorer-pane" role="tabpanel" aria-labelledby="exp-tab-playlists">
+                <input type="search" id="studio-search-playlists" class="studio-search-input" placeholder="Filtrar playlists existentes en el USB..." />
+                <div id="studio-explorer-playlists" class="explorer-scroll"></div>
+              </div>
+
+              <div id="exp-panel-tracks" class="explorer-pane" role="tabpanel" aria-labelledby="exp-tab-tracks" hidden>
+                <input type="search" id="studio-search-usb-tracks" class="studio-search-input" placeholder="Buscar pistas, artista o tonalidad..." />
+                <div id="studio-explorer-tracks" class="explorer-scroll"></div>
+              </div>
+
+              <div id="exp-panel-map" class="explorer-pane" role="tabpanel" aria-labelledby="exp-tab-map" hidden>
+                <div id="studio-explorer-map"></div>
+              </div>
+            </section>
+
+            <section class="studio-card">
+              <div class="studio-pad-header">
+                <strong style="font-size:12.5px;">Formatos DJ de Destino en USB</strong>
+              </div>
+              <div id="studio-format-pads" class="studio-pads-grid"></div>
+              <div class="studio-export-footer">
+                <label class="mac-checkbox engine-sync-label">
+                  <input type="checkbox" id="studio-backup-check" checked />
+                  <span class="mac-checkbox-custom"></span>
+                  <span id="studio-backup-label">Backup automático antes de escribir (_dj_usb_sync_backup)</span>
+                </label>
+                <button type="button" id="studio-btn-export" class="studio-btn-primary">
+                  <span class="btn-txt">Analizar y Exportar al USB</span>
+                </button>
+                <div class="studio-standalone-row">
+                  <span>Exportar suelto:</span>
+                  <button type="button" class="mac-btn mac-btn-xs" data-standalone-ext="m3u8">.M3U8</button>
+                  <button type="button" class="mac-btn mac-btn-xs" data-standalone-ext="xml">.XML</button>
+                  <button type="button" class="mac-btn mac-btn-xs" data-standalone-ext="nml">.NML</button>
+                  <button type="button" class="mac-btn mac-btn-xs" data-standalone-ext="crate">.CRATE</button>
+                </div>
+              </div>
+            </section>
+          </div>
+
+          <!-- Right Column: Active Playlist Editor -->
+          <section class="studio-card">
+            <div class="studio-editor-header">
+              <input type="text" id="studio-playlist-title" class="studio-title-input" value="Mi Setlist DJ" placeholder="Nombre de la playlist..." aria-label="Nombre de la playlist" />
+              <input type="search" id="studio-filter-setlist" class="studio-search-input studio-setlist-filter" placeholder="Filtrar setlist..." aria-label="Filtrar pistas del setlist" />
+              <div id="studio-playlist-stats" class="studio-stats-pill">0 pistas · 00:00 · 0 B · -- BPM</div>
+            </div>
+
+            <div class="studio-editor-toolbar">
+              <button type="button" id="studio-btn-add-audio" class="mac-btn">
+                <span class="btn-txt">Añadir canciones</span>
+              </button>
+              <button type="button" id="studio-btn-import-pl" class="mac-btn">
+                <span class="btn-txt">Importar lista</span>
+              </button>
+              <button type="button" id="studio-btn-harmonic-sort" class="mac-btn" title="Ordenar por rueda Camelot + BPM compatible">
+                <span class="btn-txt">Orden Armónico</span>
+              </button>
+              <button type="button" id="studio-btn-dedupe-pl" class="mac-btn">
+                <span class="btn-txt">Quitar duplicados</span>
+              </button>
+              <button type="button" id="studio-btn-clear-pl" class="mac-btn">
+                <span class="btn-txt">Vaciar</span>
+              </button>
+            </div>
+
+            <div class="studio-curve-wrap">
+              <canvas id="studio-energy-canvas" aria-label="Curva de BPM y armonía Camelot"></canvas>
+              <div id="studio-curve-tooltip" class="studio-curve-tooltip" hidden></div>
+            </div>
+
+            <div id="studio-dropzone" class="studio-dropzone" tabindex="0" role="button">
+              ➕ Arrastra archivos o carpetas de audio desde Finder/Explorador o haz clic aquí para añadir pistas
+            </div>
+
+            <div class="studio-table-scroll" role="region" aria-label="Pistas de la playlist" tabindex="0">
+              <table id="studio-playlist-table">
+                <thead>
+                  <tr>
+                    <th scope="col" aria-label="Orden manual"></th>
+                    <th scope="col" data-sort-col="1" data-type="number"><button type="button" class="th-sort-btn">#</button></th>
+                    <th scope="col" aria-label="Preescuchar"></th>
+                    <th scope="col" data-sort-col="3" data-type="string"><button type="button" class="th-sort-btn">Pista / Artista</button></th>
+                    <th scope="col" data-sort-col="4" data-type="number"><button type="button" class="th-sort-btn">BPM</button></th>
+                    <th scope="col" data-sort-col="5" data-type="string"><button type="button" class="th-sort-btn">Clave</button></th>
+                    <th scope="col" data-sort-col="6" data-type="number"><button type="button" class="th-sort-btn">Duración</button></th>
+                    <th scope="col" data-sort-col="7" data-type="number"><button type="button" class="th-sort-btn">Estado</button></th>
+                    <th scope="col">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody id="studio-playlist-tbody"></tbody>
+              </table>
+              <div id="studio-playlist-empty" class="studio-empty-state">
+                <p id="studio-playlist-empty-text">Arrastra archivos de audio aquí o carga una playlist del USB para empezar.</p>
+              </div>
+            </div>
+
+            <div id="studio-live-status" class="studio-sr-only" role="status" aria-live="polite"></div>
+          </section>
+        </div>
+      </div>
+    </div>
 
     <!-- Bottom Notification Toast / Status -->
     <footer class="status-bar" id="status-bar">
@@ -620,6 +854,101 @@
     </div>
   </div>
 
+  <!-- Playlist Studio: Editor de Pista (<dialog> nativo) -->
+  <dialog id="studio-track-dialog" class="studio-dialog" aria-labelledby="edit-track-heading">
+    <div class="studio-dialog-head">
+      <h3 id="edit-track-heading">Editar Metadatos de Pista</h3>
+      <button type="button" id="edit-track-close" class="modal-close-btn" aria-label="Cerrar">✕</button>
+    </div>
+    <form id="edit-track-form">
+      <div class="studio-dialog-body">
+        <div class="studio-form-grid">
+          <label class="studio-form-field">
+            <span>Título</span>
+            <input type="text" id="edit-track-title" autofocus required />
+          </label>
+          <label class="studio-form-field">
+            <span>Artista</span>
+            <input type="text" id="edit-track-artist" required />
+          </label>
+          <label class="studio-form-field">
+            <span>Álbum</span>
+            <input type="text" id="edit-track-album" />
+          </label>
+          <label class="studio-form-field">
+            <span>Género</span>
+            <input type="text" id="edit-track-genre" />
+          </label>
+          <label class="studio-form-field">
+            <span>BPM</span>
+            <div class="bpm-input-row">
+              <input type="number" step="0.01" min="20" max="300" id="edit-track-bpm" style="flex:1" />
+              <button type="button" id="edit-track-tap-bpm" class="mac-btn">Tap BPM</button>
+            </div>
+          </label>
+          <label class="studio-form-field">
+            <span>Clave Musical (Camelot / Estándar)</span>
+            <input type="text" id="edit-track-key" placeholder="Ej. 8A o Am" />
+          </label>
+          <label class="studio-form-field">
+            <span>Año</span>
+            <input type="number" min="1900" max="2099" id="edit-track-year" />
+          </label>
+          <label class="studio-form-field">
+            <span>Comentario</span>
+            <input type="text" id="edit-track-comment" />
+          </label>
+        </div>
+      </div>
+      <div class="studio-dialog-foot">
+        <button type="button" id="edit-track-cancel" class="mac-btn">Cancelar</button>
+        <button type="submit" id="edit-track-save" class="mac-btn mac-btn-primary">Guardar cambios</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Playlist Studio: Revisión de Conflictos (<dialog> nativo) -->
+  <dialog id="studio-conflict-dialog" class="studio-dialog" aria-labelledby="studio-conflict-title">
+    <div class="studio-dialog-head">
+      <h3 id="studio-conflict-title">Revisión Previa y Resolución de Conflictos</h3>
+      <button type="button" id="conflict-close" class="modal-close-btn" aria-label="Cerrar">✕</button>
+    </div>
+    <div class="studio-dialog-body">
+      <div id="conflict-transfer-summary" class="engine-safety-note"></div>
+      <div id="conflict-dialog-body" style="display:flex;flex-direction:column;gap:8px;"></div>
+    </div>
+    <div class="studio-dialog-foot">
+      <button type="button" id="conflict-cancel" class="mac-btn" autofocus>Cancelar</button>
+      <button type="button" id="conflict-confirm" class="mac-btn mac-btn-primary">Confirmar y Exportar al USB</button>
+    </div>
+  </dialog>
+
+  <!-- Playlist Studio: Progreso de Exportación (<dialog> nativo) -->
+  <dialog id="studio-progress-dialog" class="studio-dialog" aria-labelledby="studio-progress-title">
+    <div class="studio-dialog-head">
+      <h3 id="studio-progress-title">Exportación Multi-Formato al USB</h3>
+    </div>
+    <div class="studio-dialog-body">
+      <div class="modal-progress-text" style="display:flex;justify-content:space-between;">
+        <span id="studio-progress-msg">Preparando…</span>
+        <strong id="studio-progress-count">0 / 0</strong>
+      </div>
+      <div class="progress-track">
+        <div class="progress-fill" id="studio-progress-fill" style="width: 0%;"></div>
+      </div>
+      <div id="studio-progress-result" hidden></div>
+    </div>
+    <div class="studio-dialog-foot">
+      <button type="button" id="studio-progress-close" class="mac-btn mac-btn-primary" disabled>Cerrar</button>
+    </div>
+  </dialog>
+
+  <!-- Región de Notificaciones Top-Layer -->
+  <div id="studio-toast-region" class="studio-toast-region" role="region" aria-label="Notificaciones">
+    <div id="studio-toast-sr" class="studio-sr-only" aria-live="polite" aria-atomic="true"></div>
+  </div>
+
   <script src="app.js"></script>
+  <script type="module" src="studio.js"></script>
 </body>
 </html>

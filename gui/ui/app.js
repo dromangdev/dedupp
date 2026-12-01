@@ -710,6 +710,7 @@ function applyAppLanguage(lang) {
   if (currentDecisions && currentDecisions.length > 0) {
     renderDecisions(currentDecisions);
   }
+  window.dispatchEvent(new CustomEvent("dedupp-lang-changed", { detail: { lang } }));
 }
 
 let soundSettings = {
@@ -1201,6 +1202,7 @@ async function loadDrives(preselectPath = null) {
       updateStorageWidget(defaultVal);
       checkEngineDjStatus(defaultVal);
       checkRekordboxStatus(defaultVal);
+      window.dispatchEvent(new CustomEvent("dedupp-root-changed", { detail: { path: defaultVal } }));
     }
 
     appendLog(`Unidades detectadas: ${drives.map(d => d.label).join(", ")}`);
@@ -1218,6 +1220,7 @@ driveSelect.addEventListener("change", () => {
   updateStorageWidget(currentRootPath);
   checkEngineDjStatus(currentRootPath);
   checkRekordboxStatus(currentRootPath);
+  window.dispatchEvent(new CustomEvent("dedupp-root-changed", { detail: { path: currentRootPath } }));
 });
 
 // Botón refrescar unidades USB
@@ -1255,6 +1258,7 @@ btnBrowseFolder.addEventListener("click", async () => {
       updateStorageWidget(selected);
       checkEngineDjStatus(selected);
       checkRekordboxStatus(selected);
+      window.dispatchEvent(new CustomEvent("dedupp-root-changed", { detail: { path: selected } }));
     } else {
       statusMsg.innerText = "Selección cancelada.";
     }
@@ -1329,8 +1333,8 @@ function renderDecisions(decisions) {
         <span class="status-pill pill-keep">CONSERVAR</span>
       </td>
       <td>
-        <strong style="color: #fff; font-size: 12.5px;">${escapeHtml(k.filename)}</strong>
-        <div style="font-size: 11px; color: var(--text-tertiary); word-break: break-all; margin-top: 2px;">
+        <strong class="track-keep-name">${escapeHtml(k.filename)}</strong>
+        <div class="track-file-path">
           ${escapeHtml(k.path)}
         </div>
       </td>
@@ -1362,11 +1366,11 @@ function renderDecisions(decisions) {
           <span class="status-pill pill-discard">ELIMINAR</span>
         </td>
         <td>
-          <strong style="color: rgba(255,255,255,0.85); font-size: 12.5px;">${escapeHtml(d.filename)}</strong>
-          <div style="font-size: 11px; color: #ff8a80; margin-top: 2px;">
+          <strong class="track-discard-name">${escapeHtml(d.filename)}</strong>
+          <div class="track-discard-reason">
             Motivo: ${escapeHtml(disc.reason)}
           </div>
-          <div style="font-size: 11px; color: var(--text-quaternary); word-break: break-all; margin-top: 2px;">
+          <div class="track-file-path">
             ${escapeHtml(d.path)}
           </div>
         </td>
@@ -1736,6 +1740,7 @@ btnApplyQuarantine.addEventListener("click", () => {
 
       // Reproducir el efecto de sonido configurado
       playDedupeSound();
+      window.dispatchEvent(new CustomEvent("dedupp-usb-mutated"));
 
       let djDetailHtml = "";
       if (engineSyncResult && (engineSyncResult.relinked_playlists_count > 0 || engineSyncResult.purged_count > 0)) {
@@ -2154,6 +2159,7 @@ if (btnConfirmPurgeEngine) {
 
       // Refrescar contador
       loadEngineMissingSummary(currentRootPath);
+      window.dispatchEvent(new CustomEvent("dedupp-usb-mutated"));
     } catch (err) {
       console.error("Error al purgar Engine DJ:", err);
       enginePurgeProgress.style.display = "none";
@@ -2387,6 +2393,7 @@ if (btnConfirmPurgeRekordbox) {
 
       // Refrescar contador
       loadRekordboxMissingSummary(currentRootPath);
+      window.dispatchEvent(new CustomEvent("dedupp-usb-mutated"));
     } catch (err) {
       console.error("Error al purgar Rekordbox:", err);
       rekordboxPurgeProgress.style.display = "none";
@@ -2483,5 +2490,33 @@ function initWindowDragging() {
     }
   });
 }
+
+window.DeduppBridge = {
+  invoke,
+  getCurrentRootPath: () => currentRootPath,
+  setRootPath: (nextPath) => {
+    if (!nextPath) return;
+    currentRootPath = nextPath;
+    if (driveSelect && [...driveSelect.options].some((o) => o.value === nextPath)) {
+      driveSelect.value = nextPath;
+    }
+    if (currentPathText) currentPathText.innerText = nextPath;
+    updateStorageWidget(nextPath);
+    checkEngineDjStatus(nextPath);
+    checkRekordboxStatus(nextPath);
+  },
+  getCurrentLang: () => (soundSettings && soundSettings.language) || "es",
+  t,
+  appendLog,
+  playDedupeSound,
+  escapeHtml,
+  refreshCurrentUsb: () => {
+    if (currentRootPath) {
+      updateStorageWidget(currentRootPath);
+      checkEngineDjStatus(currentRootPath);
+      checkRekordboxStatus(currentRootPath);
+    }
+  },
+};
 
 window.addEventListener("DOMContentLoaded", initApp);

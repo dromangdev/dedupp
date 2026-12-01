@@ -11,14 +11,14 @@ Los paquetes oficiales para Linux están disponibles directamente para descargar
 ### Opción A: Paquete Universal AppImage (Recomendado)
 Funciona en prácticamente cualquier distribución Linux moderna sin necesidad de instalación formal:
 
-1. Descarga el archivo [📦 **`Dedupp_0.3.0_amd64.AppImage`**](https://github.com/dromangdev/dedupp/releases/download/v0.3.0/Dedupp_0.3.0_amd64.AppImage).
+1. Descarga el archivo [📦 **`Dedupp_0.4.0_amd64.AppImage`**](https://github.com/dromangdev/dedupp/releases/download/v0.4.0/Dedupp_0.4.0_amd64.AppImage).
 2. Otorga permisos de ejecución:
    ```bash
-   chmod +x Dedupp_0.3.0_amd64.AppImage
+   chmod +x Dedupp_0.4.0_amd64.AppImage
    ```
 3. Ejecútalo haciendo doble clic o desde la terminal:
    ```bash
-   ./Dedupp_0.3.0_amd64.AppImage
+   ./Dedupp_0.4.0_amd64.AppImage
    ```
 
 > [!TIP]
@@ -35,20 +35,20 @@ Funciona en prácticamente cualquier distribución Linux moderna sin necesidad d
 ### Opción B: Paquete Debian / Ubuntu (`.deb`)
 Para sistemas basados en Debian, Ubuntu, Linux Mint o Pop!_OS:
 
-1. Descarga [📦 **`Dedupp_0.3.0_amd64.deb`**](https://github.com/dromangdev/dedupp/releases/download/v0.3.0/Dedupp_0.3.0_amd64.deb).
+1. Descarga [📦 **`Dedupp_0.4.0_amd64.deb`**](https://github.com/dromangdev/dedupp/releases/download/v0.4.0/Dedupp_0.4.0_amd64.deb).
 2. Instálalo con tu gestor de paquetes favorito o por terminal:
    ```bash
-   sudo dpkg -i Dedupp_0.3.0_amd64.deb || sudo apt-get install -f
+   sudo dpkg -i Dedupp_0.4.0_amd64.deb || sudo apt-get install -f
    ```
 3. Dedupp aparecerá en tu lanzador de aplicaciones de GNOME, KDE o XFCE.
 
 ### Opción C: Binario standalone de terminal CLI (Recomendado para servidores o terminal)
 Binario ultraligero compilado en Rust nativo, sin dependencias de WebKit ni entorno gráfico:
 
-1. Descarga [📦 **`dedupp_0.3.0_linux_amd64.tar.gz`**](https://github.com/dromangdev/dedupp/releases/download/v0.3.0/dedupp_0.3.0_linux_amd64.tar.gz).
+1. Descarga [📦 **`dedupp_0.4.0_linux_amd64.tar.gz`**](https://github.com/dromangdev/dedupp/releases/download/v0.4.0/dedupp_0.4.0_linux_amd64.tar.gz).
 2. Descomprime y ejecuta:
    ```bash
-   tar -xzvf dedupp_0.3.0_linux_amd64.tar.gz
+   tar -xzvf dedupp_0.4.0_linux_amd64.tar.gz
    ./dedupp --help
    ```
 3. *(Opcional)* Instalarlo en `/usr/local/bin`:

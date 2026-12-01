@@ -1,11 +1,25 @@
 use chrono::{DateTime, Utc};
+use dj_libraries::serato::{
+    build_serato_markers2_payload, build_serato_markers_v1_payload, parse_serato_markers2_payload,
+    parse_serato_markers_v1_payload,
+};
+use dj_libraries::types::StudioCuePoint;
 use dj_libraries::TrackDjInfo;
+use lofty::config::{ParseOptions, WriteOptions};
 use lofty::file::{AudioFile, TaggedFileExt};
+use lofty::id3::v2::{BinaryFrame, Frame, FrameId, GeneralEncapsulatedObject, Id3v2Tag};
+use lofty::iff::aiff::AiffFile;
+use lofty::iff::wav::WavFile;
+use lofty::mpeg::MpegFile;
 use lofty::probe::Probe;
-use lofty::tag::Accessor;
+use lofty::tag::{Accessor, ItemKey, TagExt};
+use lofty::TextEncoding;
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 use thiserror::Error;
 
 #[derive(Error, Debug)]
@@ -152,4 +166,703 @@ fn calculate_tier(
     } else {
         AudioFormatTier::LossyLow
     }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtendedAudioTags {
+    pub title: Option<String>,
+    pub artist: Option<String>,
+    pub album: Option<String>,
+    pub genre: Option<String>,
+    pub bpm: Option<f64>,
+    pub musical_key: Option<String>,
+    pub duration_sec: u32,
+    pub bitrate_kbps: u32,
+    pub sample_rate_hz: u32,
+    pub year: u16,
+    pub comment: Option<String>,
+    pub file_size: u64,
+    pub artwork_data_url: Option<String>,
+    pub cue_points: Vec<StudioCuePoint>,
+}
+
+fn encode_base64(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(((input.len() + 2) / 3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0] as usize;
+        let b1 = if chunk.len() > 1 { chunk[1] as usize } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as usize } else { 0 };
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[(triple >> 18) & 0x3f] as char);
+        out.push(TABLE[(triple >> 12) & 0x3f] as char);
+        out.push(if chunk.len() > 1 {
+            TABLE[(triple >> 6) & 0x3f] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            TABLE[triple & 0x3f] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
+
+pub fn read_extended_audio_tags(path: &Path, include_artwork: bool) -> ExtendedAudioTags {
+    let file_size = fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+    let Ok(tagged_file) = Probe::open(path).and_then(|p| p.read()) else {
+        return ExtendedAudioTags {
+            file_size,
+            ..Default::default()
+        };
+    };
+
+    let props = tagged_file.properties();
+    let duration_sec = props.duration().as_secs_f64().round() as u32;
+    let bitrate_kbps = props.audio_bitrate().unwrap_or(0);
+    let sample_rate_hz = props.sample_rate().unwrap_or(44100);
+
+    let tag = tagged_file.primary_tag().or_else(|| tagged_file.first_tag());
+    let title = tag
+        .and_then(|t| t.title())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let artist = tag
+        .and_then(|t| t.artist())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let album = tag
+        .and_then(|t| t.album())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let genre = tag
+        .and_then(|t| t.genre())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let comment = tag
+        .and_then(|t| t.comment())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let year = tag.and_then(|t| t.year()).unwrap_or(0) as u16;
+
+    let bpm = tag
+        .and_then(|t| {
+            t.get_string(&ItemKey::Bpm)
+                .or_else(|| t.get_string(&ItemKey::IntegerBpm))
+        })
+        .and_then(|s| s.trim().replace(',', ".").parse::<f64>().ok())
+        .filter(|b| *b > 20.0 && *b < 300.0)
+        .map(|b| (b * 100.0).round() / 100.0);
+
+    let musical_key = tag
+        .and_then(|t| t.get_string(&ItemKey::InitialKey))
+        .map(|raw| {
+            let trimmed = raw.trim();
+            if let Some(idx) = dj_libraries::harmonic::camelot_to_engine_key(Some(trimmed)) {
+                dj_libraries::harmonic::engine_key_to_camelot(Some(idx), Some(true))
+            } else {
+                trimmed.to_string()
+            }
+        })
+        .filter(|s| !s.is_empty());
+
+    let artwork_data_url = if include_artwork {
+        tag.and_then(|t| t.pictures().first()).and_then(|pic| {
+            let data = pic.data();
+            if data.is_empty() || data.len() > 2 * 1024 * 1024 {
+                return None;
+            }
+            let mime = pic
+                .mime_type()
+                .map(|m| m.as_str())
+                .filter(|m| !m.is_empty())
+                .unwrap_or("image/jpeg");
+            Some(format!("data:{mime};base64,{}", encode_base64(data)))
+        })
+    } else {
+        None
+    };
+
+    let cue_points = read_serato_cues_from_audio(path);
+
+    ExtendedAudioTags {
+        title,
+        artist,
+        album,
+        genre,
+        bpm,
+        musical_key,
+        duration_sec,
+        bitrate_kbps,
+        sample_rate_hz,
+        year,
+        comment,
+        file_size,
+        artwork_data_url,
+        cue_points,
+    }
+}
+
+const GEOB_FRAME_ID: FrameId<'static> = FrameId::Valid(Cow::Borrowed("GEOB"));
+
+fn extract_id3v2_tag(path: &Path) -> Option<Id3v2Tag> {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    let mut file = fs::File::open(path).ok()?;
+    let opts = ParseOptions::default();
+    match ext.as_str() {
+        "mp3" => MpegFile::read_from(&mut file, opts)
+            .ok()
+            .and_then(|f| f.id3v2().cloned()),
+        "aif" | "aiff" => AiffFile::read_from(&mut file, opts)
+            .ok()
+            .and_then(|f| f.id3v2().cloned()),
+        "wav" => WavFile::read_from(&mut file, opts)
+            .ok()
+            .and_then(|f| f.id3v2().cloned()),
+        _ => None,
+    }
+}
+
+/// Reads Serato `GEOB` (`Serato Markers2` or legacy `Serato Markers_`) hot cues from MP3/AIFF/WAV.
+pub fn read_serato_cues_from_audio(path: &Path) -> Vec<StudioCuePoint> {
+    let Some(tag) = extract_id3v2_tag(path) else {
+        return Vec::new();
+    };
+    let mut markers2_cues = Vec::new();
+    let mut markers1_cues = Vec::new();
+
+    for frame in &tag {
+        if let Frame::Binary(bf) = frame {
+            if bf.id().as_str() == "GEOB" {
+                if let Ok(geob) = GeneralEncapsulatedObject::parse(&bf.data, bf.flags()) {
+                    match geob.descriptor.as_deref() {
+                        Some("Serato Markers2") => {
+                            let parsed = parse_serato_markers2_payload(&geob.data);
+                            if !parsed.is_empty() {
+                                markers2_cues = parsed;
+                            }
+                        }
+                        Some("Serato Markers_") => {
+                            let parsed = parse_serato_markers_v1_payload(&geob.data);
+                            if !parsed.is_empty() {
+                                markers1_cues = parsed;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+
+    if !markers2_cues.is_empty() {
+        markers2_cues
+    } else {
+        markers1_cues
+    }
+}
+
+/// Writes `Serato Markers2` & `Serato Markers_` ID3v2 `GEOB` frames to MP3/AIFF/WAV files.
+/// Only call on destination/USB copies — never mutate user's local library originals.
+pub fn write_serato_cues_to_audio(
+    path: &Path,
+    cues: &[StudioCuePoint],
+) -> Result<(), AudioReadError> {
+    if cues.is_empty() {
+        return Ok(());
+    }
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    if !matches!(ext.as_str(), "mp3" | "aif" | "aiff" | "wav") {
+        return Ok(());
+    }
+
+    let mut id3v2 = extract_id3v2_tag(path).unwrap_or_default();
+    id3v2.retain(|frame| {
+        if let Frame::Binary(bf) = frame {
+            if bf.id().as_str() == "GEOB" {
+                if let Ok(geob) = GeneralEncapsulatedObject::parse(&bf.data, bf.flags()) {
+                    if matches!(
+                        geob.descriptor.as_deref(),
+                        Some("Serato Markers2") | Some("Serato Markers_")
+                    ) {
+                        return false;
+                    }
+                }
+            }
+        }
+        true
+    });
+
+    let m2_payload = build_serato_markers2_payload(cues);
+    let m2_geob = GeneralEncapsulatedObject::new(
+        TextEncoding::Latin1,
+        Some("application/octet-stream".to_string()),
+        Some(String::new()),
+        Some("Serato Markers2".to_string()),
+        m2_payload,
+    );
+    id3v2.insert(Frame::Binary(BinaryFrame::new(
+        GEOB_FRAME_ID,
+        m2_geob.as_bytes(),
+    )));
+
+    let m1_payload = build_serato_markers_v1_payload(cues);
+    let m1_geob = GeneralEncapsulatedObject::new(
+        TextEncoding::Latin1,
+        Some("application/octet-stream".to_string()),
+        Some(String::new()),
+        Some("Serato Markers_".to_string()),
+        m1_payload,
+    );
+    id3v2.insert(Frame::Binary(BinaryFrame::new(
+        GEOB_FRAME_ID,
+        m1_geob.as_bytes(),
+    )));
+
+    id3v2.save_to_path(path, WriteOptions::default())?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn test_serato_geob_wav_file_roundtrip() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let tmp = std::env::temp_dir().join(format!("dedupp_serato_geob_{nanos}.wav"));
+        // Minimal valid 48-byte PCM WAV file (44-byte header + 4 bytes silence)
+        let mut wav = Vec::with_capacity(48);
+        wav.extend_from_slice(b"RIFF");
+        wav.extend_from_slice(&40u32.to_le_bytes());
+        wav.extend_from_slice(b"WAVE");
+        wav.extend_from_slice(b"fmt ");
+        wav.extend_from_slice(&16u32.to_le_bytes());
+        wav.extend_from_slice(&1u16.to_le_bytes()); // PCM
+        wav.extend_from_slice(&2u16.to_le_bytes()); // stereo
+        wav.extend_from_slice(&44100u32.to_le_bytes());
+        wav.extend_from_slice(&(44100u32 * 4).to_le_bytes());
+        wav.extend_from_slice(&4u16.to_le_bytes());
+        wav.extend_from_slice(&16u16.to_le_bytes());
+        wav.extend_from_slice(b"data");
+        wav.extend_from_slice(&4u32.to_le_bytes());
+        wav.extend_from_slice(&[0u8; 4]);
+        fs::write(&tmp, &wav).unwrap();
+
+        let cues = vec![
+            StudioCuePoint {
+                slot: 0,
+                position_sec: 8.5,
+                name: "Intro Cue".into(),
+                color: "#e8590c".into(),
+            },
+            StudioCuePoint {
+                slot: 4,
+                position_sec: 72.125,
+                name: "Drop".into(),
+                color: "#c92a2a".into(),
+            },
+        ];
+        write_serato_cues_to_audio(&tmp, &cues).expect("GEOB write failed");
+        let parsed = read_serato_cues_from_audio(&tmp);
+        assert_eq!(parsed.len(), 2);
+        assert_eq!(parsed[0].slot, 0);
+        assert_eq!(parsed[0].name, "Intro Cue");
+        assert!((parsed[0].position_sec - 8.5).abs() < 0.002);
+        assert_eq!(parsed[1].slot, 4);
+        assert_eq!(parsed[1].color, "#c92a2a");
+
+        let _ = fs::remove_file(&tmp);
+    }
+
+    #[test]
+    fn test_symphonia_waveform_data_distinguishes_silence_and_kick() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let tmp = std::env::temp_dir().join(format!("dedupp_wave_test_{nanos}.wav"));
+        // Build 1.0 sec stereo 44.1kHz WAV: first 0.5s quiet (amp ~0.02), second 0.5s loud 60Hz bass + click
+        let num_frames = 44100usize;
+        let data_bytes = (num_frames * 4) as u32;
+        let mut wav = Vec::with_capacity(44 + data_bytes as usize);
+        wav.extend_from_slice(b"RIFF");
+        wav.extend_from_slice(&(36 + data_bytes).to_le_bytes());
+        wav.extend_from_slice(b"WAVEfmt ");
+        wav.extend_from_slice(&16u32.to_le_bytes());
+        wav.extend_from_slice(&1u16.to_le_bytes());
+        wav.extend_from_slice(&2u16.to_le_bytes());
+        wav.extend_from_slice(&44100u32.to_le_bytes());
+        wav.extend_from_slice(&(44100u32 * 4).to_le_bytes());
+        wav.extend_from_slice(&4u16.to_le_bytes());
+        wav.extend_from_slice(&16u16.to_le_bytes());
+        wav.extend_from_slice(b"data");
+        wav.extend_from_slice(&data_bytes.to_le_bytes());
+        for i in 0..num_frames {
+            let s = if i < num_frames / 2 {
+                ((i as f32 * 0.05).sin() * 500.0) as i16
+            } else {
+                ((i as f32 * std::f32::consts::TAU * 65.0 / 44100.0).sin() * 28000.0) as i16
+            };
+            wav.extend_from_slice(&s.to_le_bytes());
+            wav.extend_from_slice(&s.to_le_bytes());
+        }
+        fs::write(&tmp, &wav).unwrap();
+
+        let wf = compute_waveform_data(&tmp, 64);
+        assert_eq!(wf.peaks.len(), 64);
+        assert_eq!(wf.rms.len(), 64);
+        assert_eq!(wf.low.len(), 64);
+        // Quiet half vs loud bass half contrast
+        assert!(wf.peaks[8] < 0.2, "expected quiet first half, got {}", wf.peaks[8]);
+        assert!(wf.peaks[50] > 0.7, "expected loud second half, got {}", wf.peaks[50]);
+        assert!(wf.low[50] >= wf.high[50], "expected bass-heavy spectrum on 65Hz sine");
+
+        let _ = fs::remove_file(&tmp);
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WaveformData {
+    pub peaks: Vec<f32>,
+    pub rms: Vec<f32>,
+    pub low: Vec<u8>,
+    pub mid: Vec<u8>,
+    pub high: Vec<u8>,
+}
+
+#[derive(Default, Clone, Copy)]
+struct BandBucket {
+    peak: f32,
+    sum_sq: f64,
+    low_sq: f64,
+    mid_sq: f64,
+    high_sq: f64,
+    count: u64,
+}
+
+static WAVEFORM_CACHE: OnceLock<Mutex<HashMap<(PathBuf, u64, usize), WaveformData>>> =
+    OnceLock::new();
+
+/// Decodes real PCM samples via `symphonia` (FLAC, MP3, WAV, AIFF, M4A/AAC, ALAC, OGG)
+/// and extracts normalized peak/RMS amplitudes plus 3-band spectral energy (Low/Mid/High)
+/// so DJs can visually spot kicks, vocals, breakdowns, and drops for accurate cue placement.
+pub fn compute_waveform_data(path: &Path, bins: usize) -> WaveformData {
+    let target_bins = bins.clamp(64, 1600);
+    let mtime_secs = fs::metadata(path)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let cache_key = (path.to_path_buf(), mtime_secs, target_bins);
+
+    let cache = WAVEFORM_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(guard) = cache.lock() {
+        if let Some(hit) = guard.get(&cache_key) {
+            return hit.clone();
+        }
+    }
+
+    let computed = decode_waveform_symphonia(path, target_bins)
+        .unwrap_or_else(|| fallback_waveform_data(path, target_bins));
+
+    if let Ok(mut guard) = cache.lock() {
+        if guard.len() >= 32 {
+            guard.clear();
+        }
+        guard.insert(cache_key, computed.clone());
+    }
+    computed
+}
+
+fn decode_waveform_symphonia(path: &Path, target_bins: usize) -> Option<WaveformData> {
+    use symphonia::core::codecs::audio::AudioDecoderOptions;
+    use symphonia::core::errors::Error as SymphoniaError;
+    use symphonia::core::formats::probe::Hint;
+    use symphonia::core::formats::{FormatOptions, TrackType};
+    use symphonia::core::io::MediaSourceStream;
+    use symphonia::core::meta::MetadataOptions;
+
+    let file = fs::File::open(path).ok()?;
+    let mss = MediaSourceStream::new(Box::new(file), Default::default());
+    let mut hint = Hint::new();
+    if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
+        hint.with_extension(ext);
+    }
+
+    let mut format = symphonia::default::get_probe()
+        .probe(&hint, mss, FormatOptions::default(), MetadataOptions::default())
+        .ok()?;
+    let track = format.default_track(TrackType::Audio)?;
+    let track_id = track.id;
+    let audio_params = track.codec_params.as_ref()?.audio()?;
+    let sr = audio_params.sample_rate.unwrap_or(44100).max(8000) as f32;
+
+    let mut decoder = symphonia::default::get_codecs()
+        .make_audio_decoder(audio_params, &AudioDecoderOptions::default())
+        .ok()?;
+
+    // 1-pole low-pass (~220 Hz) and mid-cut (~2400 Hz) filters for 3-band DJ spectral coloring
+    let two_pi = std::f32::consts::TAU;
+    let alpha_low = (two_pi * 220.0 / sr).clamp(0.002, 0.45);
+    let alpha_mid = (two_pi * 2400.0 / sr).clamp(0.05, 0.85);
+    let mut lp_low = 0.0f32;
+    let mut lp_mid = 0.0f32;
+
+    // Stream into micro-chunks of ~60 ms (~16 chunks/sec) so memory stays tiny
+    let chunk_frames = ((sr as u64) / 16).max(512);
+    let mut chunks: Vec<BandBucket> = Vec::with_capacity(4096);
+    let mut cur = BandBucket::default();
+    let mut sample_buf: Vec<f32> = Vec::new();
+
+    loop {
+        let packet = match format.next_packet() {
+            Ok(Some(p)) => p,
+            Ok(None) => break,
+            Err(SymphoniaError::ResetRequired) => break,
+            Err(_) => break,
+        };
+        if packet.track_id != track_id {
+            continue;
+        }
+        let decoded = match decoder.decode(&packet) {
+            Ok(d) => d,
+            Err(SymphoniaError::IoError(_)) | Err(SymphoniaError::DecodeError(_)) => continue,
+            Err(_) => break,
+        };
+
+        let ch = decoded.spec().channels().count().max(1);
+        sample_buf.clear();
+        decoded.copy_to_vec_interleaved(&mut sample_buf);
+
+        for frame in sample_buf.chunks_exact(ch) {
+            let mut mono = 0.0f32;
+            for &s in frame {
+                mono += s;
+            }
+            mono /= ch as f32;
+            let abs_m = mono.abs();
+
+            lp_low += alpha_low * (mono - lp_low);
+            lp_mid += alpha_mid * (mono - lp_mid);
+            let band_low = lp_low;
+            let band_mid = lp_mid - lp_low;
+            let band_high = mono - lp_mid;
+
+            if abs_m > cur.peak {
+                cur.peak = abs_m;
+            }
+            cur.sum_sq += (mono as f64) * (mono as f64);
+            cur.low_sq += (band_low as f64) * (band_low as f64);
+            cur.mid_sq += (band_mid as f64) * (band_mid as f64);
+            cur.high_sq += (band_high as f64) * (band_high as f64);
+            cur.count += 1;
+
+            if cur.count >= chunk_frames {
+                chunks.push(cur);
+                cur = BandBucket::default();
+            }
+        }
+    }
+
+    if cur.count > 0 {
+        chunks.push(cur);
+    }
+    if chunks.is_empty() {
+        return None;
+    }
+
+    let mut out_buckets = vec![BandBucket::default(); target_bins];
+    let total_chunks = chunks.len();
+    for (ci, chunk) in chunks.iter().enumerate() {
+        let b0 = (ci * target_bins) / total_chunks;
+        let b1 = (((ci + 1) * target_bins) / total_chunks).max(b0 + 1).min(target_bins);
+        for b in &mut out_buckets[b0..b1] {
+            if chunk.peak > b.peak {
+                b.peak = chunk.peak;
+            }
+            b.sum_sq += chunk.sum_sq;
+            b.low_sq += chunk.low_sq;
+            b.mid_sq += chunk.mid_sq;
+            b.high_sq += chunk.high_sq;
+            b.count += chunk.count;
+        }
+    }
+    // Fill any sparse buckets if chunk count < target_bins
+    if total_chunks < target_bins {
+        for (i, b) in out_buckets.iter_mut().enumerate() {
+            if b.count == 0 {
+                let src_idx = (i * total_chunks) / target_bins;
+                *b = chunks[src_idx];
+            }
+        }
+    }
+
+    Some(finalize_buckets(&out_buckets))
+}
+
+fn finalize_buckets(buckets: &[BandBucket]) -> WaveformData {
+    let n = buckets.len();
+    let raw_peaks: Vec<f32> = buckets.iter().map(|b| b.peak).collect();
+    let raw_rms: Vec<f32> = buckets
+        .iter()
+        .map(|b| {
+            if b.count > 0 {
+                (b.sum_sq / b.count as f64).sqrt() as f32
+            } else {
+                0.0
+            }
+        })
+        .collect();
+
+    // Use 99th-percentile peak normalization so single digital overs don't flatten the waveform
+    let mut sorted_p = raw_peaks.clone();
+    sorted_p.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let ref_peak = sorted_p[(n.saturating_sub(1) * 99) / 100].max(0.05);
+
+    let mut sorted_r = raw_rms.clone();
+    sorted_r.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let ref_rms = sorted_r[(n.saturating_sub(1) * 98) / 100].max(0.02);
+
+    let mut peaks = Vec::with_capacity(n);
+    let mut rms = Vec::with_capacity(n);
+    let mut low = Vec::with_capacity(n);
+    let mut mid = Vec::with_capacity(n);
+    let mut high = Vec::with_capacity(n);
+
+    for (i, b) in buckets.iter().enumerate() {
+        let p = (raw_peaks[i] / ref_peak).clamp(0.03, 1.0);
+        let r = (raw_rms[i] / ref_rms).powf(0.9).clamp(0.02, p);
+        peaks.push(p);
+        rms.push(r);
+
+        if b.count > 0 {
+            let l_e = (b.low_sq / b.count as f64).sqrt() * 1.15;
+            let m_e = (b.mid_sq / b.count as f64).sqrt() * 1.45;
+            let h_e = (b.high_sq / b.count as f64).sqrt() * 2.15;
+            let max_e = l_e.max(m_e).max(h_e).max(1e-6);
+            low.push(((l_e / max_e) * 255.0).round().clamp(0.0, 255.0) as u8);
+            mid.push(((m_e / max_e) * 255.0).round().clamp(0.0, 255.0) as u8);
+            high.push(((h_e / max_e) * 255.0).round().clamp(0.0, 255.0) as u8);
+        } else {
+            low.push(180);
+            mid.push(180);
+            high.push(140);
+        }
+    }
+
+    WaveformData {
+        peaks,
+        rms,
+        low,
+        mid,
+        high,
+    }
+}
+
+fn fallback_waveform_data(path: &Path, target_bins: usize) -> WaveformData {
+    let peaks = fallback_waveform_peaks(path, target_bins);
+    let rms: Vec<f32> = peaks.iter().map(|p| (p * 0.65).clamp(0.03, 1.0)).collect();
+    let low = vec![200u8; peaks.len()];
+    let mid = vec![160u8; peaks.len()];
+    let high = vec![110u8; peaks.len()];
+    WaveformData {
+        peaks,
+        rms,
+        low,
+        mid,
+        high,
+    }
+}
+
+/// Computes a fast normalized `[0.03..=1.0]` amplitude envelope (`bins` samples)
+/// for visual waveform scrubbing in the Deck Preview.
+pub fn compute_waveform_peaks(path: &Path, bins: usize) -> Vec<f32> {
+    compute_waveform_data(path, bins).peaks
+}
+
+fn fallback_waveform_peaks(path: &Path, target_bins: usize) -> Vec<f32> {
+    let Ok(mut file) = fs::File::open(path) else {
+        return vec![0.25; target_bins];
+    };
+    let Ok(meta) = file.metadata() else {
+        return vec![0.25; target_bins];
+    };
+    let len = meta.len();
+    if len < 128 {
+        return vec![0.25; target_bins];
+    }
+
+    use std::io::{Read, Seek, SeekFrom};
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+
+    let mut header = [0u8; 44];
+    let is_pcm_wav = if ext == "wav" && file.read_exact(&mut header).is_ok() {
+        &header[0..4] == b"RIFF" && &header[8..12] == b"WAVE"
+    } else {
+        false
+    };
+
+    if !is_pcm_wav {
+        // Fallback neutral contour if decoder cannot open a corrupt/unsupported stream
+        return vec![0.28; target_bins];
+    }
+
+    let start_off = 44u64;
+    let usable = len.saturating_sub(start_off);
+    if usable < target_bins as u64 {
+        return vec![0.25; target_bins];
+    }
+
+    let step = usable / target_bins as u64;
+    let mut buf = vec![0u8; 1024];
+    let mut peaks = Vec::with_capacity(target_bins);
+
+    for i in 0..target_bins {
+        let pos = start_off + (i as u64 * step);
+        if file.seek(SeekFrom::Start(pos)).is_err() {
+            peaks.push(0.2);
+            continue;
+        }
+        let n = file.read(&mut buf).unwrap_or(0);
+        if n < 4 {
+            peaks.push(0.15);
+            continue;
+        }
+        let mut max_amp = 0.0f32;
+        for c in buf[..n].chunks_exact(2) {
+            let s = (i16::from_le_bytes([c[0], c[1]]) as f32 / 32768.0).abs();
+            if s > max_amp {
+                max_amp = s;
+            }
+        }
+        peaks.push(max_amp);
+    }
+
+    let max_val = peaks.iter().copied().fold(0.001f32, f32::max);
+    peaks
+        .into_iter()
+        .map(|p| (p / max_val).clamp(0.05, 1.0))
+        .collect()
 }

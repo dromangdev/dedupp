@@ -3,6 +3,7 @@ pub mod decision;
 pub mod matching;
 pub mod safe_actions;
 pub mod scanner;
+pub mod studio;
 
 pub use audio::{AudioFormatTier, AudioMetadata};
 pub use decision::{DecisionEngine, DedupeCriterion, DedupeDecision, DiscardItem};

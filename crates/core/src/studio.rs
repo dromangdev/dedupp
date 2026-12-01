@@ -1,0 +1,2462 @@
+//! Unified USB DJ Library Studio:
+//! Multi-format USB scanner, playlist importer, conflict analyzer, and single-copy
+//! atomic exporter across Rekordbox (PDB + XML + USBANLZ), Engine DJ, Serato,
+//! Traktor Pro, M3U8, and VirtualDJ.
+
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use chrono::Local;
+use rayon::prelude::*;
+use serde::{Deserialize, Serialize};
+use walkdir::WalkDir;
+
+use crate::audio::{read_extended_audio_tags, write_serato_cues_to_audio};
+use dj_libraries::engine_dj::{
+    is_engine_dj_running, parse_engine_mdb, upsert_engine_playlist_mdb, EngineTrackInsertInput,
+};
+use dj_libraries::is_rekordbox_running;
+use dj_libraries::m3u8::{
+    build_m3u8, build_virtualdj_database_xml, parse_m3u8, parse_m3u8_raw_paths,
+    parse_virtualdj_database_xml, M3u8Track, VirtualDjTrack,
+};
+use dj_libraries::rekordbox_anlz::{
+    build_rekordbox_anlz_dat_with_cues, build_rekordbox_anlz_ext_with_cues,
+    compute_rekordbox_anlz_dir, parse_rekordbox_anlz_cues,
+};
+use dj_libraries::rekordbox_pdb_codec::{
+    build_rekordbox_pdb, parse_rekordbox_pdb, RekordboxBuildTrack,
+};
+use dj_libraries::rekordbox_xml::{
+    build_rekordbox_xml, parse_rekordbox_xml, RekordboxXmlBuildTrack,
+};
+use dj_libraries::serato::{
+    build_serato_crate, build_serato_database_v2, parse_serato_crate, parse_serato_database_v2,
+    SeratoBuildTrack,
+};
+use dj_libraries::traktor::{build_traktor_nml, parse_traktor_nml, TraktorBuildTrack};
+use dj_libraries::types::{
+    AudioSourceKind, CodecStat, ConflictStrategy, DjSoftwareId, FormatConflictReport,
+    PlaylistDiffSummary, StudioCuePoint, StudioExportProgress, StudioExportResult, StudioPlaylist,
+    StudioTrack, StudioTrackRef, UsbFolderStat, UsbStudioSummary,
+};
+use dj_libraries::utils::{
+    ensure_usb_relative_path, generate_uuid_v4, get_basename, get_extension, is_audio_filename,
+    build_track_match_key, parse_artist_title_from_filename, sanitize_filename,
+    sanitize_folder_segment, tracks_are_equivalent,
+};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportedPlaylistResult {
+    pub suggested_title: String,
+    pub tracks: Vec<StudioTrack>,
+}
+
+const IGNORED_TOP_DIRS: &[&str] = &[
+    ".trashes",
+    ".spotlight-v100",
+    ".fseventsd",
+    "system volume information",
+    "$recycle.bin",
+    "_dj_usb_sync_backup",
+    "_dedupp_quarantine",
+];
+
+fn should_skip_walk_path(rel_lower: &str) -> bool {
+    let first = rel_lower.split('/').next().unwrap_or("");
+    if IGNORED_TOP_DIRS.contains(&first) || first.starts_with('.') {
+        return true;
+    }
+    rel_lower.starts_with("pioneer/usbanlz/")
+        || rel_lower == "pioneer/usbanlz"
+        || rel_lower.starts_with("pioneer/artwork/")
+        || rel_lower == "pioneer/artwork"
+        || rel_lower.starts_with("pioneer/rekordbox/")
+        || rel_lower == "pioneer/rekordbox"
+        || rel_lower.starts_with("_serato_/subcrates")
+        || rel_lower.starts_with("_serato_/backup")
+        || rel_lower.starts_with("engine library/database2")
+}
+
+#[derive(Clone)]
+struct DiskAudioFile {
+    usb_rel_path: String,
+    abs_path: PathBuf,
+    file_size: u64,
+}
+
+fn find_first_existing<'a>(root: &Path, candidates: &[&'a str]) -> Option<(&'a str, PathBuf)> {
+    for rel in candidates {
+        let p = root.join(rel);
+        if p.is_file() {
+            return Some((*rel, p));
+        }
+    }
+    None
+}
+
+fn format_short_id(f: DjSoftwareId) -> &'static str {
+    match f {
+        DjSoftwareId::RekordboxPdb => "rekordbox-pdb",
+        DjSoftwareId::RekordboxXml => "rekordbox-xml",
+        DjSoftwareId::EngineDj => "enginedj",
+        DjSoftwareId::Serato => "serato",
+        DjSoftwareId::Traktor => "traktor",
+        DjSoftwareId::M3u8 => "m3u8",
+    }
+}
+
+fn add_format_unique(vec: &mut Vec<DjSoftwareId>, fmt: DjSoftwareId) {
+    if !vec.contains(&fmt) {
+        vec.push(fmt);
+    }
+}
+
+fn merge_db_metadata(
+    target: &mut StudioTrack,
+    fmt: DjSoftwareId,
+    title: &str,
+    artist: &str,
+    album: Option<&str>,
+    genre: Option<&str>,
+    bpm: Option<f64>,
+    musical_key: Option<&str>,
+    duration_sec: Option<f64>,
+    bitrate_kbps: Option<u32>,
+    sample_rate: Option<u32>,
+    file_size: Option<u64>,
+    year: Option<u16>,
+    comment: Option<&str>,
+) {
+    add_format_unique(&mut target.present_in_formats, fmt);
+    if !title.trim().is_empty()
+        && (target.title.trim().is_empty() || target.title == target.filename)
+    {
+        target.title = title.trim().to_string();
+    }
+    if !artist.trim().is_empty()
+        && artist.trim() != "Unknown Artist"
+        && artist.trim() != "Desconocido"
+        && (target.artist.trim().is_empty()
+            || target.artist == "Unknown Artist"
+            || target.artist == "Desconocido")
+    {
+        target.artist = artist.trim().to_string();
+    }
+    if target.album.is_empty() {
+        if let Some(a) = album.filter(|s| !s.trim().is_empty()) {
+            target.album = a.trim().to_string();
+        }
+    }
+    if target.genre.is_empty() {
+        if let Some(g) = genre.filter(|s| !s.trim().is_empty()) {
+            target.genre = g.trim().to_string();
+        }
+    }
+    if target.bpm <= 0.0 {
+        if let Some(b) = bpm.filter(|v| *v > 0.0) {
+            target.bpm = (b * 100.0).round() / 100.0;
+        }
+    }
+    if target.musical_key.trim().is_empty() {
+        if let Some(k) = musical_key.filter(|s| !s.trim().is_empty()) {
+            target.musical_key = k.trim().to_string();
+        }
+    }
+    if target.duration_sec == 0 {
+        if let Some(d) = duration_sec.filter(|v| *v > 0.0) {
+            target.duration_sec = d.round() as u32;
+        }
+    }
+    if target.bitrate == 0 {
+        if let Some(br) = bitrate_kbps.filter(|v| *v > 0) {
+            target.bitrate = br;
+        }
+    }
+    if target.sample_rate == 44100 || target.sample_rate == 0 {
+        if let Some(sr) = sample_rate.filter(|v| *v > 0) {
+            target.sample_rate = sr;
+        }
+    }
+    if target.file_size == 0 {
+        if let Some(sz) = file_size.filter(|v| *v > 0) {
+            target.file_size = sz;
+        }
+    }
+    if target.year == 0 {
+        if let Some(yr) = year.filter(|v| *v > 0) {
+            target.year = yr;
+        }
+    }
+    if target.comment.is_empty() {
+        if let Some(c) = comment.filter(|s| !s.trim().is_empty()) {
+            target.comment = c.trim().to_string();
+        }
+    }
+}
+
+fn to_track_ref(
+    title: &str,
+    artist: &str,
+    usb_rel_path: &str,
+    duration_sec: u32,
+    bpm: f64,
+    musical_key: &str,
+    file_size: Option<u64>,
+) -> StudioTrackRef {
+    let filename = get_basename(usb_rel_path);
+    let clean_title = if title.trim().is_empty() {
+        filename.clone()
+    } else {
+        title.trim().to_string()
+    };
+    let clean_artist = if artist.trim().is_empty() {
+        "Unknown Artist".to_string()
+    } else {
+        artist.trim().to_string()
+    };
+    StudioTrackRef {
+        match_key: build_track_match_key(
+            &filename,
+            file_size,
+            Some(&clean_artist),
+            Some(&clean_title),
+        ),
+        title: clean_title,
+        artist: clean_artist,
+        filename,
+        usb_relative_path: ensure_usb_relative_path(usb_rel_path),
+        duration_sec,
+        bpm,
+        musical_key: musical_key.trim().to_string(),
+        file_size,
+    }
+}
+
+fn merge_cues_into_track(dst: &mut Vec<StudioCuePoint>, incoming: &[StudioCuePoint]) {
+    if incoming.is_empty() {
+        return;
+    }
+    let mut existing_slots: HashSet<u8> = dst.iter().map(|c| c.slot).collect();
+    for cue in incoming {
+        if cue.slot <= 7
+            && cue.position_sec.is_finite()
+            && cue.position_sec >= 0.0
+            && existing_slots.insert(cue.slot)
+        {
+            dst.push(cue.clone());
+        }
+    }
+    dst.sort_by_key(|c| c.slot);
+}
+
+fn attach_usb_track_cues(
+    tracks_map: &mut HashMap<String, StudioTrack>,
+    usb_rel: &str,
+    cues: &[StudioCuePoint],
+) {
+    if cues.is_empty() {
+        return;
+    }
+    let clean = ensure_usb_relative_path(usb_rel);
+    if clean.is_empty() {
+        return;
+    }
+    let k = clean.to_ascii_lowercase();
+    if let Some(tr) = tracks_map.get_mut(&k) {
+        merge_cues_into_track(&mut tr.cue_points, cues);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn ensure_usb_track_entry(
+    tracks_map: &mut HashMap<String, StudioTrack>,
+    usb_root: &Path,
+    usb_rel: &str,
+    fmt: DjSoftwareId,
+    title: &str,
+    artist: &str,
+    album: Option<&str>,
+    genre: Option<&str>,
+    bpm: Option<f64>,
+    musical_key: Option<&str>,
+    duration_sec: Option<f64>,
+    bitrate_kbps: Option<u32>,
+    sample_rate: Option<u32>,
+    file_size: Option<u64>,
+    year: Option<u16>,
+    comment: Option<&str>,
+) {
+    let clean = ensure_usb_relative_path(usb_rel);
+    if clean.is_empty() {
+        return;
+    }
+    let k = clean.to_ascii_lowercase();
+    if let Some(existing) = tracks_map.get_mut(&k) {
+        merge_db_metadata(
+            existing,
+            fmt,
+            title,
+            artist,
+            album,
+            genre,
+            bpm,
+            musical_key,
+            duration_sec,
+            bitrate_kbps,
+            sample_rate,
+            file_size,
+            year,
+            comment,
+        );
+    } else {
+        let filename = get_basename(&clean);
+        let fallback = parse_artist_title_from_filename(&filename);
+        let mut st = StudioTrack {
+            id: format!("usb:{k}"),
+            filename,
+            local_path: {
+                let abs = usb_root.join(&clean);
+                if abs.is_file() {
+                    Some(abs.display().to_string())
+                } else {
+                    None
+                }
+            },
+            usb_relative_path: Some(clean),
+            file_size: file_size.unwrap_or(0),
+            title: fallback.1,
+            artist: fallback.0,
+            album: String::new(),
+            genre: String::new(),
+            bpm: 0.0,
+            musical_key: String::new(),
+            duration_sec: 0,
+            bitrate: 0,
+            sample_rate: 44100,
+            year: 0,
+            comment: String::new(),
+            rating: 0,
+            artwork_data_url: None,
+            cue_points: Vec::new(),
+            source_kind: AudioSourceKind::UsbFile,
+            present_in_formats: Vec::new(),
+        };
+        merge_db_metadata(
+            &mut st,
+            fmt,
+            title,
+            artist,
+            album,
+            genre,
+            bpm,
+            musical_key,
+            duration_sec,
+            bitrate_kbps,
+            sample_rate,
+            file_size,
+            year,
+            comment,
+        );
+        tracks_map.insert(k, st);
+    }
+}
+
+/// Scans a USB drive or DJ root directory, reading all 6 DJ library formats + raw audio files.
+pub fn scan_usb_studio(usb_root: &Path) -> Result<UsbStudioSummary, String> {
+    if !usb_root.exists() || !usb_root.is_dir() {
+        return Err(format!("Ruta USB no válida: {}", usb_root.display()));
+    }
+
+    let drive_label = usb_root
+        .file_name()
+        .map(|s| s.to_string_lossy().to_string())
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| usb_root.display().to_string());
+
+    let mut total_files_scanned = 0usize;
+    let mut disk_audio: Vec<DiskAudioFile> = Vec::new();
+    let mut codec_counts: HashMap<String, usize> = HashMap::new();
+    let mut m3u8_files: Vec<(String, PathBuf)> = Vec::new();
+    let mut crate_files: Vec<(String, PathBuf)> = Vec::new();
+
+    for entry in WalkDir::new(usb_root).into_iter().flatten() {
+        if !entry.file_type().is_file() {
+            continue;
+        }
+        let Ok(rel) = entry.path().strip_prefix(usb_root) else {
+            continue;
+        };
+        let rel_str = ensure_usb_relative_path(&rel.to_string_lossy());
+        if rel_str.is_empty() {
+            continue;
+        }
+        let rel_lower = rel_str.to_ascii_lowercase();
+
+        // Collect standalone playlist files before filtering system dirs
+        if rel_lower.ends_with(".m3u8") || rel_lower.ends_with(".m3u") {
+            if !rel_lower.starts_with("_dj_usb_sync_backup/")
+                && !rel_lower.starts_with(".trashes/")
+            {
+                m3u8_files.push((rel_str.clone(), entry.path().to_path_buf()));
+            }
+        }
+        if rel_lower.starts_with("_serato_/subcrates/") && rel_lower.ends_with(".crate") {
+            crate_files.push((rel_str.clone(), entry.path().to_path_buf()));
+        }
+
+        total_files_scanned += 1;
+        if should_skip_walk_path(&rel_lower) {
+            continue;
+        }
+
+        if is_audio_filename(&rel_str) {
+            let file_size = entry.metadata().map(|m| m.len()).unwrap_or(0);
+            let ext_upper = get_extension(&rel_str).to_ascii_uppercase();
+            *codec_counts.entry(ext_upper).or_insert(0) += 1;
+            disk_audio.push(DiskAudioFile {
+                usb_rel_path: rel_str,
+                abs_path: entry.path().to_path_buf(),
+                file_size,
+            });
+        }
+    }
+
+    let known_paths_lower: HashSet<String> = disk_audio
+        .iter()
+        .map(|a| a.usb_rel_path.to_ascii_lowercase())
+        .collect();
+    let audio_files_count = disk_audio.len();
+    let total_audio_bytes: u64 = disk_audio.iter().map(|a| a.file_size).sum();
+
+    let mut tracks_map: HashMap<String, StudioTrack> = HashMap::with_capacity(disk_audio.len());
+    for file in &disk_audio {
+        let filename = get_basename(&file.usb_rel_path);
+        let (artist, title) = parse_artist_title_from_filename(&filename);
+        let k = file.usb_rel_path.to_ascii_lowercase();
+        tracks_map.insert(
+            k.clone(),
+            StudioTrack {
+                id: format!("usb:{k}"),
+                filename,
+                local_path: Some(file.abs_path.display().to_string()),
+                usb_relative_path: Some(file.usb_rel_path.clone()),
+                file_size: file.file_size,
+                title,
+                artist,
+                album: String::new(),
+                genre: String::new(),
+                bpm: 0.0,
+                musical_key: String::new(),
+                duration_sec: 0,
+                bitrate: 0,
+                sample_rate: 44100,
+                year: 0,
+                comment: String::new(),
+                rating: 0,
+                artwork_data_url: None,
+                cue_points: Vec::new(),
+                source_kind: AudioSourceKind::UsbFile,
+                present_in_formats: Vec::new(),
+            },
+        );
+    }
+
+    let mut detected_formats: Vec<DjSoftwareId> = Vec::new();
+    let mut existing_playlists: Vec<StudioPlaylist> = Vec::new();
+
+    // 1. Engine DJ (m.db)
+    if let Some((rel_db, db_path)) = find_first_existing(
+        usb_root,
+        &[
+            "Engine Library/Database2/m.db",
+            "Engine Library/m.db",
+            "m.db",
+        ],
+    ) {
+        add_format_unique(&mut detected_formats, DjSoftwareId::EngineDj);
+        let db_dir = Path::new(rel_db)
+            .parent()
+            .map(|p| ensure_usb_relative_path(&p.to_string_lossy()))
+            .unwrap_or_default();
+        if let Ok(parsed) = parse_engine_mdb(&db_path, &db_dir, Some(&known_paths_lower)) {
+            let by_id: HashMap<i64, &_> = parsed.tracks.iter().map(|t| (t.id, t)).collect();
+            for t in &parsed.tracks {
+                ensure_usb_track_entry(&mut tracks_map, usb_root,
+                    &t.usb_path,
+                    DjSoftwareId::EngineDj,
+                    &t.title,
+                    &t.artist,
+                    t.album.as_deref(),
+                    t.genre.as_deref(),
+                    t.bpm,
+                    t.musical_key.as_deref(),
+                    t.duration_sec,
+                    t.bitrate_kbps,
+                    None,
+                    t.file_size,
+                    t.year,
+                    t.comment.as_deref(),
+                );
+                if !t.cue_points.is_empty() {
+                    attach_usb_track_cues(&mut tracks_map, &t.usb_path, &t.cue_points);
+                }
+            }
+            for pl in parsed.playlists {
+                let mut refs = Vec::with_capacity(pl.track_ids.len());
+                for tid in pl.track_ids {
+                    if let Some(t) = by_id.get(&tid) {
+                        refs.push(to_track_ref(
+                            &t.title,
+                            &t.artist,
+                            &t.usb_path,
+                            t.duration_sec.map(|d| d.round() as u32).unwrap_or(0),
+                            t.bpm.unwrap_or(0.0),
+                            t.musical_key.as_deref().unwrap_or(""),
+                            t.file_size,
+                        ));
+                    }
+                }
+                existing_playlists.push(StudioPlaylist {
+                    id: format!("{}:{}", format_short_id(DjSoftwareId::EngineDj), pl.id),
+                    name: pl.title,
+                    format: DjSoftwareId::EngineDj,
+                    folder_path: if pl.folder_path.is_empty() {
+                        None
+                    } else {
+                        Some(pl.folder_path)
+                    },
+                    is_persisted: Some(true),
+                    tracks: refs,
+                    source_file_path: Some(rel_db.to_string()),
+                });
+            }
+        }
+    }
+
+    // 2. Rekordbox USB (export.pdb)
+    if let Some((rel_pdb, pdb_path)) =
+        find_first_existing(usb_root, &["PIONEER/rekordbox/export.pdb"])
+    {
+        add_format_unique(&mut detected_formats, DjSoftwareId::RekordboxPdb);
+        if let Ok(bytes) = fs::read(&pdb_path) {
+            if let Ok(parsed) = parse_rekordbox_pdb(&bytes) {
+                let by_id: HashMap<u32, &_> = parsed.tracks.iter().map(|t| (t.id, t)).collect();
+                for t in &parsed.tracks {
+                    ensure_usb_track_entry(&mut tracks_map, usb_root,
+                        &t.usb_path,
+                        DjSoftwareId::RekordboxPdb,
+                        &t.title,
+                        &t.artist,
+                        t.album.as_deref(),
+                        t.genre.as_deref(),
+                        t.bpm,
+                        t.musical_key.as_deref(),
+                        t.duration_sec,
+                        t.bitrate_kbps,
+                        t.sample_rate,
+                        t.file_size,
+                        t.year,
+                        t.comment.as_deref(),
+                    );
+                    let anlz_dir = compute_rekordbox_anlz_dir(&t.usb_path);
+                    let mut anlz_cues = Vec::new();
+                    let ext_cand = t
+                        .analyze_path
+                        .as_deref()
+                        .map(|ap| {
+                            let stripped = ap.trim_start_matches('/');
+                            let base = stripped.strip_suffix(".DAT").unwrap_or(stripped);
+                            usb_root.join("PIONEER").join(format!("{base}.EXT"))
+                        })
+                        .unwrap_or_else(|| usb_root.join(format!("{anlz_dir}/ANLZ0000.EXT")));
+                    let dat_cand = t
+                        .analyze_path
+                        .as_deref()
+                        .map(|ap| usb_root.join("PIONEER").join(ap.trim_start_matches('/')))
+                        .unwrap_or_else(|| usb_root.join(format!("{anlz_dir}/ANLZ0000.DAT")));
+                    for cand in [&ext_cand, &dat_cand] {
+                        if cand.is_file() {
+                            if let Ok(raw) = fs::read(cand) {
+                                let parsed_cues = parse_rekordbox_anlz_cues(&raw);
+                                if !parsed_cues.is_empty() {
+                                    anlz_cues = parsed_cues;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    if !anlz_cues.is_empty() {
+                        attach_usb_track_cues(&mut tracks_map, &t.usb_path, &anlz_cues);
+                    }
+                }
+                for pl in parsed.playlists {
+                    let mut refs = Vec::with_capacity(pl.track_ids.len());
+                    for tid in pl.track_ids {
+                        if let Some(t) = by_id.get(&tid) {
+                            refs.push(to_track_ref(
+                                &t.title,
+                                &t.artist,
+                                &t.usb_path,
+                                t.duration_sec.map(|d| d.round() as u32).unwrap_or(0),
+                                t.bpm.unwrap_or(0.0),
+                                t.musical_key.as_deref().unwrap_or(""),
+                                t.file_size,
+                            ));
+                        }
+                    }
+                    existing_playlists.push(StudioPlaylist {
+                        id: format!("{}:{}", format_short_id(DjSoftwareId::RekordboxPdb), pl.id),
+                        name: pl.name,
+                        format: DjSoftwareId::RekordboxPdb,
+                        folder_path: if pl.folder_path.is_empty() {
+                            None
+                        } else {
+                            Some(pl.folder_path)
+                        },
+                        is_persisted: Some(true),
+                        tracks: refs,
+                        source_file_path: Some(rel_pdb.to_string()),
+                    });
+                }
+            }
+        }
+    }
+
+    // 3. Rekordbox XML
+    if let Some((rel_xml, xml_path)) =
+        find_first_existing(usb_root, &["rekordbox.xml", "PIONEER/rekordbox.xml"])
+    {
+        add_format_unique(&mut detected_formats, DjSoftwareId::RekordboxXml);
+        if let Ok(content) = fs::read_to_string(&xml_path) {
+            let parsed = parse_rekordbox_xml(&content);
+            let by_id: HashMap<&str, &_> = parsed
+                .tracks
+                .iter()
+                .map(|t| (t.track_id.as_str(), t))
+                .collect();
+            for t in &parsed.tracks {
+                ensure_usb_track_entry(&mut tracks_map, usb_root,
+                    &t.usb_path,
+                    DjSoftwareId::RekordboxXml,
+                    &t.title,
+                    &t.artist,
+                    t.album.as_deref(),
+                    t.genre.as_deref(),
+                    t.bpm,
+                    t.musical_key.as_deref(),
+                    t.duration_sec,
+                    t.bitrate_kbps,
+                    t.sample_rate,
+                    t.file_size,
+                    t.year,
+                    t.comment.as_deref(),
+                );
+                if !t.cue_points.is_empty() {
+                    attach_usb_track_cues(&mut tracks_map, &t.usb_path, &t.cue_points);
+                }
+            }
+            for (idx, pl) in parsed.playlists.iter().enumerate() {
+                let mut refs = Vec::new();
+                for (pos, p) in pl.track_usb_paths.iter().enumerate() {
+                    if let Some(tid) = pl.track_ids.get(pos) {
+                        if let Some(t) = by_id.get(tid.as_str()) {
+                            refs.push(to_track_ref(
+                                &t.title,
+                                &t.artist,
+                                &t.usb_path,
+                                t.duration_sec.map(|d| d.round() as u32).unwrap_or(0),
+                                t.bpm.unwrap_or(0.0),
+                                t.musical_key.as_deref().unwrap_or(""),
+                                t.file_size,
+                            ));
+                            continue;
+                        }
+                    }
+                    let (a, title) = parse_artist_title_from_filename(&get_basename(p));
+                    refs.push(to_track_ref(&title, &a, p, 0, 0.0, "", None));
+                }
+                existing_playlists.push(StudioPlaylist {
+                    id: format!("rekordbox-xml:{idx}:{}", pl.name),
+                    name: pl.name.clone(),
+                    format: DjSoftwareId::RekordboxXml,
+                    folder_path: if pl.folder_path.is_empty() {
+                        None
+                    } else {
+                        Some(pl.folder_path.clone())
+                    },
+                    is_persisted: Some(true),
+                    tracks: refs,
+                    source_file_path: Some(rel_xml.to_string()),
+                });
+            }
+        }
+    }
+
+    // 4. Serato DJ
+    let serato_db_path = usb_root.join("_Serato_/database V2");
+    if serato_db_path.is_file() || !crate_files.is_empty() {
+        add_format_unique(&mut detected_formats, DjSoftwareId::Serato);
+        if let Ok(bytes) = fs::read(&serato_db_path) {
+            let parsed_db = parse_serato_database_v2(&bytes);
+            for t in &parsed_db.tracks {
+                ensure_usb_track_entry(&mut tracks_map, usb_root,
+                    &t.usb_path,
+                    DjSoftwareId::Serato,
+                    &t.title,
+                    &t.artist,
+                    t.album.as_deref(),
+                    t.genre.as_deref(),
+                    t.bpm,
+                    t.musical_key.as_deref(),
+                    t.duration_sec,
+                    t.bitrate_kbps,
+                    None,
+                    t.file_size,
+                    None,
+                    None,
+                );
+            }
+        }
+
+        for (rel_crate, abs_crate) in &crate_files {
+            if let Ok(paths) = parse_serato_crate(abs_crate) {
+                let raw_name = abs_crate
+                    .file_stem()
+                    .map(|s| s.to_string_lossy().to_string())
+                    .unwrap_or_else(|| "Crate".to_string());
+                let name = raw_name.replace("%%", " / ");
+                let mut refs = Vec::with_capacity(paths.len());
+                for p in paths {
+                    let clean = ensure_usb_relative_path(&p);
+                    if let Some(st) = tracks_map.get(&clean.to_ascii_lowercase()) {
+                        refs.push(to_track_ref(
+                            &st.title,
+                            &st.artist,
+                            &clean,
+                            st.duration_sec,
+                            st.bpm,
+                            &st.musical_key,
+                            Some(st.file_size),
+                        ));
+                    } else {
+                        let (a, t) = parse_artist_title_from_filename(&get_basename(&clean));
+                        refs.push(to_track_ref(&t, &a, &clean, 0, 0.0, "", None));
+                    }
+                }
+                existing_playlists.push(StudioPlaylist {
+                    id: format!("serato:{name}"),
+                    name,
+                    format: DjSoftwareId::Serato,
+                    folder_path: None,
+                    is_persisted: Some(true),
+                    tracks: refs,
+                    source_file_path: Some(rel_crate.clone()),
+                });
+            }
+        }
+    }
+
+    // 5. Traktor Pro (collection.nml)
+    if let Some((rel_nml, nml_path)) = find_first_existing(
+        usb_root,
+        &[
+            "Traktor/collection.nml",
+            "collection.nml",
+            "Native Instruments/collection.nml",
+        ],
+    ) {
+        add_format_unique(&mut detected_formats, DjSoftwareId::Traktor);
+        if let Ok(content) = fs::read_to_string(&nml_path) {
+            let parsed = parse_traktor_nml(&content);
+            let by_pk: HashMap<String, &_> = parsed
+                .entries
+                .iter()
+                .map(|e| (e.primary_key.to_ascii_lowercase(), e))
+                .collect();
+            for e in &parsed.entries {
+                ensure_usb_track_entry(&mut tracks_map, usb_root,
+                    &e.usb_path,
+                    DjSoftwareId::Traktor,
+                    &e.title,
+                    &e.artist,
+                    e.album.as_deref(),
+                    e.genre.as_deref(),
+                    e.bpm,
+                    e.musical_key.as_deref(),
+                    e.duration_sec,
+                    e.bitrate,
+                    None,
+                    None,
+                    None,
+                    e.comment.as_deref(),
+                );
+                if !e.cue_points.is_empty() {
+                    attach_usb_track_cues(&mut tracks_map, &e.usb_path, &e.cue_points);
+                }
+            }
+            for (idx, pl) in parsed.playlists.into_iter().enumerate() {
+                let mut refs = Vec::new();
+                for pk in pl.track_keys {
+                    if let Some(e) = by_pk.get(&pk.to_ascii_lowercase()) {
+                        refs.push(to_track_ref(
+                            &e.title,
+                            &e.artist,
+                            &e.usb_path,
+                            e.duration_sec.map(|d| d.round() as u32).unwrap_or(0),
+                            e.bpm.unwrap_or(0.0),
+                            e.musical_key.as_deref().unwrap_or(""),
+                            None,
+                        ));
+                    } else {
+                        let usb_p = dj_libraries::traktor::traktor_primary_key_to_usb_path(&pk);
+                        let (a, t) = parse_artist_title_from_filename(&get_basename(&usb_p));
+                        refs.push(to_track_ref(&t, &a, &usb_p, 0, 0.0, "", None));
+                    }
+                }
+                existing_playlists.push(StudioPlaylist {
+                    id: format!("traktor:{idx}:{}", pl.name),
+                    name: pl.name,
+                    format: DjSoftwareId::Traktor,
+                    folder_path: None,
+                    is_persisted: Some(true),
+                    tracks: refs,
+                    source_file_path: Some(rel_nml.to_string()),
+                });
+            }
+        }
+    }
+
+    // 6. M3U8 + VirtualDJ XML
+    let vdj_xml = usb_root.join("VirtualDJ/database.xml");
+    if vdj_xml.is_file() || !m3u8_files.is_empty() {
+        add_format_unique(&mut detected_formats, DjSoftwareId::M3u8);
+        if let Ok(content) = fs::read_to_string(&vdj_xml) {
+            let parsed = parse_virtualdj_database_xml(&content);
+            for s in &parsed.songs {
+                ensure_usb_track_entry(&mut tracks_map, usb_root,
+                    &s.usb_path,
+                    DjSoftwareId::M3u8,
+                    &s.title,
+                    &s.artist,
+                    None,
+                    s.genre.as_deref(),
+                    s.bpm,
+                    s.musical_key.as_deref(),
+                    s.duration_sec,
+                    None,
+                    None,
+                    s.file_size,
+                    None,
+                    None,
+                );
+                if !s.cue_points.is_empty() {
+                    attach_usb_track_cues(&mut tracks_map, &s.usb_path, &s.cue_points);
+                }
+            }
+            for (idx, pl) in parsed.playlists.into_iter().enumerate() {
+                let refs = pl
+                    .track_paths
+                    .into_iter()
+                    .map(|p| {
+                        let (a, t) = parse_artist_title_from_filename(&get_basename(&p));
+                        to_track_ref(&t, &a, &p, 0, 0.0, "", None)
+                    })
+                    .collect();
+                existing_playlists.push(StudioPlaylist {
+                    id: format!("vdj:{idx}:{}", pl.name),
+                    name: pl.name,
+                    format: DjSoftwareId::M3u8,
+                    folder_path: Some("VirtualDJ".to_string()),
+                    is_persisted: Some(true),
+                    tracks: refs,
+                    source_file_path: Some("VirtualDJ/database.xml".to_string()),
+                });
+            }
+        }
+
+        for (idx, (rel_m3u, abs_m3u)) in m3u8_files.into_iter().enumerate() {
+            if let Ok(content) = fs::read_to_string(&abs_m3u) {
+                let parsed = parse_m3u8(&content);
+                let name = abs_m3u
+                    .file_stem()
+                    .map(|s| s.to_string_lossy().to_string())
+                    .unwrap_or_else(|| "Playlist".to_string());
+                let refs = parsed
+                    .tracks
+                    .into_iter()
+                    .map(|t| {
+                        ensure_usb_track_entry(&mut tracks_map, usb_root,
+                            &t.path,
+                            DjSoftwareId::M3u8,
+                            &t.title,
+                            &t.artist,
+                            None,
+                            None,
+                            None,
+                            None,
+                            t.duration_sec,
+                            None,
+                            None,
+                            None,
+                            None,
+                            None,
+                        );
+                        to_track_ref(
+                            &t.title,
+                            &t.artist,
+                            &t.path,
+                            t.duration_sec.map(|d| d.round() as u32).unwrap_or(0),
+                            0.0,
+                            "",
+                            None,
+                        )
+                    })
+                    .collect();
+                existing_playlists.push(StudioPlaylist {
+                    id: format!("m3u8:{idx}:{name}"),
+                    name,
+                    format: DjSoftwareId::M3u8,
+                    folder_path: None,
+                    is_persisted: Some(true),
+                    tracks: refs,
+                    source_file_path: Some(rel_m3u),
+                });
+            }
+        }
+    }
+
+    // Parallel lofty metadata enrichment for raw USB audio tracks that still lack key/bpm/duration/cues
+    let keys_to_enrich: Vec<(String, PathBuf)> = tracks_map
+        .iter()
+        .filter_map(|(k, t)| {
+            let needs = t.duration_sec == 0
+                || t.bpm <= 0.0
+                || t.musical_key.is_empty()
+                || t.cue_points.is_empty();
+            if needs {
+                t.local_path
+                    .as_ref()
+                    .map(|lp| (k.clone(), PathBuf::from(lp)))
+            } else {
+                None
+            }
+        })
+        .collect();
+
+    let enriched: Vec<(String, crate::audio::ExtendedAudioTags)> = keys_to_enrich
+        .par_iter()
+        .map(|(k, p)| (k.clone(), read_extended_audio_tags(p, false)))
+        .collect();
+
+    for (k, tags) in enriched {
+        if let Some(track) = tracks_map.get_mut(&k) {
+            if let Some(t) = tags.title.filter(|_| track.title.is_empty() || track.title == track.filename) {
+                track.title = t;
+            }
+            if let Some(a) = tags.artist.filter(|_| {
+                track.artist.is_empty()
+                    || track.artist == "Unknown Artist"
+                    || track.artist == "Desconocido"
+            }) {
+                track.artist = a;
+            }
+            if track.album.is_empty() {
+                if let Some(alb) = tags.album {
+                    track.album = alb;
+                }
+            }
+            if track.genre.is_empty() {
+                if let Some(g) = tags.genre {
+                    track.genre = g;
+                }
+            }
+            if track.bpm <= 0.0 {
+                if let Some(b) = tags.bpm {
+                    track.bpm = b;
+                }
+            }
+            if track.musical_key.is_empty() {
+                if let Some(mk) = tags.musical_key {
+                    track.musical_key = mk;
+                }
+            }
+            if track.duration_sec == 0 && tags.duration_sec > 0 {
+                track.duration_sec = tags.duration_sec;
+            }
+            if track.bitrate == 0 && tags.bitrate_kbps > 0 {
+                track.bitrate = tags.bitrate_kbps;
+            }
+            if tags.sample_rate_hz > 0 {
+                track.sample_rate = tags.sample_rate_hz;
+            }
+            if track.year == 0 && tags.year > 0 {
+                track.year = tags.year;
+            }
+            if track.comment.is_empty() {
+                if let Some(c) = tags.comment {
+                    track.comment = c;
+                }
+            }
+            if track.cue_points.is_empty() && !tags.cue_points.is_empty() {
+                merge_cues_into_track(&mut track.cue_points, &tags.cue_points);
+            }
+        }
+    }
+
+    // Folder telemetry breakdown
+    let mut folder_map: HashMap<String, (usize, u64, Vec<DjSoftwareId>)> = HashMap::new();
+    for track in tracks_map.values() {
+        let folder = match track.usb_relative_path.as_deref() {
+            Some(rel) if rel.contains('/') => rel.split('/').next().unwrap_or("Root").to_string(),
+            _ => "(Root)".to_string(),
+        };
+        let entry = folder_map.entry(folder).or_insert((0, 0, Vec::new()));
+        entry.0 += 1;
+        entry.1 += track.file_size;
+        for fmt in &track.present_in_formats {
+            add_format_unique(&mut entry.2, *fmt);
+        }
+    }
+
+    let mut folder_stats: Vec<UsbFolderStat> = folder_map
+        .into_iter()
+        .map(|(folder, (track_count, total_bytes, formats))| UsbFolderStat {
+            folder,
+            track_count,
+            total_bytes,
+            formats,
+        })
+        .collect();
+    folder_stats.sort_by(|a, b| b.total_bytes.cmp(&a.total_bytes).then(a.folder.cmp(&b.folder)));
+
+    let mut codec_stats: Vec<CodecStat> = codec_counts
+        .into_iter()
+        .map(|(ext, count)| CodecStat { ext, count })
+        .collect();
+    codec_stats.sort_by(|a, b| b.count.cmp(&a.count).then(a.ext.cmp(&b.ext)));
+
+    let mut existing_tracks: Vec<StudioTrack> = tracks_map.into_values().collect();
+    existing_tracks.sort_by(|a, b| {
+        a.artist
+            .to_lowercase()
+            .cmp(&b.artist.to_lowercase())
+            .then(a.title.to_lowercase().cmp(&b.title.to_lowercase()))
+    });
+
+    Ok(UsbStudioSummary {
+        drive_label,
+        root_path: usb_root.display().to_string(),
+        connected_at: Local::now().to_rfc3339(),
+        detected_formats,
+        existing_playlists,
+        existing_tracks,
+        total_files_scanned,
+        audio_files_count,
+        total_audio_bytes,
+        folder_stats,
+        codec_stats,
+        engine_running: is_engine_dj_running(),
+        rekordbox_running: is_rekordbox_running(),
+    })
+}
+
+/// Inspects local audio file paths or directories selected/dropped by the user and returns full StudioTrack records.
+pub fn collect_local_audio_tracks(raw_paths: &[String]) -> Vec<StudioTrack> {
+    let mut files = Vec::new();
+    for raw in raw_paths {
+        let p = PathBuf::from(raw);
+        if p.is_file() {
+            if is_audio_filename(&p.to_string_lossy()) {
+                files.push(p);
+            }
+        } else if p.is_dir() {
+            for entry in WalkDir::new(&p).into_iter().flatten() {
+                if entry.file_type().is_file() && is_audio_filename(&entry.path().to_string_lossy())
+                {
+                    files.push(entry.path().to_path_buf());
+                }
+            }
+        }
+    }
+    inspect_local_audio_files(&files)
+}
+
+/// Inspects local audio file paths selected or dropped by the user and returns full StudioTrack records.
+pub fn inspect_local_audio_files(paths: &[PathBuf]) -> Vec<StudioTrack> {
+    let valid_paths: Vec<PathBuf> = paths
+        .iter()
+        .filter(|p| p.is_file() && is_audio_filename(&p.to_string_lossy()))
+        .cloned()
+        .collect();
+
+    valid_paths
+        .par_iter()
+        .map(|p| {
+            let filename = p
+                .file_name()
+                .map(|s| s.to_string_lossy().to_string())
+                .unwrap_or_else(|| "track.mp3".to_string());
+            let (fallback_artist, fallback_title) = parse_artist_title_from_filename(&filename);
+            let tags = read_extended_audio_tags(p, false);
+            StudioTrack {
+                id: format!("local:{}", generate_uuid_v4()),
+                filename,
+                local_path: Some(p.display().to_string()),
+                usb_relative_path: None,
+                file_size: tags.file_size,
+                title: tags.title.unwrap_or(fallback_title),
+                artist: tags.artist.unwrap_or(fallback_artist),
+                album: tags.album.unwrap_or_default(),
+                genre: tags.genre.unwrap_or_default(),
+                bpm: tags.bpm.unwrap_or(0.0),
+                musical_key: tags.musical_key.unwrap_or_default(),
+                duration_sec: tags.duration_sec,
+                bitrate: tags.bitrate_kbps,
+                sample_rate: if tags.sample_rate_hz > 0 {
+                    tags.sample_rate_hz
+                } else {
+                    44100
+                },
+                year: tags.year,
+                comment: tags.comment.unwrap_or_default(),
+                rating: 0,
+                artwork_data_url: None,
+                cue_points: tags.cue_points,
+                source_kind: AudioSourceKind::LocalFile,
+                present_in_formats: Vec::new(),
+            }
+        })
+        .collect()
+}
+
+/// Imports an external `.m3u8`/`.m3u`, Rekordbox `.xml`, Traktor `.nml`, or Serato `.crate` file.
+pub fn import_playlist_file(
+    playlist_path: &Path,
+    usb_root: Option<&Path>,
+) -> Result<ImportedPlaylistResult, String> {
+    if !playlist_path.is_file() {
+        return Err(format!("Archivo no encontrado: {}", playlist_path.display()));
+    }
+    let ext = playlist_path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    let stem = playlist_path
+        .file_stem()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_else(|| "Imported Playlist".to_string());
+    let base_dir = playlist_path.parent().unwrap_or(playlist_path);
+
+    let mut raw_items: Vec<(String, String, String, Option<f64>, Option<String>, Option<u32>, Vec<StudioCuePoint>)> =
+        Vec::new();
+    let mut title_out = stem.replace("%%", " / ");
+
+    match ext.as_str() {
+        "m3u8" | "m3u" => {
+            let txt = fs::read_to_string(playlist_path).map_err(|e| e.to_string())?;
+            let parsed = parse_m3u8_raw_paths(&txt);
+            for t in parsed.tracks {
+                raw_items.push((
+                    t.path,
+                    t.title,
+                    t.artist,
+                    None,
+                    None,
+                    t.duration_sec.map(|d| d.round() as u32),
+                    Vec::new(),
+                ));
+            }
+        }
+        "xml" => {
+            let txt = fs::read_to_string(playlist_path).map_err(|e| e.to_string())?;
+            if txt.contains("<DJ_PLAYLISTS") {
+                let parsed = parse_rekordbox_xml(&txt);
+                let by_id: HashMap<&str, &_> = parsed
+                    .tracks
+                    .iter()
+                    .map(|t| (t.track_id.as_str(), t))
+                    .collect();
+                if let Some(pl) = parsed.playlists.first() {
+                    title_out = pl.name.clone();
+                    for tid in &pl.track_ids {
+                        if let Some(t) = by_id.get(tid.as_str()) {
+                            raw_items.push((
+                                t.usb_path.clone(),
+                                t.title.clone(),
+                                t.artist.clone(),
+                                t.bpm,
+                                t.musical_key.clone(),
+                                t.duration_sec.map(|d| d.round() as u32),
+                                t.cue_points.clone(),
+                            ));
+                        }
+                    }
+                } else {
+                    for t in parsed.tracks {
+                        raw_items.push((
+                            t.usb_path,
+                            t.title,
+                            t.artist,
+                            t.bpm,
+                            t.musical_key,
+                            t.duration_sec.map(|d| d.round() as u32),
+                            t.cue_points,
+                        ));
+                    }
+                }
+            } else {
+                let parsed = parse_virtualdj_database_xml(&txt);
+                for t in parsed.songs {
+                    raw_items.push((
+                        t.usb_path,
+                        t.title,
+                        t.artist,
+                        t.bpm,
+                        t.musical_key,
+                        t.duration_sec.map(|d| d.round() as u32),
+                        t.cue_points,
+                    ));
+                }
+            }
+        }
+        "nml" => {
+            let txt = fs::read_to_string(playlist_path).map_err(|e| e.to_string())?;
+            let parsed = parse_traktor_nml(&txt);
+            let by_pk: HashMap<String, &_> = parsed
+                .entries
+                .iter()
+                .map(|e| (e.primary_key.to_ascii_lowercase(), e))
+                .collect();
+            if let Some(pl) = parsed.playlists.first() {
+                title_out = pl.name.clone();
+                for pk in &pl.track_keys {
+                    if let Some(e) = by_pk.get(&pk.to_ascii_lowercase()) {
+                        raw_items.push((
+                            e.usb_path.clone(),
+                            e.title.clone(),
+                            e.artist.clone(),
+                            e.bpm,
+                            e.musical_key.clone(),
+                            e.duration_sec.map(|d| d.round() as u32),
+                            e.cue_points.clone(),
+                        ));
+                    }
+                }
+            } else {
+                for e in parsed.entries {
+                    raw_items.push((
+                        e.usb_path,
+                        e.title,
+                        e.artist,
+                        e.bpm,
+                        e.musical_key,
+                        e.duration_sec.map(|d| d.round() as u32),
+                        e.cue_points,
+                    ));
+                }
+            }
+        }
+        "crate" => {
+            let paths = parse_serato_crate(playlist_path).map_err(|e| e.to_string())?;
+            for p in paths {
+                let filename = get_basename(&p);
+                let (a, t) = parse_artist_title_from_filename(&filename);
+                raw_items.push((p, t, a, None, None, None, Vec::new()));
+            }
+        }
+        _ => {
+            return Err(format!("Formato de lista no soportado: .{ext}"));
+        }
+    }
+
+    let mut tracks = Vec::with_capacity(raw_items.len());
+    for (rel_path, title, artist, bpm, key, dur, parsed_cues) in raw_items {
+        let filename = get_basename(&rel_path);
+        // Attempt to resolve on-disk audio file relative to playlist directory, parent, or USB root
+        let resolved_abs = [
+            Some(PathBuf::from(&rel_path)),
+            Some(base_dir.join(&rel_path)),
+            base_dir.parent().map(|p| p.join(&rel_path)),
+            usb_root.map(|r| r.join(&rel_path)),
+        ]
+        .into_iter()
+        .flatten()
+        .find(|cand| cand.is_file());
+
+        let (local_path, usb_rel, file_size, final_tags) = if let Some(abs) = resolved_abs {
+            let tags = read_extended_audio_tags(&abs, false);
+            let usb_rel = usb_root
+                .and_then(|r| abs.strip_prefix(r).ok())
+                .map(|p| ensure_usb_relative_path(&p.to_string_lossy()))
+                .or_else(|| Some(ensure_usb_relative_path(&rel_path)));
+            (
+                Some(abs.display().to_string()),
+                usb_rel,
+                tags.file_size,
+                Some(tags),
+            )
+        } else {
+            (None, Some(ensure_usb_relative_path(&rel_path)), 0, None)
+        };
+
+        let is_usb = usb_rel.is_some() && usb_root.is_some();
+        let mut st = StudioTrack {
+            id: format!("imp:{}", generate_uuid_v4()),
+            filename: filename.clone(),
+            local_path,
+            usb_relative_path: usb_rel,
+            file_size,
+            title: if title.is_empty() { filename } else { title },
+            artist: if artist.is_empty() {
+                "Unknown Artist".to_string()
+            } else {
+                artist
+            },
+            album: String::new(),
+            genre: String::new(),
+            bpm: bpm.unwrap_or(0.0),
+            musical_key: key.unwrap_or_default(),
+            duration_sec: dur.unwrap_or(0),
+            bitrate: 0,
+            sample_rate: 44100,
+            year: 0,
+            comment: String::new(),
+            rating: 0,
+            artwork_data_url: None,
+            cue_points: parsed_cues,
+            source_kind: if is_usb {
+                AudioSourceKind::UsbFile
+            } else {
+                AudioSourceKind::LocalFile
+            },
+            present_in_formats: Vec::new(),
+        };
+        if let Some(tags) = final_tags {
+            if st.cue_points.is_empty() && !tags.cue_points.is_empty() {
+                merge_cues_into_track(&mut st.cue_points, &tags.cue_points);
+            }
+            if let Some(t) = tags.title {
+                st.title = t;
+            }
+            if let Some(a) = tags.artist {
+                st.artist = a;
+            }
+            if let Some(alb) = tags.album {
+                st.album = alb;
+            }
+            if let Some(g) = tags.genre {
+                st.genre = g;
+            }
+            if st.bpm <= 0.0 {
+                if let Some(b) = tags.bpm {
+                    st.bpm = b;
+                }
+            }
+            if st.musical_key.is_empty() {
+                if let Some(k) = tags.musical_key {
+                    st.musical_key = k;
+                }
+            }
+            if st.duration_sec == 0 {
+                st.duration_sec = tags.duration_sec;
+            }
+            st.bitrate = tags.bitrate_kbps;
+            if tags.sample_rate_hz > 0 {
+                st.sample_rate = tags.sample_rate_hz;
+            }
+            st.year = tags.year;
+            if let Some(c) = tags.comment {
+                st.comment = c;
+            }
+        }
+        tracks.push(st);
+    }
+
+    Ok(ImportedPlaylistResult {
+        suggested_title: title_out,
+        tracks,
+    })
+}
+
+fn find_matching_usb_track<'a>(
+    track: &StudioTrack,
+    usb_tracks: &'a [StudioTrack],
+    usb_root: &Path,
+) -> Option<&'a StudioTrack> {
+    if let Some(rel) = track.usb_relative_path.as_deref() {
+        let clean = ensure_usb_relative_path(rel);
+        if usb_root.join(&clean).is_file() {
+            if let Some(found) = usb_tracks
+                .iter()
+                .find(|u| u.usb_relative_path.as_deref().map(str::to_ascii_lowercase) == Some(clean.to_ascii_lowercase()))
+            {
+                return Some(found);
+            }
+        }
+    }
+    usb_tracks
+        .iter()
+        .find(|u| tracks_are_equivalent(track, *u))
+}
+
+fn compute_unique_renamed_title(base: &str, existing: &[&StudioPlaylist]) -> String {
+    let names: HashSet<String> = existing
+        .iter()
+        .map(|p| p.name.trim().to_ascii_lowercase())
+        .collect();
+    let mut n = 2usize;
+    let mut cand = format!("{base} ({n})");
+    while names.contains(&cand.to_ascii_lowercase()) {
+        n += 1;
+        cand = format!("{base} ({n})");
+    }
+    cand
+}
+
+/// Analyzes destination format collisions and audio transfer requirements prior to USB export.
+pub fn analyze_studio_export(
+    usb_root: &Path,
+    playlist_title: &str,
+    tracks: &[StudioTrack],
+    target_formats: &[DjSoftwareId],
+) -> Result<Vec<FormatConflictReport>, String> {
+    let summary = scan_usb_studio(usb_root)?;
+    let clean_title = playlist_title.trim();
+
+    let mut reports = Vec::with_capacity(target_formats.len());
+    for &fmt in target_formats {
+        let same_fmt_pls: Vec<&StudioPlaylist> = summary
+            .existing_playlists
+            .iter()
+            .filter(|p| p.format == fmt)
+            .collect();
+        let existing_pl = same_fmt_pls
+            .iter()
+            .copied()
+            .find(|p| p.folder_path.is_none() && p.name.trim().eq_ignore_ascii_case(clean_title))
+            .or_else(|| {
+                same_fmt_pls
+                    .iter()
+                    .copied()
+                    .find(|p| p.name.trim().eq_ignore_ascii_case(clean_title))
+            })
+            .cloned();
+
+        let existing_refs: Vec<&StudioTrackRef> = existing_pl
+            .as_ref()
+            .map(|p| p.tracks.iter().collect())
+            .unwrap_or_default();
+
+        let mut added = Vec::new();
+        let mut kept = Vec::new();
+        let mut bytes_to_copy = 0u64;
+        let mut reused_files_count = 0usize;
+        let mut seen_local_sources: HashSet<String> = HashSet::new();
+
+        for tr in tracks {
+            let matched_usb = find_matching_usb_track(tr, &summary.existing_tracks, usb_root);
+            if matched_usb.is_some() {
+                reused_files_count += 1;
+            } else if let Some(lp) = tr.local_path.as_deref() {
+                if seen_local_sources.insert(lp.to_string()) {
+                    bytes_to_copy += tr.file_size;
+                } else {
+                    reused_files_count += 1;
+                }
+            } else {
+                bytes_to_copy += tr.file_size;
+            }
+
+            let tr_key = build_track_match_key(
+                &tr.filename,
+                Some(tr.file_size),
+                Some(&tr.artist),
+                Some(&tr.title),
+            );
+            let in_existing_pl = existing_refs.iter().any(|r| {
+                r.match_key == tr_key
+                    || (tr
+                        .usb_relative_path
+                        .as_deref()
+                        .map(|p| p.eq_ignore_ascii_case(&r.usb_relative_path))
+                        .unwrap_or(false))
+            });
+            if in_existing_pl {
+                kept.push(tr.clone());
+            } else {
+                added.push(tr.clone());
+            }
+        }
+
+        let removed_from_existing: Vec<StudioTrackRef> = existing_refs
+            .into_iter()
+            .filter(|r| {
+                !tracks.iter().any(|tr| {
+                    let tr_key = build_track_match_key(
+                        &tr.filename,
+                        Some(tr.file_size),
+                        Some(&tr.artist),
+                        Some(&tr.title),
+                    );
+                    r.match_key == tr_key
+                        || (tr
+                            .usb_relative_path
+                            .as_deref()
+                            .map(|p| p.eq_ignore_ascii_case(&r.usb_relative_path))
+                            .unwrap_or(false))
+                })
+            })
+            .cloned()
+            .collect();
+
+        let order_changed = existing_pl
+            .as_ref()
+            .map(|p| {
+                p.tracks.len() != tracks.len()
+                    || p.tracks.iter().zip(tracks.iter()).any(|(a, b)| {
+                        let b_key = build_track_match_key(
+                            &b.filename,
+                            Some(b.file_size),
+                            Some(&b.artist),
+                            Some(&b.title),
+                        );
+                        a.match_key != b_key
+                    })
+            })
+            .unwrap_or(false);
+
+        let renamed_title = if existing_pl.is_some() {
+            compute_unique_renamed_title(clean_title, &same_fmt_pls)
+        } else {
+            format!("{clean_title} (2)")
+        };
+
+        let strategy = if existing_pl.is_some() {
+            ConflictStrategy::Rename
+        } else {
+            ConflictStrategy::Update
+        };
+
+        reports.push(FormatConflictReport {
+            format: fmt,
+            format_label: fmt.label().to_string(),
+            existing_playlist: existing_pl,
+            strategy,
+            renamed_title,
+            diff: PlaylistDiffSummary {
+                added,
+                kept,
+                removed_from_existing,
+                order_changed,
+                bytes_to_copy,
+                reused_files_count,
+            },
+        });
+    }
+
+    Ok(reports)
+}
+
+fn determine_shared_audio_folder(
+    formats: &[DjSoftwareId],
+    usb_root: &Path,
+) -> &'static str {
+    let has_rekordbox = formats.contains(&DjSoftwareId::RekordboxPdb)
+        || formats.contains(&DjSoftwareId::RekordboxXml)
+        || usb_root.join("Contents").is_dir();
+    if has_rekordbox {
+        "Contents"
+    } else if formats.contains(&DjSoftwareId::EngineDj)
+        || usb_root.join("Engine Library/Music").is_dir()
+    {
+        "Engine Library/Music"
+    } else {
+        "Music"
+    }
+}
+
+fn backup_file_if_exists(
+    usb_root: &Path,
+    backup_root: &Path,
+    rel_path: &str,
+) {
+    let src = usb_root.join(rel_path);
+    if !src.is_file() {
+        return;
+    }
+    let dst = backup_root.join(rel_path);
+    if let Some(parent) = dst.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let _ = fs::copy(&src, &dst);
+}
+
+fn resolve_non_colliding_usb_rel(usb_root: &Path, preferred_rel: &str, source_size: u64) -> (String, bool) {
+    let abs = usb_root.join(preferred_rel);
+    if !abs.exists() {
+        return (preferred_rel.to_string(), false);
+    }
+    // Same file size at same target path -> reuse directly!
+    if let Ok(meta) = abs.metadata() {
+        if meta.len() == source_size {
+            return (preferred_rel.to_string(), true);
+        }
+    }
+    let stem = dj_libraries::utils::strip_extension(&get_basename(preferred_rel));
+    let ext = get_extension(preferred_rel);
+    let parent = Path::new(preferred_rel)
+        .parent()
+        .map(|p| ensure_usb_relative_path(&p.to_string_lossy()))
+        .unwrap_or_default();
+    let mut counter = 1usize;
+    loop {
+        let cand_name = if ext.is_empty() {
+            format!("{stem} ({counter})")
+        } else {
+            format!("{stem} ({counter}).{ext}")
+        };
+        let cand_rel = if parent.is_empty() {
+            cand_name
+        } else {
+            format!("{parent}/{cand_name}")
+        };
+        let cand_abs = usb_root.join(&cand_rel);
+        if !cand_abs.exists() {
+            return (cand_rel, false);
+        }
+        if let Ok(meta) = cand_abs.metadata() {
+            if meta.len() == source_size {
+                return (cand_rel, true);
+            }
+        }
+        counter += 1;
+    }
+}
+
+/// Executes USB audio transfer (single copy, deduplicated) and writes all selected DJ databases.
+pub fn execute_studio_export<F>(
+    usb_root: &Path,
+    playlist_title: &str,
+    tracks: &[StudioTrack],
+    target_formats: &[DjSoftwareId],
+    strategies: &HashMap<DjSoftwareId, ConflictStrategy>,
+    create_backup: bool,
+    mut on_progress: F,
+) -> Result<StudioExportResult, String>
+where
+    F: FnMut(StudioExportProgress),
+{
+    let clean_title = playlist_title.trim();
+    if clean_title.is_empty() {
+        return Err("La playlist necesita un nombre antes de exportar.".to_string());
+    }
+    if tracks.is_empty() {
+        return Err("La playlist no tiene pistas para exportar.".to_string());
+    }
+
+    let active_formats: Vec<DjSoftwareId> = target_formats
+        .iter()
+        .copied()
+        .filter(|f| strategies.get(f).copied().unwrap_or(ConflictStrategy::Update) != ConflictStrategy::Skip)
+        .collect();
+    if active_formats.is_empty() {
+        return Err("Todos los formatos seleccionados están en modo Omitir.".to_string());
+    }
+
+    on_progress(StudioExportProgress {
+        phase: "prepare".into(),
+        current: 0,
+        total: tracks.len() + active_formats.len(),
+        message: "Analizando estado del USB y preparando copias de seguridad…".into(),
+    });
+
+    let summary = scan_usb_studio(usb_root)?;
+
+    let mut written_files: Vec<String> = Vec::new();
+    let mut copied_audio_files = 0usize;
+    let mut reused_audio_files = 0usize;
+
+    // Resolve target DB file paths up front so backup and write operate on the exact same files
+    let eng_db_rel = if usb_root.join("Engine Library/m.db").is_file()
+        && !usb_root.join("Engine Library/Database2/m.db").is_file()
+    {
+        "Engine Library/m.db"
+    } else {
+        "Engine Library/Database2/m.db"
+    };
+    let rb_xml_rel = if usb_root.join("PIONEER/rekordbox.xml").is_file()
+        && !usb_root.join("rekordbox.xml").is_file()
+    {
+        "PIONEER/rekordbox.xml"
+    } else {
+        "rekordbox.xml"
+    };
+    let traktor_nml_rel = if usb_root.join("collection.nml").is_file()
+        && !usb_root.join("Traktor/collection.nml").is_file()
+    {
+        "collection.nml"
+    } else if usb_root.join("Native Instruments/collection.nml").is_file()
+        && !usb_root.join("Traktor/collection.nml").is_file()
+    {
+        "Native Instruments/collection.nml"
+    } else {
+        "Traktor/collection.nml"
+    };
+
+    // 1. Optional pre-export backup
+    let backup_folder_rel = if create_backup {
+        let ts = Local::now().format("%Y%m%d_%H%M%S").to_string();
+        let rel = format!("_dj_usb_sync_backup/{ts}");
+        let backup_root = usb_root.join(&rel);
+        let safe_name = sanitize_filename(clean_title);
+        let serato_safe_name = sanitize_filename(&clean_title.replace(" / ", "%%"));
+        for fmt in &active_formats {
+            match fmt {
+                DjSoftwareId::RekordboxPdb => {
+                    backup_file_if_exists(usb_root, &backup_root, "PIONEER/rekordbox/export.pdb")
+                }
+                DjSoftwareId::RekordboxXml => {
+                    backup_file_if_exists(usb_root, &backup_root, rb_xml_rel);
+                }
+                DjSoftwareId::EngineDj => {
+                    backup_file_if_exists(usb_root, &backup_root, eng_db_rel);
+                    backup_file_if_exists(usb_root, &backup_root, &format!("{eng_db_rel}-wal"));
+                    backup_file_if_exists(usb_root, &backup_root, &format!("{eng_db_rel}-shm"));
+                }
+                DjSoftwareId::Serato => {
+                    backup_file_if_exists(usb_root, &backup_root, "_Serato_/database V2");
+                    backup_file_if_exists(
+                        usb_root,
+                        &backup_root,
+                        &format!("_Serato_/Subcrates/{serato_safe_name}.crate"),
+                    );
+                }
+                DjSoftwareId::Traktor => {
+                    backup_file_if_exists(usb_root, &backup_root, traktor_nml_rel);
+                }
+                DjSoftwareId::M3u8 => {
+                    backup_file_if_exists(
+                        usb_root,
+                        &backup_root,
+                        &format!("Playlists/{safe_name}.m3u8"),
+                    );
+                    backup_file_if_exists(usb_root, &backup_root, "VirtualDJ/database.xml");
+                }
+            }
+        }
+        if backup_root.exists() {
+            Some(rel)
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+
+    // 2. Copy missing audio tracks once
+    let shared_audio_root = determine_shared_audio_folder(&active_formats, usb_root);
+    let mut exported_tracks: Vec<(StudioTrack, String)> = Vec::with_capacity(tracks.len());
+    let mut copied_local_map: HashMap<String, String> = HashMap::new();
+
+    for (idx, tr) in tracks.iter().enumerate() {
+        on_progress(StudioExportProgress {
+            phase: "copy-audio".into(),
+            current: idx + 1,
+            total: tracks.len() + active_formats.len(),
+            message: format!("Audio [{}/{}]: {}", idx + 1, tracks.len(), tr.title),
+        });
+
+        let resolved_usb_rel = if let Some(existing_match) =
+            find_matching_usb_track(tr, &summary.existing_tracks, usb_root)
+        {
+            if let Some(rel) = &existing_match.usb_relative_path {
+                reused_audio_files += 1;
+                ensure_usb_relative_path(rel)
+            } else {
+                String::new()
+            }
+        } else {
+            String::new()
+        };
+
+        let final_rel = if !resolved_usb_rel.is_empty() && usb_root.join(&resolved_usb_rel).is_file()
+        {
+            resolved_usb_rel
+        } else if let Some(local_src) = tr.local_path.as_deref() {
+            if let Some(prev) = copied_local_map.get(local_src) {
+                reused_audio_files += 1;
+                prev.clone()
+            } else {
+                let src_path = Path::new(local_src);
+                if !src_path.is_file() {
+                    return Err(format!("Archivo de audio no disponible: {local_src}"));
+                }
+                let src_size = src_path.metadata().map(|m| m.len()).unwrap_or(tr.file_size);
+                let artist_dir = sanitize_folder_segment(if tr.artist.trim().is_empty() {
+                    "Unknown Artist"
+                } else {
+                    &tr.artist
+                });
+                let safe_file = sanitize_filename(&tr.filename);
+                let desired_rel = format!("{shared_audio_root}/{artist_dir}/{safe_file}");
+                let (dest_rel, was_reused) =
+                    resolve_non_colliding_usb_rel(usb_root, &desired_rel, src_size);
+                let dest_abs = usb_root.join(&dest_rel);
+                if was_reused {
+                    reused_audio_files += 1;
+                } else {
+                    if let Some(parent) = dest_abs.parent() {
+                        fs::create_dir_all(parent).map_err(|e| {
+                            format!("No se pudo crear carpeta '{}': {e}", parent.display())
+                        })?;
+                    }
+                    fs::copy(src_path, &dest_abs).map_err(|e| {
+                        format!(
+                            "Error copiando '{}' al USB: {e}",
+                            src_path.display()
+                        )
+                    })?;
+                    copied_audio_files += 1;
+                }
+                copied_local_map.insert(local_src.to_string(), dest_rel.clone());
+                dest_rel
+            }
+        } else if let Some(rel) = tr.usb_relative_path.as_deref() {
+            let clean_rel = ensure_usb_relative_path(rel);
+            if !clean_rel.is_empty() && usb_root.join(&clean_rel).is_file() {
+                reused_audio_files += 1;
+                clean_rel
+            } else {
+                return Err(format!(
+                    "La pista '{}' referencia '{}' pero no existe en el USB ni tiene archivo local.",
+                    tr.title, clean_rel
+                ));
+            }
+        } else {
+            return Err(format!(
+                "La pista '{}' no tiene archivo origen local ni ruta en el USB.",
+                tr.title
+            ));
+        };
+
+        let mut updated_track = tr.clone();
+        updated_track.usb_relative_path = Some(final_rel.clone());
+        exported_tracks.push((updated_track, final_rel));
+    }
+
+    // 3. Write each target database
+    let existing_titles_by_fmt = |fmt: DjSoftwareId| -> Vec<&StudioPlaylist> {
+        summary
+            .existing_playlists
+            .iter()
+            .filter(|p| p.format == fmt)
+            .collect()
+    };
+
+    for (f_idx, &fmt) in active_formats.iter().enumerate() {
+        let strategy = strategies
+            .get(&fmt)
+            .copied()
+            .unwrap_or(ConflictStrategy::Update);
+        let effective_title = if strategy == ConflictStrategy::Rename {
+            let pls = existing_titles_by_fmt(fmt);
+            if pls
+                .iter()
+                .any(|p| p.name.trim().eq_ignore_ascii_case(clean_title))
+            {
+                compute_unique_renamed_title(clean_title, &pls)
+            } else {
+                clean_title.to_string()
+            }
+        } else {
+            clean_title.to_string()
+        };
+
+        on_progress(StudioExportProgress {
+            phase: "write-db".into(),
+            current: tracks.len() + f_idx + 1,
+            total: tracks.len() + active_formats.len(),
+            message: format!("Escribiendo base de datos: {}", fmt.label()),
+        });
+
+        match fmt {
+            DjSoftwareId::RekordboxPdb => {
+                // Generate ANLZ0000.DAT + ANLZ0000.EXT (for colored/named hot cues) per track
+                let mut rb_tracks = Vec::with_capacity(exported_tracks.len());
+                for (tr, rel) in &exported_tracks {
+                    let anlz_dir = compute_rekordbox_anlz_dir(rel);
+                    let anlz_rel = format!("{anlz_dir}/ANLZ0000.DAT");
+                    let anlz_abs = usb_root.join(&anlz_rel);
+                    let anlz_ext_abs = usb_root.join(format!("{anlz_dir}/ANLZ0000.EXT"));
+                    if !anlz_abs.is_file() || !tr.cue_points.is_empty() {
+                        if let Some(parent) = anlz_abs.parent() {
+                            let _ = fs::create_dir_all(parent);
+                        }
+                        let dat = build_rekordbox_anlz_dat_with_cues(
+                            rel,
+                            if tr.bpm > 0.0 { Some(tr.bpm) } else { None },
+                            if tr.duration_sec > 0 {
+                                Some(tr.duration_sec as f64)
+                            } else {
+                                None
+                            },
+                            &tr.cue_points,
+                        );
+                        let _ = fs::write(&anlz_abs, &dat);
+                        if !tr.cue_points.is_empty() {
+                            let ext = build_rekordbox_anlz_ext_with_cues(rel, &tr.cue_points);
+                            let _ = fs::write(&anlz_ext_abs, &ext);
+                        }
+                    }
+                    let stripped = anlz_rel.trim_start_matches("PIONEER/");
+                    rb_tracks.push(RekordboxBuildTrack {
+                        usb_path: rel.clone(),
+                        title: tr.title.clone(),
+                        artist: tr.artist.clone(),
+                        album: (!tr.album.is_empty()).then(|| tr.album.clone()),
+                        genre: (!tr.genre.is_empty()).then(|| tr.genre.clone()),
+                        bpm: (tr.bpm > 0.0).then_some(tr.bpm),
+                        musical_key: (!tr.musical_key.is_empty()).then(|| tr.musical_key.clone()),
+                        duration_sec: (tr.duration_sec > 0).then_some(tr.duration_sec as f64),
+                        bitrate_kbps: (tr.bitrate > 0).then_some(tr.bitrate),
+                        sample_rate: (tr.sample_rate > 0).then_some(tr.sample_rate),
+                        file_size: Some(tr.file_size),
+                        year: (tr.year > 0).then_some(tr.year),
+                        comment: (!tr.comment.is_empty()).then(|| tr.comment.clone()),
+                        analyze_path: Some(format!("/{stripped}")),
+                    });
+                }
+
+                let pdb_rel = "PIONEER/rekordbox/export.pdb";
+                let pdb_abs = usb_root.join(pdb_rel);
+                let existing_pdb = fs::read(&pdb_abs)
+                    .ok()
+                    .and_then(|b| parse_rekordbox_pdb(&b).ok());
+                let out_bytes =
+                    build_rekordbox_pdb(&effective_title, &rb_tracks, existing_pdb.as_ref(), strategy);
+                if let Some(parent) = pdb_abs.parent() {
+                    fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                }
+                fs::write(&pdb_abs, &out_bytes).map_err(|e| e.to_string())?;
+                written_files.push(pdb_rel.to_string());
+            }
+
+            DjSoftwareId::RekordboxXml => {
+                let xml_rel = rb_xml_rel;
+                let xml_abs = usb_root.join(xml_rel);
+                let existing_xml = fs::read_to_string(&xml_abs)
+                    .ok()
+                    .map(|c| parse_rekordbox_xml(&c));
+                let build_tracks: Vec<RekordboxXmlBuildTrack> = exported_tracks
+                    .iter()
+                    .map(|(tr, rel)| RekordboxXmlBuildTrack {
+                        usb_path: rel.clone(),
+                        title: tr.title.clone(),
+                        artist: tr.artist.clone(),
+                        album: (!tr.album.is_empty()).then(|| tr.album.clone()),
+                        genre: (!tr.genre.is_empty()).then(|| tr.genre.clone()),
+                        bpm: (tr.bpm > 0.0).then_some(tr.bpm),
+                        musical_key: (!tr.musical_key.is_empty()).then(|| tr.musical_key.clone()),
+                        duration_sec: (tr.duration_sec > 0).then_some(tr.duration_sec as f64),
+                        bitrate_kbps: (tr.bitrate > 0).then_some(tr.bitrate),
+                        sample_rate: (tr.sample_rate > 0).then_some(tr.sample_rate),
+                        file_size: Some(tr.file_size),
+                        year: (tr.year > 0).then_some(tr.year),
+                        comment: (!tr.comment.is_empty()).then(|| tr.comment.clone()),
+                        cue_points: tr.cue_points.clone(),
+                    })
+                    .collect();
+                let xml_out = build_rekordbox_xml(
+                    &effective_title,
+                    &build_tracks,
+                    existing_xml.as_ref(),
+                    strategy,
+                );
+                if let Some(parent) = xml_abs.parent() {
+                    fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                }
+                fs::write(&xml_abs, xml_out).map_err(|e| e.to_string())?;
+                written_files.push(xml_rel.to_string());
+            }
+
+            DjSoftwareId::EngineDj => {
+                let db_rel = eng_db_rel;
+                let db_dir = Path::new(db_rel)
+                    .parent()
+                    .map(|p| ensure_usb_relative_path(&p.to_string_lossy()))
+                    .unwrap_or_default();
+                let db_abs = usb_root.join(db_rel);
+                let eng_tracks: Vec<EngineTrackInsertInput> = exported_tracks
+                    .iter()
+                    .map(|(tr, rel)| EngineTrackInsertInput {
+                        usb_path: rel.clone(),
+                        title: tr.title.clone(),
+                        artist: tr.artist.clone(),
+                        album: (!tr.album.is_empty()).then(|| tr.album.clone()),
+                        genre: (!tr.genre.is_empty()).then(|| tr.genre.clone()),
+                        bpm: (tr.bpm > 0.0).then_some(tr.bpm),
+                        musical_key: (!tr.musical_key.is_empty()).then(|| tr.musical_key.clone()),
+                        duration_sec: (tr.duration_sec > 0).then_some(tr.duration_sec as f64),
+                        bitrate_kbps: (tr.bitrate > 0).then_some(tr.bitrate),
+                        file_size: Some(tr.file_size),
+                        year: (tr.year > 0).then_some(tr.year),
+                        comment: (!tr.comment.is_empty()).then(|| tr.comment.clone()),
+                        sample_rate: (tr.sample_rate > 0).then_some(tr.sample_rate),
+                        cue_points: tr.cue_points.clone(),
+                    })
+                    .collect();
+                upsert_engine_playlist_mdb(
+                    &db_abs,
+                    &effective_title,
+                    strategy,
+                    &eng_tracks,
+                    &db_dir,
+                )
+                .map_err(|e| e.to_string())?;
+                written_files.push(db_rel.to_string());
+            }
+
+            DjSoftwareId::Serato => {
+                let db_rel = "_Serato_/database V2";
+                let db_abs = usb_root.join(db_rel);
+                let existing_db = fs::read(&db_abs)
+                    .ok()
+                    .map(|b| parse_serato_database_v2(&b));
+                let s_tracks: Vec<SeratoBuildTrack> = exported_tracks
+                    .iter()
+                    .map(|(tr, rel)| SeratoBuildTrack {
+                        usb_path: rel.clone(),
+                        title: tr.title.clone(),
+                        artist: tr.artist.clone(),
+                        album: (!tr.album.is_empty()).then(|| tr.album.clone()),
+                        genre: (!tr.genre.is_empty()).then(|| tr.genre.clone()),
+                        bpm: (tr.bpm > 0.0).then_some(tr.bpm),
+                        musical_key: (!tr.musical_key.is_empty()).then(|| tr.musical_key.clone()),
+                        bitrate_kbps: (tr.bitrate > 0).then_some(tr.bitrate),
+                        duration_sec: (tr.duration_sec > 0).then_some(tr.duration_sec as f64),
+                        file_size: Some(tr.file_size),
+                    })
+                    .collect();
+                let db_bytes = build_serato_database_v2(&s_tracks, existing_db.as_ref());
+                if let Some(parent) = db_abs.parent() {
+                    fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                }
+                fs::write(&db_abs, db_bytes).map_err(|e| e.to_string())?;
+                written_files.push(db_rel.to_string());
+
+                let crate_name = sanitize_filename(&effective_title.replace(" / ", "%%"));
+                let crate_rel = format!("_Serato_/Subcrates/{crate_name}.crate");
+                let crate_abs = usb_root.join(&crate_rel);
+                let mut paths: Vec<String> = if strategy == ConflictStrategy::Merge {
+                    parse_serato_crate(&crate_abs).unwrap_or_default()
+                } else {
+                    Vec::new()
+                };
+                let mut seen: HashSet<String> =
+                    paths.iter().map(|p| p.to_ascii_lowercase()).collect();
+                for (_, rel) in &exported_tracks {
+                    if seen.insert(rel.to_ascii_lowercase()) {
+                        paths.push(rel.clone());
+                    }
+                }
+                let crate_bytes = build_serato_crate(&paths);
+                if let Some(parent) = crate_abs.parent() {
+                    fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                }
+                fs::write(&crate_abs, crate_bytes).map_err(|e| e.to_string())?;
+                written_files.push(crate_rel);
+
+                // Tag Serato Markers2 & Markers_ ID3v2 GEOB frames ONLY on copied USB audio files
+                for (tr, rel) in &exported_tracks {
+                    if tr.cue_points.is_empty() {
+                        continue;
+                    }
+                    let dst_audio = usb_root.join(rel);
+                    if dst_audio.starts_with(usb_root) && dst_audio.is_file() {
+                        let _ = write_serato_cues_to_audio(&dst_audio, &tr.cue_points);
+                    }
+                }
+            }
+
+            DjSoftwareId::Traktor => {
+                let nml_rel = traktor_nml_rel;
+                let nml_abs = usb_root.join(nml_rel);
+                let existing_nml = fs::read_to_string(&nml_abs)
+                    .ok()
+                    .map(|c| parse_traktor_nml(&c));
+                let trk_tracks: Vec<TraktorBuildTrack> = exported_tracks
+                    .iter()
+                    .map(|(tr, rel)| TraktorBuildTrack {
+                        usb_path: rel.clone(),
+                        title: tr.title.clone(),
+                        artist: tr.artist.clone(),
+                        album: (!tr.album.is_empty()).then(|| tr.album.clone()),
+                        genre: (!tr.genre.is_empty()).then(|| tr.genre.clone()),
+                        bpm: (tr.bpm > 0.0).then_some(tr.bpm),
+                        musical_key: (!tr.musical_key.is_empty()).then(|| tr.musical_key.clone()),
+                        duration_sec: (tr.duration_sec > 0).then_some(tr.duration_sec as f64),
+                        bitrate_kbps: (tr.bitrate > 0).then_some(tr.bitrate),
+                        comment: (!tr.comment.is_empty()).then(|| tr.comment.clone()),
+                        cue_points: tr.cue_points.clone(),
+                    })
+                    .collect();
+                let nml_out = build_traktor_nml(
+                    &effective_title,
+                    &trk_tracks,
+                    existing_nml.as_ref(),
+                    strategy,
+                );
+                if let Some(parent) = nml_abs.parent() {
+                    fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                }
+                fs::write(&nml_abs, nml_out).map_err(|e| e.to_string())?;
+                written_files.push(nml_rel.to_string());
+            }
+
+            DjSoftwareId::M3u8 => {
+                let m3u_name = sanitize_filename(&effective_title);
+                let m3u_rel = format!("Playlists/{m3u_name}.m3u8");
+                let m3u_abs = usb_root.join(&m3u_rel);
+                let mut m3u_tracks: Vec<M3u8Track> = if strategy == ConflictStrategy::Merge {
+                    fs::read_to_string(&m3u_abs)
+                        .ok()
+                        .map(|c| parse_m3u8(&c).tracks)
+                        .unwrap_or_default()
+                } else {
+                    Vec::new()
+                };
+                let mut seen: HashSet<String> = m3u_tracks
+                    .iter()
+                    .map(|t| t.path.to_ascii_lowercase())
+                    .collect();
+                for (tr, rel) in &exported_tracks {
+                    if seen.insert(rel.to_ascii_lowercase()) {
+                        m3u_tracks.push(M3u8Track {
+                            path: rel.clone(),
+                            title: tr.title.clone(),
+                            artist: tr.artist.clone(),
+                            duration_sec: (tr.duration_sec > 0).then_some(tr.duration_sec as f64),
+                        });
+                    }
+                }
+                if let Some(parent) = m3u_abs.parent() {
+                    fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                }
+                fs::write(&m3u_abs, build_m3u8(&m3u_tracks, 1)).map_err(|e| e.to_string())?;
+                written_files.push(m3u_rel);
+
+                // VirtualDJ database.xml alongside M3U8
+                let vdj_rel = "VirtualDJ/database.xml";
+                let vdj_abs = usb_root.join(vdj_rel);
+                let existing_vdj = fs::read_to_string(&vdj_abs)
+                    .ok()
+                    .map(|c| parse_virtualdj_database_xml(&c));
+                let vdj_tracks: Vec<VirtualDjTrack> = exported_tracks
+                    .iter()
+                    .map(|(tr, rel)| VirtualDjTrack {
+                        usb_path: rel.clone(),
+                        title: tr.title.clone(),
+                        artist: tr.artist.clone(),
+                        genre: (!tr.genre.is_empty()).then(|| tr.genre.clone()),
+                        bpm: (tr.bpm > 0.0).then_some(tr.bpm),
+                        musical_key: (!tr.musical_key.is_empty()).then(|| tr.musical_key.clone()),
+                        duration_sec: (tr.duration_sec > 0).then_some(tr.duration_sec as f64),
+                        file_size: Some(tr.file_size),
+                        cue_points: tr.cue_points.clone(),
+                    })
+                    .collect();
+                if let Some(parent) = vdj_abs.parent() {
+                    fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                }
+                fs::write(
+                    &vdj_abs,
+                    build_virtualdj_database_xml(&vdj_tracks, existing_vdj.as_ref()),
+                )
+                .map_err(|e| e.to_string())?;
+                written_files.push(vdj_rel.to_string());
+            }
+        }
+    }
+
+    Ok(StudioExportResult {
+        exported_formats: active_formats,
+        written_files,
+        copied_audio_files,
+        reused_audio_files,
+        backup_folder: backup_folder_rel,
+    })
+}
+
+/// Writes a standalone playlist file (`.m3u8`, `.xml`, `.nml`, `.crate`) to any user path.
+pub fn export_standalone_playlist(
+    dest_path: &Path,
+    playlist_title: &str,
+    tracks: &[StudioTrack],
+) -> Result<(), String> {
+    let ext = dest_path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_else(|| "m3u8".to_string());
+
+    let track_rel = |tr: &StudioTrack| -> String {
+        tr.usb_relative_path
+            .clone()
+            .or_else(|| tr.local_path.clone())
+            .unwrap_or_else(|| tr.filename.clone())
+    };
+
+    match ext.as_str() {
+        "xml" => {
+            let items: Vec<RekordboxXmlBuildTrack> = tracks
+                .iter()
+                .map(|tr| RekordboxXmlBuildTrack {
+                    usb_path: track_rel(tr),
+                    title: tr.title.clone(),
+                    artist: tr.artist.clone(),
+                    album: (!tr.album.is_empty()).then(|| tr.album.clone()),
+                    genre: (!tr.genre.is_empty()).then(|| tr.genre.clone()),
+                    bpm: (tr.bpm > 0.0).then_some(tr.bpm),
+                    musical_key: (!tr.musical_key.is_empty()).then(|| tr.musical_key.clone()),
+                    duration_sec: (tr.duration_sec > 0).then_some(tr.duration_sec as f64),
+                    bitrate_kbps: (tr.bitrate > 0).then_some(tr.bitrate),
+                    sample_rate: (tr.sample_rate > 0).then_some(tr.sample_rate),
+                    file_size: Some(tr.file_size),
+                    year: (tr.year > 0).then_some(tr.year),
+                    comment: (!tr.comment.is_empty()).then(|| tr.comment.clone()),
+                    cue_points: tr.cue_points.clone(),
+                })
+                .collect();
+            let xml = build_rekordbox_xml(playlist_title, &items, None, ConflictStrategy::Update);
+            fs::write(dest_path, xml).map_err(|e| e.to_string())
+        }
+        "nml" => {
+            let items: Vec<TraktorBuildTrack> = tracks
+                .iter()
+                .map(|tr| TraktorBuildTrack {
+                    usb_path: track_rel(tr),
+                    title: tr.title.clone(),
+                    artist: tr.artist.clone(),
+                    album: (!tr.album.is_empty()).then(|| tr.album.clone()),
+                    genre: (!tr.genre.is_empty()).then(|| tr.genre.clone()),
+                    bpm: (tr.bpm > 0.0).then_some(tr.bpm),
+                    musical_key: (!tr.musical_key.is_empty()).then(|| tr.musical_key.clone()),
+                    duration_sec: (tr.duration_sec > 0).then_some(tr.duration_sec as f64),
+                    bitrate_kbps: (tr.bitrate > 0).then_some(tr.bitrate),
+                    comment: (!tr.comment.is_empty()).then(|| tr.comment.clone()),
+                    cue_points: tr.cue_points.clone(),
+                })
+                .collect();
+            let nml = build_traktor_nml(playlist_title, &items, None, ConflictStrategy::Update);
+            fs::write(dest_path, nml).map_err(|e| e.to_string())
+        }
+        "crate" => {
+            let paths: Vec<String> = tracks.iter().map(track_rel).collect();
+            fs::write(dest_path, build_serato_crate(&paths)).map_err(|e| e.to_string())
+        }
+        _ => {
+            let items: Vec<M3u8Track> = tracks
+                .iter()
+                .map(|tr| M3u8Track {
+                    path: track_rel(tr),
+                    title: tr.title.clone(),
+                    artist: tr.artist.clone(),
+                    duration_sec: (tr.duration_sec > 0).then_some(tr.duration_sec as f64),
+                })
+                .collect();
+            fs::write(dest_path, build_m3u8(&items, 0)).map_err(|e| e.to_string())
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn dummy_track(local: &Path, artist: &str, title: &str, bpm: f64, key: &str) -> StudioTrack {
+        let filename = local.file_name().unwrap().to_string_lossy().to_string();
+        let file_size = fs::metadata(local).unwrap().len();
+        StudioTrack {
+            id: format!("loc:{filename}"),
+            filename,
+            local_path: Some(local.display().to_string()),
+            usb_relative_path: None,
+            file_size,
+            title: title.into(),
+            artist: artist.into(),
+            album: "Test EP".into(),
+            genre: "House".into(),
+            bpm,
+            musical_key: key.into(),
+            duration_sec: 240,
+            bitrate: 320,
+            sample_rate: 44100,
+            year: 2025,
+            comment: String::new(),
+            rating: 0,
+            artwork_data_url: None,
+            cue_points: Vec::new(),
+            source_kind: AudioSourceKind::LocalFile,
+            present_in_formats: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn test_full_usb_export_conflict_backup_and_rescan() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("dedupp_studio_workflow_{nanos}"));
+        let src_dir = root.join("local_src");
+        let usb_dir = root.join("usb_drive");
+        fs::create_dir_all(&src_dir).unwrap();
+        fs::create_dir_all(&usb_dir).unwrap();
+
+        let track1_file = src_dir.join("Carlita - Warmup.mp3");
+        let track2_file = src_dir.join("Solomun - Closing.flac");
+        fs::write(&track1_file, vec![0xAAu8; 4096]).unwrap();
+        fs::write(&track2_file, vec![0xBBu8; 8192]).unwrap();
+
+        let mut tr1 = dummy_track(&track1_file, "Carlita", "Warmup", 124.0, "6A");
+        tr1.cue_points = vec![
+            StudioCuePoint {
+                slot: 0,
+                position_sec: 12.5,
+                name: "Intro".into(),
+                color: "#e8590c".into(),
+            },
+            StudioCuePoint {
+                slot: 2,
+                position_sec: 64.0,
+                name: "Drop".into(),
+                color: "#2b8a3e".into(),
+            },
+        ];
+        let tr2 = dummy_track(&track2_file, "Solomun", "Closing", 126.0, "7A");
+
+        let all_formats = vec![
+            DjSoftwareId::RekordboxPdb,
+            DjSoftwareId::RekordboxXml,
+            DjSoftwareId::EngineDj,
+            DjSoftwareId::Serato,
+            DjSoftwareId::Traktor,
+            DjSoftwareId::M3u8,
+        ];
+
+        // Export 1: track 1 to all 6 formats
+        let strats1: HashMap<DjSoftwareId, ConflictStrategy> = all_formats
+            .iter()
+            .map(|f| (*f, ConflictStrategy::Update))
+            .collect();
+        let res1 = execute_studio_export(
+            &usb_dir,
+            "Friday Club",
+            std::slice::from_ref(&tr1),
+            &all_formats,
+            &strats1,
+            true,
+            |_| {},
+        )
+        .expect("first export failed");
+        assert_eq!(res1.exported_formats.len(), 6);
+        assert_eq!(res1.copied_audio_files, 1);
+        assert_eq!(res1.reused_audio_files, 0);
+
+        // Rescan USB and verify all 6 formats, playlist & hot cues round-tripped
+        let scan1 = scan_usb_studio(&usb_dir).expect("scan1 failed");
+        assert_eq!(scan1.detected_formats.len(), 6);
+        assert_eq!(scan1.audio_files_count, 1);
+        assert_eq!(scan1.existing_tracks[0].cue_points.len(), 2);
+        assert_eq!(scan1.existing_tracks[0].cue_points[0].name, "Intro");
+        assert!((scan1.existing_tracks[0].cue_points[0].position_sec - 12.5).abs() < 0.01);
+        assert_eq!(scan1.existing_tracks[0].cue_points[1].slot, 2);
+        assert_eq!(scan1.existing_tracks[0].cue_points[1].name, "Drop");
+        assert!(scan1
+            .existing_playlists
+            .iter()
+            .any(|p| p.name == "Friday Club" && p.format == DjSoftwareId::EngineDj));
+        assert!(scan1
+            .existing_playlists
+            .iter()
+            .any(|p| p.name == "Friday Club" && p.format == DjSoftwareId::RekordboxPdb));
+
+        // Analyze conflict before second export with [tr1, tr2]
+        let reports = analyze_studio_export(
+            &usb_dir,
+            "Friday Club",
+            &[tr1.clone(), tr2.clone()],
+            &all_formats,
+        )
+        .expect("analyze failed");
+        assert_eq!(reports.len(), 6);
+        for rep in &reports {
+            assert!(rep.existing_playlist.is_some());
+            assert_eq!(rep.strategy, ConflictStrategy::Rename);
+            assert_eq!(rep.diff.reused_files_count, 1);
+            assert_eq!(rep.diff.bytes_to_copy, 8192);
+        }
+
+        // Export 2 with Merge + Backup
+        let strats2: HashMap<DjSoftwareId, ConflictStrategy> = all_formats
+            .iter()
+            .map(|f| (*f, ConflictStrategy::Merge))
+            .collect();
+        let res2 = execute_studio_export(
+            &usb_dir,
+            "Friday Club",
+            &[tr1.clone(), tr2.clone()],
+            &all_formats,
+            &strats2,
+            true,
+            |_| {},
+        )
+        .expect("second export failed");
+        assert_eq!(res2.copied_audio_files, 1);
+        assert_eq!(res2.reused_audio_files, 1);
+        assert!(res2.backup_folder.is_some());
+
+        // Export 3: a second distinct playlist across all 6 formats (tests Engine DJ nextListId chain)
+        let res3 = execute_studio_export(
+            &usb_dir,
+            "Saturday Afterhours",
+            &[tr2, tr1],
+            &all_formats,
+            &strats1,
+            false,
+            |_| {},
+        )
+        .expect("third export (second playlist) failed");
+        assert_eq!(res3.exported_formats.len(), 6);
+        assert_eq!(res3.copied_audio_files, 0);
+        assert_eq!(res3.reused_audio_files, 2);
+
+        let scan2 = scan_usb_studio(&usb_dir).expect("scan2 failed");
+        assert_eq!(scan2.audio_files_count, 2);
+        assert!(scan2
+            .existing_playlists
+            .iter()
+            .any(|p| p.name == "Saturday Afterhours" && p.format == DjSoftwareId::EngineDj));
+
+        // Regression: FLAC vs MP3 with same Artist/Title must NOT be treated as equivalent
+        let mp3_alt = src_dir.join("Solomun - Closing.mp3");
+        fs::write(&mp3_alt, vec![0xCCu8; 3072]).unwrap();
+        let tr_mp3_alt = dummy_track(&mp3_alt, "Solomun", "Closing", 126.0, "7A");
+        let rep_diff_codec = analyze_studio_export(
+            &usb_dir,
+            "Codec Check",
+            &[tr_mp3_alt],
+            &[DjSoftwareId::M3u8],
+        )
+        .unwrap();
+        assert_eq!(rep_diff_codec[0].diff.reused_files_count, 0);
+        assert_eq!(rep_diff_codec[0].diff.bytes_to_copy, 3072);
+
+        let _ = fs::remove_dir_all(&root);
+    }
+}

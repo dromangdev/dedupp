@@ -1,0 +1,1512 @@
+// Dedupp Playlist Studio & Multi-Format USB Export Suite
+import {
+  evaluateHarmonicMatch,
+  normalizeToCamelot,
+  renderCamelotBadgeHtml,
+  renderEnergyCurve,
+  sortTracksHarmonically,
+} from './harmonic.js';
+import { showToast } from './notifications.js';
+import { attachPlaylistDragReorder } from './drag_reorder.js';
+import { attachSortableHeaders } from './sortable_table.js';
+import { WaveformDeckController, formatTime } from './waveform_deck.js';
+
+const FORMAT_DEFS = [
+  { id: 'rekordbox-pdb', label: 'Rekordbox USB', sub: 'export.pdb + USBANLZ (CDJ/XDJ)', badge: 'REK PDB' },
+  { id: 'rekordbox-xml', label: 'Rekordbox XML', sub: 'rekordbox.xml (Desktop)', badge: 'REK XML' },
+  { id: 'enginedj', label: 'Engine DJ / Denon', sub: 'Engine Library/Database2/m.db', badge: 'ENG' },
+  { id: 'serato', label: 'Serato DJ', sub: '_Serato_/database V2 + .crate', badge: 'SER' },
+  { id: 'traktor', label: 'Traktor Pro', sub: 'Traktor/collection.nml', badge: 'TRK' },
+  { id: 'm3u8', label: 'M3U8 / VirtualDJ', sub: 'Playlists/*.m3u8 + VirtualDJ XML', badge: 'M3U8' },
+];
+
+const STUDIO_STRINGS = {
+  es: {
+    tab_dedupe: 'Limpieza & Duplicados',
+    tab_studio: 'Playlist Studio & USB',
+    usb_target: 'USB Destino',
+    usb_rescan: 'Reescanear USB',
+    usb_scanning: 'Escaneando librería USB…',
+    no_usb: 'Selecciona una unidad USB o carpeta en la barra superior para analizar playlists.',
+    explorer_playlists: 'Listas',
+    explorer_tracks: 'Pistas USB',
+    explorer_map: 'Mapa USB',
+    search_playlists_ph: 'Filtrar playlists existentes en el USB...',
+    search_tracks_ph: 'Buscar pistas, artista o tonalidad...',
+    formats_heading: 'Formatos DJ de Destino en USB',
+    standalone_label: 'Exportar suelto:',
+    title_ph: 'Nombre de la playlist...',
+    dropzone_text: '➕ Arrastra archivos o carpetas de audio desde Finder/Explorador o haz clic aquí para añadir pistas',
+    th_track: 'Pista / Artista',
+    th_key: 'Clave',
+    th_duration: 'Duración',
+    th_status: 'Estado',
+    th_actions: 'Acciones',
+    load_editor: 'Abrir en editor',
+    append_editor: '+ Añadir al set',
+    add_audio: 'Añadir canciones',
+    import_list: 'Importar lista',
+    sort_harmonic: 'Orden Armónico',
+    dedupe_pl: 'Quitar duplicados',
+    clear_pl: 'Vaciar',
+    export_usb: 'Analizar y Exportar al USB',
+    backup_label: 'Backup automático antes de escribir (_dj_usb_sync_backup)',
+    empty_playlist: 'Arrastra archivos de audio aquí o carga una playlist del USB para empezar.',
+    in_usb: 'En USB',
+    copy_local: 'Copiar al USB',
+    conflict_title: 'Revisión Previa y Resolución de Conflictos',
+    conflict_confirm: 'Confirmar y Exportar al USB',
+    progress_title: 'Exportación Multi-Formato al USB',
+    progress_close: 'Cerrar',
+    edit_heading: 'Editar Metadatos de Pista',
+    cancel: 'Cancelar',
+    save: 'Guardar cambios',
+  },
+  en: {
+    tab_dedupe: 'Dedupe & Cleaner',
+    tab_studio: 'Playlist Studio & USB',
+    usb_target: 'Target USB',
+    usb_rescan: 'Rescan USB',
+    usb_scanning: 'Scanning USB library…',
+    no_usb: 'Select a USB drive or folder above to inspect playlists and libraries.',
+    explorer_playlists: 'Playlists',
+    explorer_tracks: 'USB Tracks',
+    explorer_map: 'USB Map',
+    search_playlists_ph: 'Filter playlists on USB...',
+    search_tracks_ph: 'Search tracks, artist, or key...',
+    formats_heading: 'Target DJ Formats on USB',
+    standalone_label: 'Standalone export:',
+    title_ph: 'Playlist name...',
+    dropzone_text: '➕ Drag audio files or folders here or click to browse',
+    th_track: 'Track / Artist',
+    th_key: 'Key',
+    th_duration: 'Duration',
+    th_status: 'Status',
+    th_actions: 'Actions',
+    load_editor: 'Open in editor',
+    append_editor: '+ Append to set',
+    add_audio: 'Add audio files',
+    import_list: 'Import playlist',
+    sort_harmonic: 'Harmonic Sort',
+    dedupe_pl: 'Dedupe setlist',
+    clear_pl: 'Clear',
+    export_usb: 'Analyze & Export to USB',
+    backup_label: 'Auto backup databases before write (_dj_usb_sync_backup)',
+    empty_playlist: 'Drop audio files here or load a USB playlist to get started.',
+    in_usb: 'On USB',
+    copy_local: 'Copy to USB',
+    conflict_title: 'Pre-Export Review & Conflict Resolution',
+    conflict_confirm: 'Confirm & Write to USB',
+    progress_title: 'Multi-Format USB Export',
+    progress_close: 'Close',
+    edit_heading: 'Edit Track Metadata',
+    cancel: 'Cancel',
+    save: 'Save changes',
+  },
+  fr: {
+    tab_dedupe: 'Nettoyage & Doublons',
+    tab_studio: 'Playlist Studio & USB',
+    usb_target: 'Clé USB Cible',
+    usb_rescan: 'Rescanner USB',
+    usb_scanning: 'Analyse de la clé USB…',
+    no_usb: 'Sélectionnez une clé USB ou un dossier pour analyser les playlists.',
+    explorer_playlists: 'Listes',
+    explorer_tracks: 'Pistes USB',
+    explorer_map: 'Carte USB',
+    search_playlists_ph: 'Filtrer les playlists USB...',
+    search_tracks_ph: 'Rechercher pistes, artiste ou tonalité...',
+    formats_heading: 'Formats DJ Cibles sur USB',
+    standalone_label: 'Export isolé :',
+    title_ph: 'Nom de la playlist...',
+    dropzone_text: '➕ Glissez des fichiers ou dossiers audio ici ou cliquez pour ajouter',
+    th_track: 'Piste / Artiste',
+    th_key: 'Tonalité',
+    th_duration: 'Durée',
+    th_status: 'État',
+    th_actions: 'Actions',
+    load_editor: 'Ouvrir',
+    append_editor: '+ Ajouter',
+    add_audio: 'Ajouter audio',
+    import_list: 'Importer liste',
+    sort_harmonic: 'Tri Harmonique',
+    dedupe_pl: 'Dédupliquer',
+    clear_pl: 'Vider',
+    export_usb: 'Analyser & Exporter vers USB',
+    backup_label: 'Sauvegarde auto avant écriture (_dj_usb_sync_backup)',
+    empty_playlist: 'Déposez des fichiers audio ici ou chargez une playlist USB.',
+    in_usb: 'Sur USB',
+    copy_local: 'Copier sur USB',
+    conflict_title: 'Revue Pré-Export & Résolution des Conflits',
+    conflict_confirm: 'Confirmer et Écrire',
+    progress_title: 'Export Multi-Formats vers USB',
+    progress_close: 'Fermer',
+    edit_heading: 'Modifier les Métadonnées',
+    cancel: 'Annuler',
+    save: 'Enregistrer',
+  },
+};
+
+function runWithViewTransition(updateFn) {
+  const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  if (!reduced && typeof document.startViewTransition === 'function') {
+    return document.startViewTransition(updateFn);
+  }
+  updateFn();
+  return null;
+}
+
+function getBridge() {
+  return window.DeduppBridge || null;
+}
+
+function st(key) {
+  const lang = getBridge()?.getCurrentLang?.() || 'es';
+  return (STUDIO_STRINGS[lang] || STUDIO_STRINGS.es)[key] || STUDIO_STRINGS.es[key] || key;
+}
+
+function escapeHtml(raw) {
+  return String(raw ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function splitFileExtension(filename) {
+  const str = String(filename || '');
+  const idx = str.lastIndexOf('.');
+  if (idx <= 0 || idx === str.length - 1) return { stem: str, ext: '' };
+  return { stem: str.slice(0, idx), ext: str.slice(idx) };
+}
+
+function formatBytesHuman(bytes) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let val = bytes;
+  let u = 0;
+  while (val >= 1024 && u < units.length - 1) {
+    val /= 1024;
+    u++;
+  }
+  return `${u === 0 ? val : val.toFixed(1)} ${units[u]}`;
+}
+
+function trackMatchKeyJs(tr) {
+  const base = String(tr.filename || '').trim().toLowerCase();
+  if (tr.fileSize > 0) return `fn:${base}|sz:${tr.fileSize}`;
+  const art = String(tr.artist || '').trim().toLowerCase();
+  const tit = String(tr.title || '').trim().toLowerCase();
+  if (art && tit && art !== 'desconocido' && art !== 'unknown artist') {
+    return `at:${art}::${tit}`;
+  }
+  return `fn:${base}`;
+}
+
+class StudioController {
+  constructor() {
+    this.activeWorkspace = 'dedupe';
+    this.usbSummary = null;
+    this.isScanningUsb = false;
+    this.needsUsbRefresh = true;
+    this.activeExplorerTab = 'playlists';
+
+    this.playlistTitle = 'Mi Setlist DJ';
+    this.playlistTracks = [];
+    this.selectedFormats = new Set(['rekordbox-pdb', 'enginedj', 'm3u8']);
+    this.createBackup = true;
+
+    this.editingTrackId = null;
+    this.tapTimes = [];
+    this.lastConflicts = [];
+    this.strategyOverrides = new Map();
+    this.isExporting = false;
+
+    this.deck = null;
+    this.dragCleanup = null;
+    this.sortCleanup = null;
+    this._uidSeq = 0;
+  }
+
+  nextTrackUid(prefix = 'ed') {
+    this._uidSeq += 1;
+    return `${prefix}:${Date.now()}:${this._uidSeq}`;
+  }
+
+  get invoke() {
+    return async (cmd, args = {}) => {
+      const bridge = getBridge();
+      if (bridge?.invoke) return bridge.invoke(cmd, args);
+      if (window.__TAURI__?.core?.invoke) return window.__TAURI__.core.invoke(cmd, args);
+      if (window.__TAURI_INTERNALS__?.invoke) return window.__TAURI_INTERNALS__.invoke(cmd, args);
+      throw new Error('Tauri IPC no disponible.');
+    };
+  }
+
+  init() {
+    this.bindTabs();
+    this.bindExplorerTabs();
+    this.bindToolbarAndActions();
+    this.bindDialogs();
+    this.renderFormatPads();
+
+    this.deck = new WaveformDeckController(this.invoke, {
+      getPlaylist: () => this.playlistTracks,
+      getUsbRoot: () => getBridge()?.getCurrentRootPath?.() || '',
+      onTrackChange: () => {
+        this.renderPlaylistTable();
+        this.drawCurve();
+      },
+      onCuesChange: (updatedTrack) => {
+        this.syncTrackCuesAcrossLists(updatedTrack);
+        this.renderPlaylistTable();
+      },
+    });
+    this.deck.mount();
+
+    this.setupTauriEvents();
+    this.syncUsbSelectFromMain();
+
+    window.addEventListener('dedupp-root-changed', (e) => {
+      this.syncUsbSelectFromMain();
+      this.needsUsbRefresh = true;
+      if (this.activeWorkspace === 'studio' && e.detail?.path) {
+        this.scanUsb(e.detail.path);
+      }
+    });
+
+    window.addEventListener('dedupp-usb-mutated', () => {
+      this.needsUsbRefresh = true;
+      if (this.activeWorkspace === 'studio') {
+        const root = getBridge()?.getCurrentRootPath?.();
+        if (root) this.scanUsb(root);
+      }
+    });
+
+    window.addEventListener('dedupp-lang-changed', () => {
+      this.applyLanguage();
+    });
+
+    // Global Deck + Search shortcuts when in Studio
+    window.addEventListener('keydown', (e) => {
+      if (this.activeWorkspace !== 'studio') return;
+      if (document.querySelector('dialog[open]')) return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        document.getElementById('studio-filter-setlist')?.focus();
+        return;
+      }
+      const active = document.activeElement;
+      const tag = active?.tagName;
+      if (
+        tag === 'INPUT' ||
+        tag === 'TEXTAREA' ||
+        tag === 'SELECT' ||
+        tag === 'BUTTON' ||
+        tag === 'A' ||
+        active?.isContentEditable ||
+        active?.closest?.('[role="tab"], [role="button"], [role="slider"]')
+      ) {
+        return;
+      }
+      if (e.code === 'Space') {
+        e.preventDefault();
+        this.deck?.togglePlay();
+      } else if (e.code === 'ArrowLeft' && !e.altKey) {
+        e.preventDefault();
+        this.deck?.seekDelta(-15);
+      } else if (e.code === 'ArrowRight' && !e.altKey) {
+        e.preventDefault();
+        this.deck?.seekDelta(15);
+      } else if (!e.ctrlKey && !e.metaKey && !e.altKey && /^[1-8]$/.test(e.key)) {
+        const slot = Number(e.key) - 1;
+        e.preventDefault();
+        if (e.shiftKey) {
+          this.deck?.removeCue(slot);
+        } else {
+          this.deck?.triggerCue(slot);
+        }
+      }
+    });
+
+    this.applyLanguage();
+    this.renderPlaylistTable();
+    this.drawCurve();
+  }
+
+  async setupTauriEvents() {
+    if (!window.__TAURI__?.event?.listen) return;
+    try {
+      await window.__TAURI__.event.listen('studio-files-dropped', async (event) => {
+        if (this.activeWorkspace !== 'studio') return;
+        const paths = Array.isArray(event.payload) ? event.payload : [];
+        if (!paths.length) return;
+        await this.addLocalPaths(paths);
+      });
+      await window.__TAURI__.event.listen('studio-export-progress', (event) => {
+        this.updateExportProgressModal(event.payload);
+      });
+    } catch (err) {
+      console.warn('Studio Tauri event listener:', err);
+    }
+  }
+
+  bindTabs() {
+    const tablist = document.getElementById('workspace-tablist');
+    if (!tablist) return;
+    const tabs = [...tablist.querySelectorAll('[role="tab"]')];
+
+    const activate = (tab, moveFocus = false) => {
+      const targetId = tab.dataset.panel;
+      this.activeWorkspace = targetId === 'workspace-studio' ? 'studio' : 'dedupe';
+
+      runWithViewTransition(() => {
+        tabs.forEach((t) => {
+          const active = t === tab;
+          t.setAttribute('aria-selected', String(active));
+          t.tabIndex = active ? 0 : -1;
+          const panel = document.getElementById(t.dataset.panel);
+          if (panel) panel.hidden = !active;
+        });
+      });
+      if (moveFocus) tab.focus();
+
+      if (this.activeWorkspace === 'studio') {
+        this.syncUsbSelectFromMain();
+        const root = getBridge()?.getCurrentRootPath?.();
+        if (root && (this.needsUsbRefresh || !this.usbSummary || this.usbSummary.rootPath !== root)) {
+          this.scanUsb(root);
+        } else {
+          this.drawCurve();
+          this.deck?.drawWaveform();
+        }
+      }
+    };
+
+    tabs.forEach((tab) => {
+      tab.addEventListener('click', () => activate(tab));
+    });
+
+    tablist.addEventListener('keydown', (e) => {
+      const idx = tabs.indexOf(document.activeElement);
+      if (idx < 0) return;
+      let nextIdx = -1;
+      if (e.key === 'ArrowRight') nextIdx = (idx + 1) % tabs.length;
+      else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + tabs.length) % tabs.length;
+      else if (e.key === 'Home') nextIdx = 0;
+      else if (e.key === 'End') nextIdx = tabs.length - 1;
+      if (nextIdx >= 0) {
+        e.preventDefault();
+        activate(tabs[nextIdx], true);
+      }
+    });
+  }
+
+  bindExplorerTabs() {
+    const tablist = document.getElementById('studio-explorer-tablist');
+    if (!tablist) return;
+    const tabs = [...tablist.querySelectorAll('[role="tab"]')];
+
+    const activate = (tab, moveFocus = false) => {
+      this.activeExplorerTab = tab.dataset.expTab || 'playlists';
+      tabs.forEach((t) => {
+        const active = t === tab;
+        t.setAttribute('aria-selected', String(active));
+        t.tabIndex = active ? 0 : -1;
+        const panel = document.getElementById(t.dataset.panel);
+        if (panel) panel.hidden = !active;
+      });
+      if (moveFocus) tab.focus();
+    };
+
+    tabs.forEach((t) => t.addEventListener('click', () => activate(t)));
+    tablist.addEventListener('keydown', (e) => {
+      const idx = tabs.indexOf(document.activeElement);
+      if (idx < 0) return;
+      let nextIdx = -1;
+      if (e.key === 'ArrowRight') nextIdx = (idx + 1) % tabs.length;
+      else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + tabs.length) % tabs.length;
+      else if (e.key === 'Home') nextIdx = 0;
+      else if (e.key === 'End') nextIdx = tabs.length - 1;
+      if (nextIdx >= 0) {
+        e.preventDefault();
+        activate(tabs[nextIdx], true);
+      }
+    });
+  }
+
+  syncUsbSelectFromMain() {
+    const mainSelect = document.getElementById('drive-select');
+    const studioSelect = document.getElementById('studio-usb-select');
+    if (!mainSelect || !studioSelect) return;
+
+    studioSelect.innerHTML = '';
+    for (const opt of mainSelect.options) {
+      const cloned = document.createElement('option');
+      cloned.value = opt.value;
+      cloned.textContent = opt.textContent;
+      studioSelect.appendChild(cloned);
+    }
+    const cur = getBridge()?.getCurrentRootPath?.() || mainSelect.value;
+    if (cur) {
+      if (![...studioSelect.options].some((o) => o.value === cur)) {
+        const customOpt = document.createElement('option');
+        customOpt.value = cur;
+        customOpt.textContent = `📁 ${cur}`;
+        studioSelect.appendChild(customOpt);
+      }
+      studioSelect.value = cur;
+    }
+  }
+
+  bindToolbarAndActions() {
+    const studioSelect = document.getElementById('studio-usb-select');
+    studioSelect?.addEventListener('change', () => {
+      const next = studioSelect.value;
+      if (!next) return;
+      getBridge()?.setRootPath?.(next);
+      this.scanUsb(next);
+    });
+
+    document.getElementById('studio-btn-rescan')?.addEventListener('click', () => {
+      const root = getBridge()?.getCurrentRootPath?.() || studioSelect?.value;
+      if (root) this.scanUsb(root);
+      else showToast(st('no_usb'), 'warning');
+    });
+
+    document.getElementById('studio-search-playlists')?.addEventListener('input', () => {
+      this.renderExplorerPlaylists();
+    });
+    document.getElementById('studio-search-usb-tracks')?.addEventListener('input', () => {
+      this.renderExplorerTracks();
+    });
+    document.getElementById('studio-filter-setlist')?.addEventListener('input', () => {
+      this.renderPlaylistTable();
+    });
+
+    const curveCanvas = document.getElementById('studio-energy-canvas');
+    const curveTip = document.getElementById('studio-curve-tooltip');
+    if (curveCanvas) {
+      const findNearestNode = (e) => {
+        const pts = curveCanvas._curvePts || [];
+        if (!pts.length) return null;
+        const rect = curveCanvas.getBoundingClientRect();
+        const mx = e.clientX - rect.left;
+        let best = null;
+        let bestDist = Infinity;
+        for (const p of pts) {
+          const d = Math.abs(p.x - mx);
+          if (d < bestDist) {
+            bestDist = d;
+            best = p;
+          }
+        }
+        return bestDist <= 28 ? best : null;
+      };
+      curveCanvas.addEventListener('pointermove', (e) => {
+        const hit = findNearestNode(e);
+        if (hit && curveTip) {
+          curveTip.hidden = false;
+          const bpmStr = hit.bpm > 0 ? `${hit.bpm.toFixed(1)} BPM` : '-- BPM';
+          const keyStr = hit.code || hit.track.musicalKey || '--';
+          curveTip.textContent = `${hit.track.title} · ${bpmStr} · ${keyStr}`;
+        } else if (curveTip) {
+          curveTip.hidden = true;
+        }
+      });
+      curveCanvas.addEventListener('pointerleave', () => {
+        if (curveTip) curveTip.hidden = true;
+      });
+      curveCanvas.addEventListener('click', (e) => {
+        const hit = findNearestNode(e);
+        if (hit?.track) {
+          this.deck?.loadTrack(hit.track, true);
+        }
+      });
+    }
+
+    const titleInput = document.getElementById('studio-playlist-title');
+    titleInput?.addEventListener('input', () => {
+      this.playlistTitle = titleInput.value;
+    });
+
+    document.getElementById('studio-btn-add-audio')?.addEventListener('click', () => this.pickAudioFiles());
+    document.getElementById('studio-dropzone')?.addEventListener('click', () => this.pickAudioFiles());
+    document.getElementById('studio-dropzone')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        this.pickAudioFiles();
+      }
+    });
+
+    document.getElementById('studio-btn-import-pl')?.addEventListener('click', () => this.pickAndImportPlaylist());
+    document.getElementById('studio-btn-harmonic-sort')?.addEventListener('click', () => this.handleHarmonicSort());
+    document.getElementById('studio-btn-dedupe-pl')?.addEventListener('click', () => this.dedupePlaylist());
+    document.getElementById('studio-btn-clear-pl')?.addEventListener('click', () => {
+      this.playlistTracks = [];
+      this.renderPlaylistTable();
+      this.drawCurve();
+      showToast('Editor de playlist vaciado', 'info');
+    });
+
+    document.querySelectorAll('[data-standalone-ext]').forEach((btn) => {
+      btn.addEventListener('click', () => this.exportStandalone(btn.dataset.standaloneExt));
+    });
+
+    const backupCheck = document.getElementById('studio-backup-check');
+    backupCheck?.addEventListener('change', () => {
+      this.createBackup = Boolean(backupCheck.checked);
+    });
+
+    document.getElementById('studio-btn-export')?.addEventListener('click', () => this.startExportReview());
+
+    // Bind sortable table headers once
+    const table = document.getElementById('studio-playlist-table');
+    if (table) {
+      this.sortCleanup = attachSortableHeaders(table, {
+        getOrderIds: (tbody) =>
+          [...tbody.querySelectorAll('tr.studio-row')].map((r) => r.dataset.trackId).filter(Boolean),
+        onSorted: (orderedIds) => {
+          this.reorderTracksByIdList(orderedIds);
+        },
+        announce: (msg) => this.announceStatus(msg),
+      });
+    }
+
+    const tbody = document.getElementById('studio-playlist-tbody');
+    if (tbody) {
+      this.dragCleanup = attachPlaylistDragReorder(tbody, {
+        getRowId: (row) => row.dataset.trackId,
+        onReordered: (orderedIds) => {
+          // Clear active sort header highlight since manual drag defines custom order
+          document
+            .querySelectorAll('#studio-playlist-table thead th[aria-sort]')
+            .forEach((h) => h.removeAttribute('aria-sort'));
+          this.reorderTracksByIdList(orderedIds);
+        },
+        announce: (msg) => this.announceStatus(msg),
+      });
+    }
+  }
+
+  bindDialogs() {
+    const setupDialogReset = (dlg, allowBackdropClose = true) => {
+      if (!dlg) return;
+      dlg.addEventListener('close', () => {
+        dlg.returnValue = '';
+      });
+      if (allowBackdropClose) {
+        let downOutside = false;
+        dlg.addEventListener('pointerdown', (e) => {
+          const r = dlg.getBoundingClientRect();
+          downOutside =
+            e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+        });
+        dlg.addEventListener('pointerup', (e) => {
+          const r = dlg.getBoundingClientRect();
+          const upOutside =
+            e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+          if (downOutside && upOutside) dlg.close('cancel');
+          downOutside = false;
+        });
+      }
+    };
+
+    const trackDlg = document.getElementById('studio-track-dialog');
+    setupDialogReset(trackDlg, true);
+    document.getElementById('edit-track-close')?.addEventListener('click', () => trackDlg?.close('cancel'));
+    document.getElementById('edit-track-cancel')?.addEventListener('click', () => trackDlg?.close('cancel'));
+    document.getElementById('edit-track-tap-bpm')?.addEventListener('click', () => this.handleTapBpm());
+    document.getElementById('edit-track-form')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      this.saveTrackEdit();
+      trackDlg?.close('save');
+    });
+
+    const conflictDlg = document.getElementById('studio-conflict-dialog');
+    setupDialogReset(conflictDlg, true);
+    document.getElementById('conflict-close')?.addEventListener('click', () => conflictDlg?.close('cancel'));
+    document.getElementById('conflict-cancel')?.addEventListener('click', () => conflictDlg?.close('cancel'));
+    document.getElementById('conflict-confirm')?.addEventListener('click', () => {
+      conflictDlg?.close('confirm');
+      this.executeExport();
+    });
+
+    const progressDlg = document.getElementById('studio-progress-dialog');
+    setupDialogReset(progressDlg, false);
+    progressDlg?.addEventListener('cancel', (e) => {
+      if (this.isExporting) e.preventDefault();
+    });
+    document.getElementById('studio-progress-close')?.addEventListener('click', () => {
+      if (!this.isExporting) progressDlg?.close();
+    });
+  }
+
+  announceStatus(msg) {
+    const live = document.getElementById('studio-live-status');
+    if (live) live.textContent = msg;
+  }
+
+  async scanUsb(rootPath) {
+    if (!rootPath || this.isScanningUsb) return;
+    this.isScanningUsb = true;
+    const summaryEl = document.getElementById('studio-usb-telemetry');
+    if (summaryEl) {
+      summaryEl.innerHTML = `<div class="studio-loading-row"><span class="mac-spinner"></span><span>${escapeHtml(st('usb_scanning'))}</span></div>`;
+    }
+    try {
+      const res = await this.invoke('scan_usb_studio_cmd', { rootDir: rootPath });
+      this.usbSummary = res;
+      this.needsUsbRefresh = false;
+      this.renderUsbSummary();
+      this.renderExplorerPlaylists();
+      this.renderExplorerTracks();
+      this.renderExplorerMap();
+      this.renderPlaylistTable(); // refresh "On USB" badges
+      getBridge()?.appendLog?.(
+        `Playlist Studio: USB '${res.driveLabel}' escaneado (${res.audioFilesCount} pistas, ${res.existingPlaylists.length} listas, ${res.detectedFormats.length} formatos).`
+      );
+    } catch (err) {
+      if (summaryEl) {
+        summaryEl.innerHTML = `<p class="studio-muted">⚠ ${escapeHtml(String(err))}</p>`;
+      }
+      showToast(`Error escaneando USB: ${err}`, 'error');
+    } finally {
+      this.isScanningUsb = false;
+    }
+  }
+
+  renderUsbSummary() {
+    const telemetryEl = document.getElementById('studio-usb-telemetry');
+    const warnEl = document.getElementById('studio-app-warning');
+    if (!telemetryEl) return;
+    const s = this.usbSummary;
+    if (!s) {
+      telemetryEl.innerHTML = `<p class="studio-muted">${escapeHtml(st('no_usb'))}</p>`;
+      if (warnEl) warnEl.hidden = true;
+      return;
+    }
+
+    if (warnEl) {
+      const openApps = [];
+      if (s.engineRunning) openApps.push('Engine DJ');
+      if (s.rekordboxRunning) openApps.push('Rekordbox');
+      if (openApps.length) {
+        warnEl.hidden = false;
+        warnEl.textContent = `⚠️ ${openApps.join(' / ')} está ejecutándose. Ciérralo antes de exportar para evitar bloqueos de base de datos.`;
+      } else {
+        warnEl.hidden = true;
+      }
+    }
+
+    const badges = FORMAT_DEFS.map((fd) => {
+      const found = s.detectedFormats.includes(fd.id);
+      return `<span class="studio-fmt-chip ${found ? 'is-detected' : ''}">${fd.badge}</span>`;
+    }).join('');
+
+    telemetryEl.innerHTML = `
+      <div class="usb-tele-metrics">
+        <div class="usb-tele-stat"><strong>${s.audioFilesCount}</strong><span>Pistas USB</span></div>
+        <div class="usb-tele-stat"><strong>${s.existingPlaylists.length}</strong><span>Listas DJ</span></div>
+        <div class="usb-tele-stat"><strong>${formatBytesHuman(s.totalAudioBytes)}</strong><span>Audio total</span></div>
+        <div class="usb-tele-stat"><strong>${s.detectedFormats.length}/6</strong><span>Formatos</span></div>
+      </div>
+      <div class="usb-tele-formats">${badges}</div>
+    `;
+  }
+
+  renderExplorerPlaylists() {
+    const listEl = document.getElementById('studio-explorer-playlists');
+    if (!listEl) return;
+    const playlists = this.usbSummary?.existingPlaylists || [];
+    const q = (document.getElementById('studio-search-playlists')?.value || '').trim().toLowerCase();
+
+    const filtered = q
+      ? playlists.filter(
+          (p) =>
+            p.name.toLowerCase().includes(q) ||
+            (p.folderPath || '').toLowerCase().includes(q) ||
+            p.format.toLowerCase().includes(q)
+        )
+      : playlists;
+
+    if (!filtered.length) {
+      listEl.innerHTML = `<p class="studio-muted">${playlists.length ? 'Sin coincidencias para el filtro.' : 'No se detectaron playlists en este USB todavía.'}</p>`;
+      return;
+    }
+
+    listEl.innerHTML = filtered
+      .map((pl) => {
+        const def = FORMAT_DEFS.find((d) => d.id === pl.format);
+        return `
+          <div class="explorer-card" data-pl-id="${escapeHtml(pl.id)}">
+            <div class="explorer-card-main">
+              <div class="explorer-card-title" title="${escapeHtml(pl.name)}">
+                <span class="studio-fmt-chip is-detected">${escapeHtml(def?.badge || pl.format)}</span>
+                <span class="explorer-name">${escapeHtml(pl.name)}</span>
+              </div>
+              <div class="explorer-card-meta">${pl.tracks.length} pistas${pl.folderPath ? ` · ${escapeHtml(pl.folderPath)}` : ''}</div>
+            </div>
+            <div class="explorer-card-actions">
+              <button type="button" class="mac-btn mac-btn-xs" data-pl-action="load" data-pl-id="${escapeHtml(pl.id)}" title="${escapeHtml(st('load_editor'))}">Abrir</button>
+              <button type="button" class="mac-btn mac-btn-xs" data-pl-action="append" data-pl-id="${escapeHtml(pl.id)}" title="${escapeHtml(st('append_editor'))}">+</button>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+
+    listEl.querySelectorAll('[data-pl-action]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const pl = playlists.find((p) => p.id === btn.dataset.plId);
+        if (!pl) return;
+        this.loadUsbPlaylistIntoEditor(pl, btn.dataset.plAction === 'append');
+      });
+    });
+  }
+
+  loadUsbPlaylistIntoEditor(pl, append = false) {
+    const usbByPath = new Map();
+    const usbByKey = new Map();
+    for (const ut of this.usbSummary?.existingTracks || []) {
+      if (ut.usbRelativePath) usbByPath.set(ut.usbRelativePath.toLowerCase(), ut);
+      usbByKey.set(trackMatchKeyJs(ut), ut);
+    }
+
+    const hydrated = pl.tracks.map((ref) => {
+      const byPath = ref.usbRelativePath ? usbByPath.get(ref.usbRelativePath.toLowerCase()) : null;
+      const byMatch = byPath || usbByKey.get(ref.matchKey);
+      if (byMatch) {
+        return { ...byMatch, id: this.nextTrackUid(`ed:${byMatch.id}`) };
+      }
+      return {
+        id: this.nextTrackUid('ed'),
+        filename: ref.filename || ref.usbRelativePath.split('/').pop() || 'track.mp3',
+        localPath: this.usbSummary?.rootPath && ref.usbRelativePath
+          ? `${this.usbSummary.rootPath.replace(/[\\/]+$/, '')}/${ref.usbRelativePath}`
+          : null,
+        usbRelativePath: ref.usbRelativePath,
+        fileSize: ref.fileSize || 0,
+        title: ref.title || ref.filename,
+        artist: ref.artist || 'Unknown Artist',
+        album: '',
+        genre: '',
+        bpm: ref.bpm || 0,
+        musicalKey: ref.musicalKey || '',
+        durationSec: ref.durationSec || 0,
+        bitrate: 0,
+        sampleRate: 44100,
+        year: 0,
+        comment: '',
+        rating: 0,
+        artworkDataUrl: null,
+        sourceKind: 'usb-file',
+        presentInFormats: [pl.format],
+      };
+    });
+
+    if (append) {
+      const existingKeys = new Set(this.playlistTracks.map((t) => trackMatchKeyJs(t)));
+      let added = 0;
+      for (const h of hydrated) {
+        const k = trackMatchKeyJs(h);
+        if (!existingKeys.has(k)) {
+          existingKeys.add(k);
+          this.playlistTracks.push(h);
+          added++;
+        }
+      }
+      showToast(`Añadidas ${added} pistas de "${pl.name}"`, 'success');
+    } else {
+      this.playlistTracks = hydrated;
+      this.playlistTitle = pl.name;
+      const titleInput = document.getElementById('studio-playlist-title');
+      if (titleInput) titleInput.value = pl.name;
+      showToast(`Playlist "${pl.name}" cargada (${hydrated.length} pistas)`, 'info');
+    }
+
+    this.renderPlaylistTable();
+    this.drawCurve();
+  }
+
+  renderExplorerTracks() {
+    const listEl = document.getElementById('studio-explorer-tracks');
+    if (!listEl) return;
+    const tracks = this.usbSummary?.existingTracks || [];
+    const q = (document.getElementById('studio-search-usb-tracks')?.value || '').trim().toLowerCase();
+
+    const filtered = (q
+      ? tracks.filter(
+          (t) =>
+            t.title.toLowerCase().includes(q) ||
+            t.artist.toLowerCase().includes(q) ||
+            t.filename.toLowerCase().includes(q) ||
+            t.musicalKey.toLowerCase().includes(q)
+        )
+      : tracks
+    ).slice(0, 250);
+
+    if (!filtered.length) {
+      listEl.innerHTML = `<p class="studio-muted">${tracks.length ? 'Sin resultados para ese filtro.' : 'Escanea un USB para explorar todas sus pistas.'}</p>`;
+      return;
+    }
+
+    listEl.innerHTML = filtered
+      .map(
+        (t) => `
+        <div class="explorer-card" data-ut-id="${escapeHtml(t.id)}">
+          <div class="explorer-card-main">
+            <div class="explorer-card-title">${escapeHtml(t.title)}</div>
+            <div class="explorer-card-meta">${escapeHtml(t.artist)}${t.bpm > 0 ? ` · ${t.bpm.toFixed(1)} BPM` : ''}${t.musicalKey ? ` · ${escapeHtml(t.musicalKey)}` : ''}</div>
+          </div>
+          <div class="explorer-card-actions">
+            <button type="button" class="mac-btn mac-btn-xs" data-ut-play="${escapeHtml(t.id)}" title="Preescuchar">▶</button>
+            <button type="button" class="mac-btn mac-btn-xs" data-ut-add="${escapeHtml(t.id)}" title="Añadir al setlist">+</button>
+          </div>
+        </div>
+      `
+      )
+      .join('');
+
+    listEl.querySelectorAll('[data-ut-play]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tr = tracks.find((t) => t.id === btn.dataset.utPlay);
+        if (tr) this.deck?.loadTrack(tr, true);
+      });
+    });
+    listEl.querySelectorAll('[data-ut-add]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tr = tracks.find((t) => t.id === btn.dataset.utAdd);
+        if (!tr) return;
+        this.playlistTracks.push({ ...tr, id: this.nextTrackUid(`ed:${tr.id}`) });
+        this.renderPlaylistTable();
+        this.drawCurve();
+        showToast(`Añadida "${tr.title}" al setlist`, 'success', 2600);
+      });
+    });
+  }
+
+  renderExplorerMap() {
+    const mapEl = document.getElementById('studio-explorer-map');
+    if (!mapEl) return;
+    const s = this.usbSummary;
+    if (!s || !s.folderStats.length) {
+      mapEl.innerHTML = '<p class="studio-muted">Sin mapa de carpetas aún.</p>';
+      return;
+    }
+    const maxBytes = Math.max(1, ...s.folderStats.map((f) => f.totalBytes));
+    const foldersHtml = s.folderStats
+      .map((f) => {
+        const pct = Math.max(4, Math.round((f.totalBytes / maxBytes) * 100));
+        const chips = f.formats
+          .map((fid) => `<span class="studio-fmt-chip is-detected">${escapeHtml(FORMAT_DEFS.find((d) => d.id === fid)?.badge || fid)}</span>`)
+          .join('');
+        return `
+          <div class="usb-folder-card">
+            <div class="usb-folder-head">
+              <strong>📁 ${escapeHtml(f.folder)}</strong>
+              <span>${f.trackCount} pistas · ${formatBytesHuman(f.totalBytes)}</span>
+            </div>
+            <div class="usb-folder-bar"><div class="usb-folder-fill" style="width:${pct}%"></div></div>
+            <div class="usb-folder-chips">${chips || '<span class="studio-muted">Sin índice DB</span>'}</div>
+          </div>
+        `;
+      })
+      .join('');
+
+    const codecsHtml = s.codecStats
+      .map((c) => `<span class="codec-pill">${escapeHtml(c.ext)}: <strong>${c.count}</strong></span>`)
+      .join('');
+
+    mapEl.innerHTML = `
+      <div class="codec-pills-row">${codecsHtml}</div>
+      <div class="usb-folder-list">${foldersHtml}</div>
+    `;
+  }
+
+  renderFormatPads() {
+    const grid = document.getElementById('studio-format-pads');
+    if (!grid) return;
+    grid.innerHTML = FORMAT_DEFS.map((f) => {
+      const selected = this.selectedFormats.has(f.id);
+      return `
+        <button type="button" class="studio-pad ${selected ? 'is-selected' : ''}" data-fmt="${f.id}" aria-pressed="${selected}">
+          <div class="studio-pad-top">
+            <span class="studio-pad-badge">${f.badge}</span>
+            <span class="studio-pad-led"></span>
+          </div>
+          <div class="studio-pad-name">${f.label}</div>
+          <div class="studio-pad-sub">${f.sub}</div>
+        </button>
+      `;
+    }).join('');
+
+    grid.querySelectorAll('.studio-pad').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const fid = btn.dataset.fmt;
+        if (this.selectedFormats.has(fid)) {
+          this.selectedFormats.delete(fid);
+        } else {
+          this.selectedFormats.add(fid);
+        }
+        const active = this.selectedFormats.has(fid);
+        btn.classList.toggle('is-selected', active);
+        btn.setAttribute('aria-pressed', String(active));
+      });
+    });
+  }
+
+  async pickAudioFiles() {
+    try {
+      const tracks = await this.invoke('pick_audio_files_cmd');
+      if (Array.isArray(tracks) && tracks.length) {
+        this.playlistTracks.push(...tracks);
+        this.renderPlaylistTable();
+        this.drawCurve();
+        showToast(`${tracks.length} pistas añadidas al setlist`, 'success');
+      }
+    } catch (err) {
+      showToast(`Error leyendo audio: ${err}`, 'error');
+    }
+  }
+
+  async addLocalPaths(paths) {
+    try {
+      const tracks = await this.invoke('inspect_local_audio_files_cmd', { paths });
+      if (Array.isArray(tracks) && tracks.length) {
+        this.playlistTracks.push(...tracks);
+        this.renderPlaylistTable();
+        this.drawCurve();
+        showToast(`${tracks.length} archivos añadidos por arrastre`, 'success');
+      } else {
+        showToast('No se encontraron archivos de audio válidos en el arrastre.', 'warning');
+      }
+    } catch (err) {
+      showToast(`Error procesando archivos arrastrados: ${err}`, 'error');
+    }
+  }
+
+  async pickAndImportPlaylist() {
+    try {
+      const filePath = await this.invoke('pick_playlist_file_cmd');
+      if (!filePath) return;
+      const usbRoot = getBridge()?.getCurrentRootPath?.() || null;
+      const res = await this.invoke('import_studio_playlist_cmd', { filePath, usbRoot });
+      if (!res?.tracks?.length) {
+        showToast('La lista importada no contiene pistas reconocibles.', 'warning');
+        return;
+      }
+      this.playlistTracks = res.tracks;
+      if (res.suggestedTitle) {
+        this.playlistTitle = res.suggestedTitle;
+        const input = document.getElementById('studio-playlist-title');
+        if (input) input.value = res.suggestedTitle;
+      }
+      this.renderPlaylistTable();
+      this.drawCurve();
+      showToast(`Importadas ${res.tracks.length} pistas (${res.suggestedTitle})`, 'success');
+    } catch (err) {
+      showToast(`Error importando playlist: ${err}`, 'error');
+    }
+  }
+
+  handleHarmonicSort() {
+    if (this.playlistTracks.length < 2) {
+      showToast('Añade al menos 2 pistas para ordenar armónicamente.', 'info');
+      return;
+    }
+    const anchorId = this.deck?.currentTrack?.id || null;
+    this.playlistTracks = sortTracksHarmonically(this.playlistTracks, anchorId);
+    document
+      .querySelectorAll('#studio-playlist-table thead th[aria-sort]')
+      .forEach((h) => h.removeAttribute('aria-sort'));
+    this.renderPlaylistTable();
+    this.drawCurve();
+    this.announceStatus('Playlist ordenada por rueda Camelot y flujo de BPM');
+    showToast('Setlist optimizado armónicamente (Camelot + BPM)', 'success');
+  }
+
+  dedupePlaylist() {
+    if (!this.playlistTracks.length) return;
+    const seen = new Set();
+    const kept = [];
+    for (const tr of this.playlistTracks) {
+      const k = trackMatchKeyJs(tr);
+      if (!seen.has(k)) {
+        seen.add(k);
+        kept.push(tr);
+      }
+    }
+    const removed = this.playlistTracks.length - kept.length;
+    if (removed === 0) {
+      showToast('No hay pistas duplicadas en este setlist.', 'info');
+      return;
+    }
+    this.playlistTracks = kept;
+    this.renderPlaylistTable();
+    this.drawCurve();
+    showToast(`Eliminados ${removed} duplicados del setlist.`, 'success');
+  }
+
+  reorderTracksByIdList(orderedIds) {
+    const byId = new Map(this.playlistTracks.map((t) => [t.id, t]));
+    const reordered = [];
+    for (const id of orderedIds) {
+      const t = byId.get(id);
+      if (t) {
+        reordered.push(t);
+        byId.delete(id);
+      }
+    }
+    for (const rem of byId.values()) reordered.push(rem);
+    this.playlistTracks = reordered;
+    // Update row numbering badges and sort metadata cleanly
+    const rows = document.querySelectorAll('#studio-playlist-tbody tr.studio-row');
+    rows.forEach((r, idx) => {
+      const numCell = r.querySelector('.studio-row-idx');
+      if (numCell) {
+        const nextNum = String(idx + 1);
+        numCell.textContent = nextNum;
+        numCell.dataset.sortVal = nextNum;
+      }
+    });
+    this.drawCurve();
+  }
+
+  renderPlaylistTable() {
+    const tbody = document.getElementById('studio-playlist-tbody');
+    const emptyEl = document.getElementById('studio-playlist-empty');
+    const statsEl = document.getElementById('studio-playlist-stats');
+    if (!tbody) return;
+
+    const totalSec = this.playlistTracks.reduce((acc, t) => acc + (t.durationSec || 0), 0);
+    const totalBytes = this.playlistTracks.reduce((acc, t) => acc + (t.fileSize || 0), 0);
+    const validBpms = this.playlistTracks.map((t) => t.bpm).filter((b) => b > 0);
+    const bpmText = validBpms.length
+      ? `${Math.min(...validBpms).toFixed(0)}–${Math.max(...validBpms).toFixed(0)} BPM`
+      : '-- BPM';
+
+    if (statsEl) {
+      statsEl.textContent = `${this.playlistTracks.length} pistas · ${formatTime(totalSec)} · ${formatBytesHuman(totalBytes)} · ${bpmText}`;
+    }
+
+    if (!this.playlistTracks.length) {
+      tbody.innerHTML = '';
+      if (emptyEl) emptyEl.hidden = false;
+      return;
+    }
+    if (emptyEl) emptyEl.hidden = true;
+
+    const usbKeySet = new Set(
+      (this.usbSummary?.existingTracks || []).map((u) => trackMatchKeyJs(u))
+    );
+    const deckTrack = this.deck?.currentTrack || null;
+    const filterQ = (document.getElementById('studio-filter-setlist')?.value || '').trim().toLowerCase();
+
+    const rowsToRender = this.playlistTracks
+      .map((tr, idx) => ({ tr, idx }))
+      .filter(({ tr }) => {
+        if (!filterQ) return true;
+        return (
+          tr.title.toLowerCase().includes(filterQ) ||
+          tr.artist.toLowerCase().includes(filterQ) ||
+          tr.filename.toLowerCase().includes(filterQ) ||
+          tr.musicalKey.toLowerCase().includes(filterQ)
+        );
+      });
+
+    if (!rowsToRender.length) {
+      tbody.innerHTML = `<tr><td colspan="9" class="studio-empty-state">No hay pistas que coincidan con "${escapeHtml(filterQ)}".</td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = rowsToRender
+      .map(({ tr, idx }) => {
+        const isPlaying = deckTrack && deckTrack.id === tr.id;
+        const harm = deckTrack && !isPlaying ? evaluateHarmonicMatch(deckTrack, tr) : null;
+        const isHarmonic = harm && harm.score >= 2;
+        const harmTag = isHarmonic
+          ? harm.relation === 'exact'
+            ? 'EXACT'
+            : harm.relation === 'relative'
+              ? 'REL'
+              : harm.relation === 'adjacent'
+                ? 'ADJ'
+                : 'SYNC'
+          : '';
+        const onUsb = tr.sourceKind === 'usb-file' || usbKeySet.has(trackMatchKeyJs(tr));
+        const cueCount = Array.isArray(tr.cuePoints) ? tr.cuePoints.length : 0;
+        const { stem, ext } = splitFileExtension(tr.filename);
+
+        return `
+          <tr class="studio-row ${isPlaying ? 'is-deck-active' : ''} ${isHarmonic ? 'is-harmonic-match' : ''}" data-track-id="${escapeHtml(tr.id)}">
+            <td class="col-drag">
+              <button type="button" class="drag-handle" aria-label="Reordenar ${escapeHtml(tr.title)}" title="Arrastrar o usar flechas ↑/↓">⋮⋮</button>
+            </td>
+            <td class="studio-row-idx" data-sort-val="${idx + 1}">${idx + 1}</td>
+            <td class="col-play">
+              <button type="button" class="studio-play-mini ${isPlaying ? 'active' : ''}" data-action="play" title="Preescuchar en Deck">▶</button>
+            </td>
+            <td class="col-title" data-sort-val="${escapeHtml(tr.artist + ' ' + tr.title)}">
+              <div class="track-cell-main">
+                <div class="track-primary-line">
+                  <span class="track-title-txt">${escapeHtml(tr.title || stem)}</span>
+                  ${cueCount > 0 ? `<span class="cue-count-badge" title="${cueCount} puntos Hot Cue guardados">${cueCount} CUE${cueCount > 1 ? 'S' : ''}</span>` : ''}
+                  ${isHarmonic ? `<span class="harm-match-badge" title="Compatible armónicamente con el Deck actual">${harmTag}</span>` : ''}
+                </div>
+                <div class="track-sub-line">
+                  <span class="track-artist-txt">${escapeHtml(tr.artist)}</span>
+                  <span class="track-file-wrap" title="${escapeHtml(tr.filename)}">
+                    <span class="track-file-stem">${escapeHtml(stem)}</span><span class="track-file-ext">${escapeHtml(ext)}</span>
+                  </span>
+                </div>
+              </div>
+            </td>
+            <td class="col-bpm mono" data-sort-val="${tr.bpm || 0}">${tr.bpm > 0 ? tr.bpm.toFixed(1) : '—'}</td>
+            <td class="col-key" data-sort-val="${escapeHtml(tr.musicalKey || '')}">${renderCamelotBadgeHtml(tr.musicalKey)}</td>
+            <td class="col-dur mono" data-sort-val="${tr.durationSec || 0}">${tr.durationSec > 0 ? formatTime(tr.durationSec) : '—'}</td>
+            <td class="col-usb" data-sort-val="${onUsb ? '1' : '0'}">
+              <span class="usb-origin-pill ${onUsb ? 'on-usb' : 'to-copy'}">${onUsb ? st('in_usb') : st('copy_local')}</span>
+            </td>
+            <td class="col-actions">
+              <button type="button" class="mac-btn mac-btn-xs" data-action="edit" title="Editar metadatos">✎</button>
+              <button type="button" class="mac-btn mac-btn-xs" data-action="remove" title="Quitar de la lista">✕</button>
+            </td>
+          </tr>
+        `;
+      })
+      .join('');
+
+    tbody.querySelectorAll('[data-action]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const row = btn.closest('tr.studio-row');
+        const tid = row?.dataset.trackId;
+        const trIdx = this.playlistTracks.findIndex((t) => t.id === tid);
+        if (trIdx < 0) return;
+        const action = btn.dataset.action;
+        if (action === 'play') {
+          this.deck?.loadTrack(this.playlistTracks[trIdx], true);
+        } else if (action === 'edit') {
+          this.openTrackEditModal(this.playlistTracks[trIdx]);
+        } else if (action === 'remove') {
+          this.playlistTracks.splice(trIdx, 1);
+          this.renderPlaylistTable();
+          this.drawCurve();
+        }
+      });
+    });
+  }
+
+  drawCurve() {
+    const canvas = document.getElementById('studio-energy-canvas');
+    renderEnergyCurve(canvas, this.playlistTracks, this.deck?.currentTrack?.id || null);
+  }
+
+  syncTrackCuesAcrossLists(updatedTrack) {
+    if (!updatedTrack) return;
+    const cuesCopy = Array.isArray(updatedTrack.cuePoints)
+      ? updatedTrack.cuePoints.map((c) => ({ ...c }))
+      : [];
+    const key = trackMatchKeyJs(updatedTrack);
+    for (const t of this.playlistTracks) {
+      if (t !== updatedTrack && (t.id === updatedTrack.id || (key && trackMatchKeyJs(t) === key))) {
+        t.cuePoints = cuesCopy.map((c) => ({ ...c }));
+      }
+    }
+    for (const t of this.usbSummary?.existingTracks || []) {
+      if (t !== updatedTrack && (t.id === updatedTrack.id || (key && trackMatchKeyJs(t) === key))) {
+        t.cuePoints = cuesCopy.map((c) => ({ ...c }));
+      }
+    }
+  }
+
+  openTrackEditModal(track) {
+    this.editingTrackId = track.id;
+    this.tapTimes = [];
+    document.getElementById('edit-track-title').value = track.title || '';
+    document.getElementById('edit-track-artist').value = track.artist || '';
+    document.getElementById('edit-track-album').value = track.album || '';
+    document.getElementById('edit-track-genre').value = track.genre || '';
+    document.getElementById('edit-track-bpm').value = track.bpm > 0 ? track.bpm.toFixed(2) : '';
+    document.getElementById('edit-track-key').value = track.musicalKey || '';
+    document.getElementById('edit-track-year').value = track.year > 0 ? String(track.year) : '';
+    document.getElementById('edit-track-comment').value = track.comment || '';
+
+    const dlg = document.getElementById('studio-track-dialog');
+    dlg?.showModal();
+  }
+
+  handleTapBpm() {
+    const now = performance.now();
+    if (this.tapTimes.length && now - this.tapTimes[this.tapTimes.length - 1] > 2200) {
+      this.tapTimes = [];
+    }
+    this.tapTimes.push(now);
+    if (this.tapTimes.length > 8) this.tapTimes.shift();
+    if (this.tapTimes.length >= 2) {
+      const diffs = [];
+      for (let i = 1; i < this.tapTimes.length; i++) {
+        diffs.push(this.tapTimes[i] - this.tapTimes[i - 1]);
+      }
+      const avgMs = diffs.reduce((a, b) => a + b, 0) / diffs.length;
+      const bpm = Math.round((60000 / avgMs) * 100) / 100;
+      if (bpm >= 40 && bpm <= 220) {
+        document.getElementById('edit-track-bpm').value = bpm.toFixed(2);
+      }
+    }
+  }
+
+  saveTrackEdit() {
+    const idx = this.playlistTracks.findIndex((t) => t.id === this.editingTrackId);
+    if (idx < 0) return;
+    const t = this.playlistTracks[idx];
+    t.title = document.getElementById('edit-track-title').value.trim() || t.filename;
+    t.artist = document.getElementById('edit-track-artist').value.trim() || 'Unknown Artist';
+    t.album = document.getElementById('edit-track-album').value.trim();
+    t.genre = document.getElementById('edit-track-genre').value.trim();
+    const rawBpm = parseFloat(document.getElementById('edit-track-bpm').value);
+    t.bpm = Number.isFinite(rawBpm) && rawBpm > 0 ? Math.round(rawBpm * 100) / 100 : 0;
+    const rawKey = document.getElementById('edit-track-key').value.trim();
+    t.musicalKey = rawKey ? normalizeToCamelot(rawKey) : '';
+    const yr = parseInt(document.getElementById('edit-track-year').value, 10);
+    t.year = Number.isFinite(yr) && yr > 0 ? yr : 0;
+    t.comment = document.getElementById('edit-track-comment').value.trim();
+
+    if (this.deck?.currentTrack?.id === t.id) {
+      this.deck.currentTrack = t;
+      this.deck.updateTrackReadouts();
+    }
+    this.renderPlaylistTable();
+    this.drawCurve();
+    showToast(`Metadatos actualizados: ${t.title}`, 'success');
+  }
+
+  async exportStandalone(ext) {
+    if (!this.playlistTracks.length) {
+      showToast('Añade al menos una pista antes de exportar.', 'warning');
+      return;
+    }
+    try {
+      const saved = await this.invoke('export_standalone_playlist_cmd', {
+        playlistTitle: this.playlistTitle || 'Setlist',
+        defaultExt: ext,
+        tracks: this.playlistTracks,
+      });
+      if (saved) {
+        showToast(`Playlist guardada en: ${saved}`, 'success');
+      }
+    } catch (err) {
+      showToast(`Error exportando .${ext}: ${err}`, 'error');
+    }
+  }
+
+  async startExportReview() {
+    const usbRoot = getBridge()?.getCurrentRootPath?.();
+    if (!usbRoot) {
+      showToast(st('no_usb'), 'warning');
+      return;
+    }
+    if (!this.playlistTitle.trim()) {
+      showToast('Escribe un nombre para la playlist antes de exportar.', 'warning');
+      document.getElementById('studio-playlist-title')?.focus();
+      return;
+    }
+    if (!this.playlistTracks.length) {
+      showToast('Añade al menos una pista al setlist.', 'warning');
+      return;
+    }
+    const formats = [...this.selectedFormats];
+    if (!formats.length) {
+      showToast('Selecciona al menos un formato DJ de destino.', 'warning');
+      return;
+    }
+
+    try {
+      const reports = await this.invoke('analyze_studio_export_cmd', {
+        usbRoot,
+        playlistTitle: this.playlistTitle.trim(),
+        tracks: this.playlistTracks,
+        targetFormats: formats,
+      });
+      this.lastConflicts = reports || [];
+      this.strategyOverrides = new Map(
+        this.lastConflicts.map((r) => [r.format, r.strategy])
+      );
+      this.openConflictModal(reports);
+    } catch (err) {
+      showToast(`Error analizando exportación: ${err}`, 'error');
+    }
+  }
+
+  openConflictModal(reports) {
+    const body = document.getElementById('conflict-dialog-body');
+    const summaryBar = document.getElementById('conflict-transfer-summary');
+    if (!body) return;
+
+    const firstDiff = reports[0]?.diff;
+    if (summaryBar && firstDiff) {
+      summaryBar.textContent = `Audio a copiar al USB: ${formatBytesHuman(firstDiff.bytesToCopy)} (${this.playlistTracks.length - firstDiff.reusedFilesCount} nuevos · ${firstDiff.reusedFilesCount} reutilizados sin duplicar)`;
+    }
+
+    body.innerHTML = reports
+      .map((rep) => {
+        const hasConflict = Boolean(rep.existingPlaylist);
+        const curStrat = this.strategyOverrides.get(rep.format) || rep.strategy;
+        return `
+          <div class="conflict-card ${hasConflict ? 'has-conflict' : ''}">
+            <div class="conflict-card-top">
+              <div>
+                <strong>${escapeHtml(rep.formatLabel)}</strong>
+                <div class="conflict-sub">
+                  ${hasConflict
+                    ? `⚠️ Ya existe "${escapeHtml(rep.existingPlaylist.name)}" (${rep.existingPlaylist.tracks.length} pistas)`
+                    : '✨ Playlist nueva en este formato'}
+                </div>
+              </div>
+              <select class="mac-select conflict-select" data-conflict-fmt="${escapeHtml(rep.format)}">
+                ${hasConflict ? `<option value="rename" ${curStrat === 'rename' ? 'selected' : ''}>Renombrar (${escapeHtml(rep.renamedTitle)})</option>` : ''}
+                <option value="update" ${curStrat === 'update' ? 'selected' : ''}>${hasConflict ? 'Sobrescribir / Actualizar' : 'Crear playlist'}</option>
+                ${hasConflict ? `<option value="merge" ${curStrat === 'merge' ? 'selected' : ''}>Combinar (añadir nuevas sin borrar)</option>` : ''}
+                <option value="skip" ${curStrat === 'skip' ? 'selected' : ''}>Omitir este formato</option>
+              </select>
+            </div>
+            <div class="conflict-diff-pills">
+              <span class="diff-pill diff-add">+${rep.diff.added.length} nuevas</span>
+              <span class="diff-pill diff-keep">=${rep.diff.kept.length} ya presentes</span>
+              ${rep.diff.removedFromExisting.length ? `<span class="diff-pill diff-rem">-${rep.diff.removedFromExisting.length} fuera si sobrescribes</span>` : ''}
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+
+    body.querySelectorAll('.conflict-select').forEach((sel) => {
+      sel.addEventListener('change', () => {
+        this.strategyOverrides.set(sel.dataset.conflictFmt, sel.value);
+      });
+    });
+
+    document.getElementById('studio-conflict-dialog')?.showModal();
+  }
+
+  updateExportProgressModal(prog) {
+    if (!prog) return;
+    const msgEl = document.getElementById('studio-progress-msg');
+    const barEl = document.getElementById('studio-progress-fill');
+    const countEl = document.getElementById('studio-progress-count');
+    const pct = prog.total > 0 ? Math.min(100, Math.round((prog.current / prog.total) * 100)) : 0;
+    if (msgEl) msgEl.textContent = prog.message || 'Procesando…';
+    if (barEl) barEl.style.width = `${pct}%`;
+    if (countEl) countEl.textContent = `${prog.current} / ${prog.total} (${pct}%)`;
+  }
+
+  async executeExport() {
+    const usbRoot = getBridge()?.getCurrentRootPath?.();
+    if (!usbRoot) return;
+
+    const progressDlg = document.getElementById('studio-progress-dialog');
+    const closeBtn = document.getElementById('studio-progress-close');
+    const doneEl = document.getElementById('studio-progress-result');
+    if (doneEl) doneEl.hidden = true;
+    if (closeBtn) closeBtn.disabled = true;
+
+    this.isExporting = true;
+    this.updateExportProgressModal({ current: 0, total: 1, message: 'Iniciando escritura en USB…' });
+    progressDlg?.showModal();
+
+    const strategiesObj = {};
+    for (const [k, v] of this.strategyOverrides.entries()) {
+      strategiesObj[k] = v;
+    }
+
+    try {
+      const result = await this.invoke('execute_studio_export_cmd', {
+        usbRoot,
+        playlistTitle: this.playlistTitle.trim(),
+        tracks: this.playlistTracks,
+        targetFormats: [...this.selectedFormats],
+        strategies: strategiesObj,
+        createBackup: this.createBackup,
+      });
+
+      this.isExporting = false;
+      if (closeBtn) closeBtn.disabled = false;
+      this.updateExportProgressModal({ current: 1, total: 1, message: '✅ Exportación completada correctamente' });
+
+      if (doneEl) {
+        doneEl.hidden = false;
+        doneEl.innerHTML = `
+          <p><strong>${result.exportedFormats.length}</strong> formatos escritos · <strong>${result.copiedAudioFiles}</strong> archivos copiados · <strong>${result.reusedAudioFiles}</strong> reutilizados.</p>
+          ${result.backupFolder ? `<p class="studio-muted">Backup guardado en: <code>${escapeHtml(result.backupFolder)}</code></p>` : ''}
+          <ul class="written-files-list">${result.writtenFiles.map((f) => `<li><code>${escapeHtml(f)}</code></li>`).join('')}</ul>
+        `;
+      }
+
+      getBridge()?.appendLog?.(
+        `Playlist Studio exportó "${this.playlistTitle}" a [${result.exportedFormats.join(', ')}] (${result.copiedAudioFiles} copiados, ${result.reusedAudioFiles} reutilizados).`,
+        true
+      );
+      getBridge()?.playDedupeSound?.('success');
+      getBridge()?.refreshCurrentUsb?.();
+      this.scanUsb(usbRoot);
+    } catch (err) {
+      this.isExporting = false;
+      if (closeBtn) closeBtn.disabled = false;
+      this.updateExportProgressModal({ current: 0, total: 1, message: `❌ Error: ${err}` });
+      getBridge()?.playDedupeSound?.('error');
+    }
+  }
+
+  applyLanguage() {
+    const mapText = [
+      ['#tab-dedupe .ws-tab-label', st('tab_dedupe')],
+      ['#tab-studio .ws-tab-label', st('tab_studio')],
+      ['label[for="studio-usb-select"]', st('usb_target')],
+      ['#studio-btn-rescan .btn-txt', st('usb_rescan')],
+      ['#exp-tab-playlists', st('explorer_playlists')],
+      ['#exp-tab-tracks', st('explorer_tracks')],
+      ['#exp-tab-map', st('explorer_map')],
+      ['.studio-pad-header strong', st('formats_heading')],
+      ['.studio-standalone-row span', st('standalone_label')],
+      ['#studio-dropzone', st('dropzone_text')],
+      ['#studio-playlist-table th[data-sort-col="3"] .th-sort-btn', st('th_track')],
+      ['#studio-playlist-table th[data-sort-col="5"] .th-sort-btn', st('th_key')],
+      ['#studio-playlist-table th[data-sort-col="6"] .th-sort-btn', st('th_duration')],
+      ['#studio-playlist-table th[data-sort-col="7"] .th-sort-btn', st('th_status')],
+      ['#studio-playlist-table thead th:last-child', st('th_actions')],
+      ['#studio-btn-add-audio .btn-txt', st('add_audio')],
+      ['#studio-btn-import-pl .btn-txt', st('import_list')],
+      ['#studio-btn-harmonic-sort .btn-txt', st('sort_harmonic')],
+      ['#studio-btn-dedupe-pl .btn-txt', st('dedupe_pl')],
+      ['#studio-btn-clear-pl .btn-txt', st('clear_pl')],
+      ['#studio-btn-export .btn-txt', st('export_usb')],
+      ['#studio-backup-label', st('backup_label')],
+      ['#studio-playlist-empty-text', st('empty_playlist')],
+      ['#studio-conflict-title', st('conflict_title')],
+      ['#conflict-confirm', st('conflict_confirm')],
+      ['#conflict-cancel', st('cancel')],
+      ['#studio-progress-title', st('progress_title')],
+      ['#studio-progress-close', st('progress_close')],
+      ['#edit-track-heading', st('edit_heading')],
+      ['#edit-track-cancel', st('cancel')],
+      ['#edit-track-save', st('save')],
+    ];
+    for (const [sel, val] of mapText) {
+      const el = document.querySelector(sel);
+      if (el) el.textContent = val;
+    }
+    const plSearch = document.getElementById('studio-search-playlists');
+    if (plSearch) plSearch.placeholder = st('search_playlists_ph');
+    const trSearch = document.getElementById('studio-search-usb-tracks');
+    if (trSearch) trSearch.placeholder = st('search_tracks_ph');
+    const titleInp = document.getElementById('studio-playlist-title');
+    if (titleInp) titleInp.placeholder = st('title_ph');
+    this.renderUsbSummary();
+    this.renderPlaylistTable();
+  }
+}
+
+window.addEventListener('DOMContentLoaded', () => {
+  const studio = new StudioController();
+  studio.init();
+  window.DeduppStudio = studio;
+});
