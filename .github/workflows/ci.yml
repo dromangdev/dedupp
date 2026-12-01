@@ -117,7 +117,7 @@ jobs:
       - name: Build Tauri Desktop App
         run: |
           cd gui
-          npx -y @tauri-apps/cli build
+          npx -y @tauri-apps/cli@2.12.5 build
 
       - name: Build CLI Binary
         run: |

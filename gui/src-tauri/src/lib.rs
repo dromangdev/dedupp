@@ -748,6 +748,7 @@ pub fn run() {
         .manage(StudioState::new())
         .setup(|app| {
             if let Some(base_cfg) = app.config().app.windows.first() {
+                #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
                 let mut win_config = base_cfg.clone();
                 #[cfg(target_os = "macos")]
                 {
