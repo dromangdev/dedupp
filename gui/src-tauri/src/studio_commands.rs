@@ -3,6 +3,7 @@ use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
 use std::thread;
 
@@ -12,8 +13,9 @@ use dedupp_core::player::{
 };
 use dedupp_core::studio::{
     analyze_studio_export, analyze_usb_to_usb_transfer, collect_local_audio_tracks,
-    execute_studio_export, execute_usb_to_usb_transfer, export_standalone_playlist,
-    import_playlist_file, inspect_local_audio_files, scan_usb_studio, ImportedPlaylistResult,
+    execute_studio_export_cancellable, execute_usb_to_usb_transfer_cancellable,
+    export_standalone_playlist, import_playlist_file_with_progress, inspect_local_audio_files,
+    scan_usb_studio_with_progress, ImportedPlaylistResult,
 };
 use dj_libraries::engine_dj::is_engine_dj_running;
 use dj_libraries::is_rekordbox_running;
@@ -133,6 +135,7 @@ impl AudioStreamServer {
 pub struct StudioState {
     pub audio_server: AudioStreamServer,
     pub native_player: NativeAudioPlayer,
+    pub operation_cancel: Arc<AtomicBool>,
 }
 
 impl Default for StudioState {
@@ -146,8 +149,14 @@ impl StudioState {
         Self {
             audio_server: AudioStreamServer::start(),
             native_player: NativeAudioPlayer::start(),
+            operation_cancel: Arc::new(AtomicBool::new(false)),
         }
     }
+}
+
+#[tauri::command]
+pub fn cancel_studio_operation_cmd(state: State<'_, StudioState>) {
+    state.operation_cancel.store(true, Ordering::SeqCst);
 }
 
 fn content_type_for_path(path: &Path) -> &'static str {
@@ -326,13 +335,18 @@ fn handle_audio_http_client(
 
 #[tauri::command]
 pub async fn scan_usb_studio_cmd(
+    app: tauri::AppHandle,
     root_dir: String,
     state: State<'_, StudioState>,
 ) -> Result<UsbStudioSummary, String> {
     let root_path = PathBuf::from(&root_dir);
-    let summary = tauri::async_runtime::spawn_blocking(move || scan_usb_studio(&root_path))
-        .await
-        .map_err(|e| format!("Error de hilo: {e}"))??;
+    let summary = tauri::async_runtime::spawn_blocking(move || {
+        scan_usb_studio_with_progress(&root_path, None, |progress| {
+            let _ = app.emit("studio-scan-progress", progress);
+        })
+    })
+    .await
+    .map_err(|e| format!("Error de hilo: {e}"))??;
     state.audio_server.clear_usb_tracks();
     state
         .audio_server
@@ -399,14 +413,19 @@ pub async fn pick_playlist_file_cmd() -> Option<String> {
 
 #[tauri::command]
 pub async fn import_studio_playlist_cmd(
+    app: tauri::AppHandle,
     file_path: String,
     usb_root: Option<String>,
     state: State<'_, StudioState>,
 ) -> Result<ImportedPlaylistResult, String> {
+    state.operation_cancel.store(false, Ordering::SeqCst);
+    let cancel = Arc::clone(&state.operation_cancel);
     let fp = PathBuf::from(&file_path);
     let ur = usb_root.as_deref().map(PathBuf::from);
     let res = tauri::async_runtime::spawn_blocking(move || {
-        import_playlist_file(&fp, ur.as_deref())
+        import_playlist_file_with_progress(&fp, ur.as_deref(), Some(&cancel), |progress| {
+            let _ = app.emit("studio-export-progress", progress);
+        })
     })
     .await
     .map_err(|e| format!("Error importando playlist: {e}"))??;
@@ -434,6 +453,7 @@ pub async fn analyze_studio_export_cmd(
 #[tauri::command]
 pub async fn execute_studio_export_cmd(
     app: tauri::AppHandle,
+    state: State<'_, StudioState>,
     usb_root: String,
     playlist_title: String,
     tracks: Vec<StudioTrack>,
@@ -441,14 +461,17 @@ pub async fn execute_studio_export_cmd(
     strategies: HashMap<DjSoftwareId, ConflictStrategy>,
     create_backup: bool,
 ) -> Result<StudioExportResult, String> {
+    state.operation_cancel.store(false, Ordering::SeqCst);
+    let cancel = Arc::clone(&state.operation_cancel);
     tauri::async_runtime::spawn_blocking(move || {
-        execute_studio_export(
+        execute_studio_export_cancellable(
             Path::new(&usb_root),
             &playlist_title,
             &tracks,
             &target_formats,
             &strategies,
             create_backup,
+            Some(&cancel),
             |progress| {
                 let _ = app.emit("studio-export-progress", progress);
             },
@@ -478,6 +501,7 @@ pub async fn analyze_usb_to_usb_transfer_cmd(
 #[tauri::command]
 pub async fn execute_usb_to_usb_transfer_cmd(
     app: tauri::AppHandle,
+    state: State<'_, StudioState>,
     source_usb_root: String,
     target_usb_root: String,
     playlists: Vec<UsbTransferPlaylistInput>,
@@ -485,14 +509,17 @@ pub async fn execute_usb_to_usb_transfer_cmd(
     skip_missing_tracks: bool,
     create_backup: bool,
 ) -> Result<UsbTransferResult, String> {
+    state.operation_cancel.store(false, Ordering::SeqCst);
+    let cancel = Arc::clone(&state.operation_cancel);
     tauri::async_runtime::spawn_blocking(move || {
-        execute_usb_to_usb_transfer(
+        execute_usb_to_usb_transfer_cancellable(
             Path::new(&source_usb_root),
             Path::new(&target_usb_root),
             &playlists,
             conflict_strategy,
             skip_missing_tracks,
             create_backup,
+            Some(&cancel),
             |progress| {
                 let _ = app.emit("studio-export-progress", progress);
             },

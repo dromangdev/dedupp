@@ -6,6 +6,18 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+pub const STUDIO_CANCELLED_ERR: &str = "Operación cancelada por el usuario.";
+
+#[inline]
+fn check_cancelled(cancel: Option<&AtomicBool>) -> Result<(), String> {
+    if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+        Err(STUDIO_CANCELLED_ERR.to_string())
+    } else {
+        Ok(())
+    }
+}
 
 use chrono::Local;
 use rayon::prelude::*;
@@ -379,15 +391,35 @@ fn ensure_usb_track_entry(
 
 /// Scans a USB drive or DJ root directory, reading all 6 DJ library formats + raw audio files.
 pub fn scan_usb_studio(usb_root: &Path) -> Result<UsbStudioSummary, String> {
+    scan_usb_studio_with_progress(usb_root, None, |_| {})
+}
+
+/// Scans a USB drive or DJ root directory with live progress events and cooperative cancellation.
+pub fn scan_usb_studio_with_progress<F>(
+    usb_root: &Path,
+    cancel: Option<&AtomicBool>,
+    mut on_progress: F,
+) -> Result<UsbStudioSummary, String>
+where
+    F: FnMut(StudioExportProgress),
+{
     if !usb_root.exists() || !usb_root.is_dir() {
         return Err(format!("Ruta USB no válida: {}", usb_root.display()));
     }
+    check_cancelled(cancel)?;
 
     let drive_label = usb_root
         .file_name()
         .map(|s| s.to_string_lossy().to_string())
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| usb_root.display().to_string());
+
+    on_progress(StudioExportProgress {
+        phase: "scan".into(),
+        current: 0,
+        total: 0,
+        message: format!("Explorando archivos en '{drive_label}'…"),
+    });
 
     let mut total_files_scanned = 0usize;
     let mut disk_audio: Vec<DiskAudioFile> = Vec::new();
@@ -396,6 +428,7 @@ pub fn scan_usb_studio(usb_root: &Path) -> Result<UsbStudioSummary, String> {
     let mut crate_files: Vec<(String, PathBuf)> = Vec::new();
 
     for entry in WalkDir::new(usb_root).into_iter().flatten() {
+        check_cancelled(cancel)?;
         if !entry.file_type().is_file() {
             continue;
         }
@@ -421,6 +454,17 @@ pub fn scan_usb_studio(usb_root: &Path) -> Result<UsbStudioSummary, String> {
         }
 
         total_files_scanned += 1;
+        if total_files_scanned.is_multiple_of(250) {
+            on_progress(StudioExportProgress {
+                phase: "scan".into(),
+                current: 0,
+                total: 0,
+                message: format!(
+                    "Explorando '{drive_label}': {total_files_scanned} archivos ({} audios)…",
+                    disk_audio.len()
+                ),
+            });
+        }
         if should_skip_walk_path(&rel_lower) {
             continue;
         }
@@ -480,6 +524,8 @@ pub fn scan_usb_studio(usb_root: &Path) -> Result<UsbStudioSummary, String> {
     let mut detected_formats: Vec<DjSoftwareId> = Vec::new();
     let mut existing_playlists: Vec<StudioPlaylist> = Vec::new();
 
+    check_cancelled(cancel)?;
+
     // 1. Engine DJ (m.db)
     if let Some((rel_db, db_path)) = find_first_existing(
         usb_root,
@@ -489,6 +535,12 @@ pub fn scan_usb_studio(usb_root: &Path) -> Result<UsbStudioSummary, String> {
             "m.db",
         ],
     ) {
+        on_progress(StudioExportProgress {
+            phase: "scan".into(),
+            current: 0,
+            total: 0,
+            message: format!("Leyendo Engine DJ ({rel_db}) en '{drive_label}'…"),
+        });
         add_format_unique(&mut detected_formats, DjSoftwareId::EngineDj);
         let db_dir = Path::new(rel_db)
             .parent()
@@ -941,6 +993,8 @@ pub fn scan_usb_studio(usb_root: &Path) -> Result<UsbStudioSummary, String> {
         }
     }
 
+    check_cancelled(cancel)?;
+
     // Parallel lofty metadata enrichment for raw USB audio tracks that still lack key/bpm/duration/cues
     let keys_to_enrich: Vec<(String, PathBuf)> = tracks_map
         .iter()
@@ -959,10 +1013,28 @@ pub fn scan_usb_studio(usb_root: &Path) -> Result<UsbStudioSummary, String> {
         })
         .collect();
 
-    let enriched: Vec<(String, crate::audio::ExtendedAudioTags)> = keys_to_enrich
-        .par_iter()
-        .map(|(k, p)| (k.clone(), read_extended_audio_tags(p, false)))
-        .collect();
+    let enrich_total = keys_to_enrich.len();
+    let mut enriched: Vec<(String, crate::audio::ExtendedAudioTags)> =
+        Vec::with_capacity(enrich_total);
+    if enrich_total > 0 {
+        for chunk in keys_to_enrich.chunks(160) {
+            check_cancelled(cancel)?;
+            on_progress(StudioExportProgress {
+                phase: "scan".into(),
+                current: 0,
+                total: 0,
+                message: format!(
+                    "Leyendo etiquetas ID3/BPM en '{drive_label}': {}/{enrich_total} pistas…",
+                    enriched.len()
+                ),
+            });
+            let mut batch_res: Vec<(String, crate::audio::ExtendedAudioTags)> = chunk
+                .par_iter()
+                .map(|(k, p)| (k.clone(), read_extended_audio_tags(p, false)))
+                .collect();
+            enriched.append(&mut batch_res);
+        }
+    }
 
     for (k, tags) in enriched {
         if let Some(track) = tracks_map.get_mut(&k) {
@@ -1150,9 +1222,23 @@ pub fn import_playlist_file(
     playlist_path: &Path,
     usb_root: Option<&Path>,
 ) -> Result<ImportedPlaylistResult, String> {
+    import_playlist_file_with_progress(playlist_path, usb_root, None, |_| {})
+}
+
+/// Imports an external playlist file with live track progress events and cooperative cancellation.
+pub fn import_playlist_file_with_progress<F>(
+    playlist_path: &Path,
+    usb_root: Option<&Path>,
+    cancel: Option<&AtomicBool>,
+    mut on_progress: F,
+) -> Result<ImportedPlaylistResult, String>
+where
+    F: FnMut(StudioExportProgress),
+{
     if !playlist_path.is_file() {
         return Err(format!("Archivo no encontrado: {}", playlist_path.display()));
     }
+    check_cancelled(cancel)?;
     let ext = playlist_path
         .extension()
         .and_then(|e| e.to_str())
@@ -1163,6 +1249,13 @@ pub fn import_playlist_file(
         .map(|s| s.to_string_lossy().to_string())
         .unwrap_or_else(|| "Imported Playlist".to_string());
     let base_dir = playlist_path.parent().unwrap_or(playlist_path);
+
+    on_progress(StudioExportProgress {
+        phase: "import-parse".into(),
+        current: 0,
+        total: 0,
+        message: format!("Leyendo archivo de playlist '{stem}.{ext}'…"),
+    });
 
     let mut raw_items: Vec<(String, String, String, Option<f64>, Option<String>, Option<u32>, Vec<StudioCuePoint>)> =
         Vec::new();
@@ -1286,9 +1379,19 @@ pub fn import_playlist_file(
         }
     }
 
-    let mut tracks = Vec::with_capacity(raw_items.len());
-    for (rel_path, title, artist, bpm, key, dur, parsed_cues) in raw_items {
+    let raw_total = raw_items.len();
+    let mut tracks = Vec::with_capacity(raw_total);
+    for (idx, (rel_path, title, artist, bpm, key, dur, parsed_cues)) in
+        raw_items.into_iter().enumerate()
+    {
+        check_cancelled(cancel)?;
         let filename = get_basename(&rel_path);
+        on_progress(StudioExportProgress {
+            phase: "import-track".into(),
+            current: idx + 1,
+            total: raw_total.max(1),
+            message: format!("Importando [{}/{}]: {}", idx + 1, raw_total, filename),
+        });
         let rel_clean = ensure_usb_relative_path(&rel_path);
         // Attempt to resolve on-disk audio file (absolute, Unix root-restored e.g. /Users/..., relative to playlist/parent, or USB root)
         let mut candidates = vec![
@@ -2205,6 +2308,32 @@ pub fn execute_studio_export<F>(
     target_formats: &[DjSoftwareId],
     strategies: &HashMap<DjSoftwareId, ConflictStrategy>,
     create_backup: bool,
+    on_progress: F,
+) -> Result<StudioExportResult, String>
+where
+    F: FnMut(StudioExportProgress),
+{
+    execute_studio_export_cancellable(
+        usb_root,
+        playlist_title,
+        tracks,
+        target_formats,
+        strategies,
+        create_backup,
+        None,
+        on_progress,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn execute_studio_export_cancellable<F>(
+    usb_root: &Path,
+    playlist_title: &str,
+    tracks: &[StudioTrack],
+    target_formats: &[DjSoftwareId],
+    strategies: &HashMap<DjSoftwareId, ConflictStrategy>,
+    create_backup: bool,
+    cancel: Option<&AtomicBool>,
     mut on_progress: F,
 ) -> Result<StudioExportResult, String>
 where
@@ -2217,6 +2346,7 @@ where
     if tracks.is_empty() {
         return Err("La playlist no tiene pistas para exportar.".to_string());
     }
+    check_cancelled(cancel)?;
 
     let active_formats: Vec<DjSoftwareId> = target_formats
         .iter()
@@ -2227,17 +2357,25 @@ where
         return Err("Todos los formatos seleccionados están en modo Omitir.".to_string());
     }
 
+    let total_steps = (tracks.len() + active_formats.len()).max(1);
     on_progress(StudioExportProgress {
-        phase: "prepare".into(),
+        phase: "scan".into(),
         current: 0,
-        total: tracks.len() + active_formats.len(),
-        message: "Analizando estado del USB y preparando copias de seguridad…".into(),
+        total: 0,
+        message: "Analizando estado del USB destino…".into(),
     });
 
-    let mut summary = scan_usb_studio(usb_root)?;
+    let mut summary = scan_usb_studio_with_progress(usb_root, cancel, |p| on_progress(p))?;
+    check_cancelled(cancel)?;
     let (eng_db_rel, rb_xml_rel, traktor_nml_rel) = resolve_target_db_paths(usb_root);
 
     let backup_folder_rel = if create_backup {
+        on_progress(StudioExportProgress {
+            phase: "backup".into(),
+            current: 0,
+            total: total_steps,
+            message: "Creando copia de seguridad previa en el USB…".into(),
+        });
         create_studio_backup(
             usb_root,
             &active_formats,
@@ -2258,12 +2396,8 @@ where
     let mut reused_audio_files = 0usize;
 
     for (idx, tr) in tracks.iter().enumerate() {
-        on_progress(StudioExportProgress {
-            phase: "copy-audio".into(),
-            current: idx + 1,
-            total: tracks.len() + active_formats.len(),
-            message: format!("Audio [{}/{}]: {}", idx + 1, tracks.len(), tr.title),
-        });
+        check_cancelled(cancel)?;
+        let prev_copied = copied_audio_files;
         let pair = copy_or_reuse_track_on_usb(
             usb_root,
             tr,
@@ -2273,6 +2407,21 @@ where
             &mut copied_audio_files,
             &mut reused_audio_files,
         )?;
+        let action = if copied_audio_files > prev_copied {
+            "Copiando"
+        } else {
+            "Reutilizando"
+        };
+        on_progress(StudioExportProgress {
+            phase: if copied_audio_files > prev_copied {
+                "copy-audio".into()
+            } else {
+                "reuse-audio".into()
+            },
+            current: idx + 1,
+            total: total_steps,
+            message: format!("{action} [{}/{}]: {}", idx + 1, tracks.len(), tr.title),
+        });
         exported_tracks.push(pair);
     }
 
@@ -2285,6 +2434,7 @@ where
     };
 
     for (f_idx, &fmt) in active_formats.iter().enumerate() {
+        check_cancelled(cancel)?;
         let strategy = strategies
             .get(&fmt)
             .copied()
@@ -2306,7 +2456,7 @@ where
         on_progress(StudioExportProgress {
             phase: "write-db".into(),
             current: tracks.len() + f_idx + 1,
-            total: tracks.len() + active_formats.len(),
+            total: total_steps,
             message: format!("Escribiendo base de datos: {}", fmt.label()),
         });
 
@@ -2529,6 +2679,32 @@ pub fn execute_usb_to_usb_transfer<F>(
     conflict_strategy: ConflictStrategy,
     skip_missing_tracks: bool,
     create_backup: bool,
+    on_progress: F,
+) -> Result<UsbTransferResult, String>
+where
+    F: FnMut(StudioExportProgress),
+{
+    execute_usb_to_usb_transfer_cancellable(
+        source_usb_root,
+        target_usb_root,
+        playlists,
+        conflict_strategy,
+        skip_missing_tracks,
+        create_backup,
+        None,
+        on_progress,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn execute_usb_to_usb_transfer_cancellable<F>(
+    source_usb_root: &Path,
+    target_usb_root: &Path,
+    playlists: &[UsbTransferPlaylistInput],
+    conflict_strategy: ConflictStrategy,
+    skip_missing_tracks: bool,
+    create_backup: bool,
+    cancel: Option<&AtomicBool>,
     mut on_progress: F,
 ) -> Result<UsbTransferResult, String>
 where
@@ -2537,20 +2713,37 @@ where
     if playlists.is_empty() {
         return Err("Selecciona al menos una playlist para transferir.".to_string());
     }
+    check_cancelled(cancel)?;
 
     on_progress(StudioExportProgress {
-        phase: "prepare".into(),
+        phase: "scan".into(),
         current: 0,
-        total: playlists.len().max(1),
-        message: "Escaneando USB origen y USB destino…".into(),
+        total: 0,
+        message: format!(
+            "Escaneando USB origen ({})…",
+            source_usb_root.display()
+        ),
     });
+    let source_summary =
+        scan_usb_studio_with_progress(source_usb_root, cancel, |p| on_progress(p))?;
 
-    let source_summary = scan_usb_studio(source_usb_root)?;
-    let mut target_summary = scan_usb_studio(target_usb_root)?;
+    check_cancelled(cancel)?;
+    on_progress(StudioExportProgress {
+        phase: "scan".into(),
+        current: 0,
+        total: 0,
+        message: format!(
+            "Escaneando USB destino ({})…",
+            target_usb_root.display()
+        ),
+    });
+    let mut target_summary =
+        scan_usb_studio_with_progress(target_usb_root, cancel, |p| on_progress(p))?;
     let (eng_db_rel, rb_xml_rel, traktor_nml_rel) = resolve_target_db_paths(target_usb_root);
 
     let mut all_formats: Vec<DjSoftwareId> = Vec::new();
     let mut titles_refs: Vec<&str> = Vec::with_capacity(playlists.len());
+    let mut total_work: usize = 0;
     for pl in playlists {
         titles_refs.push(pl.name.as_str());
         let fmts = if pl.target_formats.is_empty() {
@@ -2558,14 +2751,23 @@ where
         } else {
             pl.target_formats.as_slice()
         };
+        total_work += pl.tracks.len() + fmts.len();
         for &f in fmts {
             if !all_formats.contains(&f) {
                 all_formats.push(f);
             }
         }
     }
+    let total_work = total_work.max(1);
 
     let backup_folder_rel = if create_backup {
+        check_cancelled(cancel)?;
+        on_progress(StudioExportProgress {
+            phase: "backup".into(),
+            current: 0,
+            total: total_work,
+            message: "Creando copia de seguridad de las bases DJ en destino…".into(),
+        });
         create_studio_backup(
             target_usb_root,
             &all_formats,
@@ -2596,22 +2798,30 @@ where
             .insert(ep.name.trim().to_ascii_lowercase());
     }
 
-    let total_steps = playlists.len().max(1);
+    let total_pls = playlists.len().max(1);
+    let mut done_steps = 0usize;
     for (pl_idx, pl) in playlists.iter().enumerate() {
+        check_cancelled(cancel)?;
         let clean_title = pl.name.trim();
+        let target_fmts: Vec<DjSoftwareId> = if pl.target_formats.is_empty() {
+            vec![pl.source_format]
+        } else {
+            pl.target_formats.clone()
+        };
         if clean_title.is_empty() {
             warnings.push(format!("Playlist #{}, sin nombre, omitida.", pl_idx + 1));
+            done_steps = (done_steps + pl.tracks.len() + target_fmts.len()).min(total_work);
             continue;
         }
 
         on_progress(StudioExportProgress {
-            phase: "transfer".into(),
-            current: pl_idx + 1,
-            total: total_steps,
+            phase: "playlist".into(),
+            current: done_steps,
+            total: total_work,
             message: format!(
-                "Transfiriendo [{}/{}]: {} ({} pistas)",
+                "Playlist [{}/{}]: {} ({} pistas)",
                 pl_idx + 1,
-                total_steps,
+                total_pls,
                 clean_title,
                 pl.tracks.len()
             ),
@@ -2637,11 +2847,17 @@ where
                 "'{}': omitida por no tener pistas de audio válidas.",
                 clean_title
             ));
+            done_steps = (done_steps + pl.tracks.len() + target_fmts.len()).min(total_work);
             continue;
         }
 
+        let missing_or_skipped_tracks = pl.tracks.len().saturating_sub(hydrated.len());
+        done_steps = (done_steps + missing_or_skipped_tracks).min(total_work);
+
         let mut exported_tracks: Vec<(StudioTrack, String)> = Vec::with_capacity(hydrated.len());
-        for tr in &hydrated {
+        for (t_idx, tr) in hydrated.iter().enumerate() {
+            check_cancelled(cancel)?;
+            let prev_copied = copied_audio_files;
             let pair = copy_or_reuse_track_on_usb(
                 target_usb_root,
                 tr,
@@ -2651,17 +2867,31 @@ where
                 &mut copied_audio_files,
                 &mut reused_audio_files,
             )?;
+            done_steps = (done_steps + 1).min(total_work);
+            let copied_now = copied_audio_files > prev_copied;
+            on_progress(StudioExportProgress {
+                phase: if copied_now {
+                    "copy-audio".into()
+                } else {
+                    "reuse-audio".into()
+                },
+                current: done_steps,
+                total: total_work,
+                message: format!(
+                    "{} [{}/{}] · {} ({})",
+                    if copied_now { "Copiando" } else { "Reutilizando" },
+                    t_idx + 1,
+                    hydrated.len(),
+                    if tr.title.is_empty() { &tr.filename } else { &tr.title },
+                    pair.1
+                ),
+            });
             exported_tracks.push(pair);
         }
 
-        let target_fmts: Vec<DjSoftwareId> = if pl.target_formats.is_empty() {
-            vec![pl.source_format]
-        } else {
-            pl.target_formats.clone()
-        };
-
         let mut wrote_any_fmt = false;
         for &fmt in &target_fmts {
+            check_cancelled(cancel)?;
             let titles_set = existing_titles_by_fmt.entry(fmt).or_default();
             let exists_on_target = titles_set.contains(&clean_title.to_ascii_lowercase());
 
@@ -2671,6 +2901,7 @@ where
                     clean_title,
                     fmt.short_badge()
                 ));
+                done_steps = (done_steps + 1).min(total_work);
                 continue;
             }
 
@@ -2679,6 +2910,18 @@ where
             } else {
                 clean_title.to_string()
             };
+
+            done_steps = (done_steps + 1).min(total_work);
+            on_progress(StudioExportProgress {
+                phase: "write-db".into(),
+                current: done_steps,
+                total: total_work,
+                message: format!(
+                    "Escribiendo {} para '{}'…",
+                    fmt.label(),
+                    effective_title
+                ),
+            });
 
             write_exported_playlist_to_format(
                 target_usb_root,
@@ -3188,6 +3431,54 @@ mod tests {
             .existing_playlists
             .iter()
             .any(|p| p.name == "Ibiza Custom" && p.format == DjSoftwareId::EngineDj));
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn test_usb_transfer_cancellation_aborts_cleanly() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("dedupp_usb_cancel_{nanos}"));
+        let usb_src = root.join("src");
+        let usb_dst = root.join("dst");
+        fs::create_dir_all(&usb_src).unwrap();
+        fs::create_dir_all(&usb_dst).unwrap();
+
+        let src_mp3 = usb_src.join("Cancel Track.mp3");
+        fs::write(&src_mp3, vec![0x11u8; 1024]).unwrap();
+        let cancel = AtomicBool::new(true);
+        let batch = vec![UsbTransferPlaylistInput {
+            id: "pl1".into(),
+            name: "Cancel Test".into(),
+            source_format: DjSoftwareId::M3u8,
+            target_formats: vec![DjSoftwareId::EngineDj],
+            tracks: vec![to_track_ref(
+                "Cancel Track",
+                "Tester",
+                "Cancel Track.mp3",
+                120,
+                126.0,
+                "8A",
+                Some(1024),
+            )],
+        }];
+
+        let err = execute_usb_to_usb_transfer_cancellable(
+            &usb_src,
+            &usb_dst,
+            &batch,
+            ConflictStrategy::Update,
+            true,
+            false,
+            Some(&cancel),
+            |_| {},
+        )
+        .unwrap_err();
+        assert_eq!(err, STUDIO_CANCELLED_ERR);
+        assert!(!usb_dst.join("Engine Library/Database2/m.db").exists());
 
         let _ = fs::remove_dir_all(&root);
     }

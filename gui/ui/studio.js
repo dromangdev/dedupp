@@ -239,6 +239,10 @@ class StudioController {
     this.dragCleanup = null;
     this.sortCleanup = null;
     this._uidSeq = 0;
+    this.cancelRequested = false;
+    this.progressLogCount = 0;
+    this._lastProgressLogMsg = '';
+    this.isTransferScanning = false;
   }
 
   nextTrackUid(prefix = 'ed') {
@@ -369,6 +373,20 @@ class StudioController {
       });
       await window.__TAURI__.event.listen('studio-export-progress', (event) => {
         this.updateExportProgressModal(event.payload);
+      });
+      await window.__TAURI__.event.listen('studio-scan-progress', (event) => {
+        const prog = event.payload;
+        if (!prog?.message) return;
+        if (this.isTransferScanning) {
+          const meta = document.getElementById('transfer-source-meta');
+          if (meta) meta.textContent = prog.message;
+        }
+        if (this.isScanningUsb) {
+          const summaryEl = document.getElementById('studio-usb-telemetry');
+          if (summaryEl) {
+            summaryEl.innerHTML = `<div class="studio-loading-row"><span class="mac-spinner"></span><span>${escapeHtml(prog.message)}</span></div>`;
+          }
+        }
       });
     } catch (err) {
       console.warn('Studio Tauri event listener:', err);
@@ -675,7 +693,13 @@ class StudioController {
     const progressDlg = document.getElementById('studio-progress-dialog');
     setupDialogReset(progressDlg, false);
     progressDlg?.addEventListener('cancel', (e) => {
-      if (this.isExporting) e.preventDefault();
+      if (this.isExporting) {
+        e.preventDefault();
+        this.requestCancelOperation();
+      }
+    });
+    document.getElementById('studio-progress-cancel')?.addEventListener('click', () => {
+      this.requestCancelOperation();
     });
     document.getElementById('studio-progress-close')?.addEventListener('click', () => {
       if (!this.isExporting) progressDlg?.close();
@@ -1061,12 +1085,30 @@ class StudioController {
   }
 
   async pickAndImportPlaylist() {
+    let filePath = null;
     try {
-      const filePath = await this.invoke('pick_playlist_file_cmd');
-      if (!filePath) return;
-      const usbRoot = getBridge()?.getCurrentRootPath?.() || null;
+      filePath = await this.invoke('pick_playlist_file_cmd');
+    } catch (err) {
+      showToast(`Error abriendo selector de lista: ${err}`, 'error');
+      return;
+    }
+    if (!filePath) return;
+
+    const usbRoot = getBridge()?.getCurrentRootPath?.() || null;
+    this.openProgressModal({
+      title: 'Importar lista de reproducción',
+      msg: 'Leyendo archivo de playlist…',
+      initialLog: `Origen: ${filePath}`,
+    });
+
+    try {
       const res = await this.invoke('import_studio_playlist_cmd', { filePath, usbRoot });
       if (!res?.tracks?.length) {
+        this.finishProgressModal({
+          ok: false,
+          msg: '⚠️ La lista importada no contiene pistas reconocibles.',
+          level: 'warn',
+        });
         showToast('La lista importada no contiene pistas reconocibles.', 'warning');
         return;
       }
@@ -1078,9 +1120,31 @@ class StudioController {
       }
       this.renderPlaylistTable();
       this.drawCurve();
+      this.finishProgressModal({
+        ok: true,
+        msg: `✅ Importadas ${res.tracks.length} pistas (${res.suggestedTitle || 'Playlist'})`,
+        level: 'ok',
+        resultHtml: `<p><strong>${res.tracks.length}</strong> pistas importadas en el setlist <strong>${escapeHtml(res.suggestedTitle || 'Playlist')}</strong>.</p>`,
+      });
+      getBridge()?.appendLog?.(
+        `Importada playlist "${res.suggestedTitle || 'Playlist'}" (${res.tracks.length} pistas).`,
+        true
+      );
       showToast(`Importadas ${res.tracks.length} pistas (${res.suggestedTitle})`, 'success');
     } catch (err) {
-      showToast(`Error importando playlist: ${err}`, 'error');
+      const msg = String(err || 'Error desconocido');
+      const cancelled = msg.toLowerCase().includes('cancelad');
+      this.finishProgressModal({
+        ok: false,
+        cancelled,
+        msg: cancelled ? '⏹ Importación cancelada por el usuario.' : `❌ Error importando playlist: ${msg}`,
+        level: cancelled ? 'cancel' : 'error',
+      });
+      if (cancelled) {
+        showToast('Importación cancelada', 'warning');
+      } else {
+        showToast(`Error importando playlist: ${msg}`, 'error');
+      }
     }
   }
 
@@ -1463,30 +1527,178 @@ class StudioController {
     document.getElementById('studio-conflict-dialog')?.showModal();
   }
 
+  openProgressModal({ title = st('progress_title'), msg = 'Preparando…', initialLog = '' } = {}) {
+    const progressDlg = document.getElementById('studio-progress-dialog');
+    const titleEl = document.getElementById('studio-progress-title');
+    const closeBtn = document.getElementById('studio-progress-close');
+    const cancelBtn = document.getElementById('studio-progress-cancel');
+    const doneEl = document.getElementById('studio-progress-result');
+    const logEl = document.getElementById('studio-progress-log');
+    const logCountEl = document.getElementById('studio-progress-log-count');
+    const barEl = document.getElementById('studio-progress-bar');
+
+    if (titleEl) titleEl.textContent = title;
+    if (doneEl) {
+      doneEl.hidden = true;
+      doneEl.innerHTML = '';
+    }
+    if (logEl) logEl.innerHTML = '';
+    this.progressLogCount = 0;
+    this._lastProgressLogMsg = '';
+    if (logCountEl) logCountEl.textContent = '0 eventos';
+
+    this.isExporting = true;
+    this.cancelRequested = false;
+    if (closeBtn) closeBtn.disabled = true;
+    if (cancelBtn) {
+      cancelBtn.disabled = false;
+      cancelBtn.textContent = st('cancel');
+    }
+    if (barEl) {
+      barEl.classList.add('is-active');
+      barEl.removeAttribute('value');
+      barEl.max = 100;
+    }
+
+    this.updateExportProgressModal({ phase: 'scan', current: 0, total: 0, message: msg });
+    if (initialLog) this.appendProgressLog(initialLog, 'info');
+    if (progressDlg && !progressDlg.open) {
+      progressDlg.showModal();
+    }
+  }
+
+  appendProgressLog(message, level = 'info') {
+    const msg = String(message || '').trim();
+    if (!msg) return;
+    if (msg === this._lastProgressLogMsg && level !== 'error' && level !== 'cancel') return;
+    this._lastProgressLogMsg = msg;
+
+    const logEl = document.getElementById('studio-progress-log');
+    if (!logEl) return;
+
+    const now = new Date();
+    const ts = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
+
+    const row = document.createElement('div');
+    row.className = `studio-log-line is-${level}`;
+    const tsSpan = document.createElement('span');
+    tsSpan.className = 'studio-log-ts';
+    tsSpan.textContent = `[${ts}]`;
+    const txtSpan = document.createElement('span');
+    txtSpan.className = 'studio-log-txt';
+    txtSpan.textContent = msg;
+    row.append(tsSpan, txtSpan);
+    logEl.appendChild(row);
+
+    while (logEl.children.length > 400) {
+      logEl.removeChild(logEl.firstElementChild);
+    }
+    this.progressLogCount += 1;
+    const logCountEl = document.getElementById('studio-progress-log-count');
+    if (logCountEl) {
+      logCountEl.textContent = `${this.progressLogCount} ${this.progressLogCount === 1 ? 'evento' : 'eventos'}`;
+    }
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+
+  finishProgressModal({ ok = false, cancelled = false, msg = '', level = 'info', resultHtml = '' } = {}) {
+    this.isExporting = false;
+    const closeBtn = document.getElementById('studio-progress-close');
+    const cancelBtn = document.getElementById('studio-progress-cancel');
+    const barEl = document.getElementById('studio-progress-bar');
+    const doneEl = document.getElementById('studio-progress-result');
+    const msgEl = document.getElementById('studio-progress-msg');
+    const countEl = document.getElementById('studio-progress-count');
+
+    if (closeBtn) closeBtn.disabled = false;
+    if (cancelBtn) {
+      cancelBtn.disabled = true;
+      cancelBtn.textContent = st('cancel');
+    }
+    if (barEl) {
+      barEl.classList.remove('is-active');
+      if (ok) {
+        barEl.max = 100;
+        barEl.value = 100;
+      } else if (!barEl.hasAttribute('value')) {
+        barEl.max = 100;
+        barEl.value = 0;
+      }
+    }
+    if (msgEl && msg) msgEl.textContent = msg;
+    if (countEl && ok) countEl.textContent = '100%';
+    else if (countEl && cancelled) countEl.textContent = 'Cancelado';
+    if (doneEl && resultHtml) {
+      doneEl.hidden = false;
+      doneEl.innerHTML = resultHtml;
+    }
+    if (msg) this.appendProgressLog(msg, level || (ok ? 'ok' : cancelled ? 'cancel' : 'error'));
+  }
+
+  async requestCancelOperation() {
+    if (!this.isExporting || this.cancelRequested) return;
+    this.cancelRequested = true;
+    const cancelBtn = document.getElementById('studio-progress-cancel');
+    if (cancelBtn) {
+      cancelBtn.disabled = true;
+      cancelBtn.textContent = 'Cancelando…';
+    }
+    this.appendProgressLog('⏹ Cancelación solicitada; deteniendo tras el paso actual…', 'warn');
+    try {
+      await this.invoke('cancel_studio_operation_cmd');
+    } catch (err) {
+      console.warn('Cancel studio operation:', err);
+    }
+  }
+
   updateExportProgressModal(prog) {
     if (!prog) return;
     const msgEl = document.getElementById('studio-progress-msg');
-    const barEl = document.getElementById('studio-progress-fill');
+    const barEl = document.getElementById('studio-progress-bar');
     const countEl = document.getElementById('studio-progress-count');
-    const pct = prog.total > 0 ? Math.min(100, Math.round((prog.current / prog.total) * 100)) : 0;
+    const total = Number(prog.total || 0);
+    const current = Number(prog.current || 0);
+    const phase = String(prog.phase || 'info');
+
     if (msgEl) msgEl.textContent = prog.message || 'Procesando…';
-    if (barEl) barEl.style.width = `${pct}%`;
-    if (countEl) countEl.textContent = `${prog.current} / ${prog.total} (${pct}%)`;
+    if (total > 0) {
+      const pct = Math.min(100, Math.round((current / total) * 100));
+      if (barEl) {
+        barEl.max = 100;
+        barEl.value = pct;
+      }
+      if (countEl) countEl.textContent = `${current} / ${total} (${pct}%)`;
+    } else {
+      if (barEl) barEl.removeAttribute('value');
+      if (countEl) countEl.textContent = 'Escaneando…';
+    }
+
+    const level =
+      phase === 'copy-audio'
+        ? 'copy'
+        : phase === 'reuse-audio'
+          ? 'reuse'
+          : phase === 'write-db'
+            ? 'db'
+            : phase === 'backup' || phase === 'warn'
+              ? 'warn'
+              : phase === 'error'
+                ? 'error'
+                : phase === 'cancelled'
+                  ? 'cancel'
+                  : 'info';
+    this.appendProgressLog(prog.message, level);
   }
 
   async executeExport() {
     const usbRoot = getBridge()?.getCurrentRootPath?.();
     if (!usbRoot) return;
 
-    const progressDlg = document.getElementById('studio-progress-dialog');
-    const closeBtn = document.getElementById('studio-progress-close');
-    const doneEl = document.getElementById('studio-progress-result');
-    if (doneEl) doneEl.hidden = true;
-    if (closeBtn) closeBtn.disabled = true;
-
-    this.isExporting = true;
-    this.updateExportProgressModal({ current: 0, total: 1, message: 'Iniciando escritura en USB…' });
-    progressDlg?.showModal();
+    this.openProgressModal({
+      title: st('progress_title'),
+      msg: 'Analizando USB destino y preparando exportación…',
+      initialLog: `Exportando "${this.playlistTitle.trim()}" (${this.playlistTracks.length} pistas) hacia ${usbRoot}`,
+    });
 
     const strategiesObj = {};
     for (const [k, v] of this.strategyOverrides.entries()) {
@@ -1503,18 +1715,17 @@ class StudioController {
         createBackup: this.createBackup,
       });
 
-      this.isExporting = false;
-      if (closeBtn) closeBtn.disabled = false;
-      this.updateExportProgressModal({ current: 1, total: 1, message: '✅ Exportación completada correctamente' });
-
-      if (doneEl) {
-        doneEl.hidden = false;
-        doneEl.innerHTML = `
-          <p><strong>${result.exportedFormats.length}</strong> formatos escritos · <strong>${result.copiedAudioFiles}</strong> archivos copiados · <strong>${result.reusedAudioFiles}</strong> reutilizados.</p>
-          ${result.backupFolder ? `<p class="studio-muted">Backup guardado en: <code>${escapeHtml(result.backupFolder)}</code></p>` : ''}
-          <ul class="written-files-list">${result.writtenFiles.map((f) => `<li><code>${escapeHtml(f)}</code></li>`).join('')}</ul>
-        `;
-      }
+      const resultHtml = `
+        <p><strong>${result.exportedFormats.length}</strong> formatos escritos · <strong>${result.copiedAudioFiles}</strong> archivos copiados · <strong>${result.reusedAudioFiles}</strong> reutilizados.</p>
+        ${result.backupFolder ? `<p class="studio-muted">Backup guardado en: <code>${escapeHtml(result.backupFolder)}</code></p>` : ''}
+        <ul class="written-files-list">${result.writtenFiles.map((f) => `<li><code>${escapeHtml(f)}</code></li>`).join('')}</ul>
+      `;
+      this.finishProgressModal({
+        ok: true,
+        msg: '✅ Exportación completada correctamente',
+        level: 'ok',
+        resultHtml,
+      });
 
       getBridge()?.appendLog?.(
         `Playlist Studio exportó "${this.playlistTitle}" a [${result.exportedFormats.join(', ')}] (${result.copiedAudioFiles} copiados, ${result.reusedAudioFiles} reutilizados).`,
@@ -1524,10 +1735,15 @@ class StudioController {
       getBridge()?.refreshCurrentUsb?.();
       this.scanUsb(usbRoot);
     } catch (err) {
-      this.isExporting = false;
-      if (closeBtn) closeBtn.disabled = false;
-      this.updateExportProgressModal({ current: 0, total: 1, message: `❌ Error: ${err}` });
-      getBridge()?.playDedupeSound?.('error');
+      const msg = String(err || 'Error desconocido');
+      const cancelled = msg.toLowerCase().includes('cancelad');
+      this.finishProgressModal({
+        ok: false,
+        cancelled,
+        msg: cancelled ? '⏹ Exportación cancelada por el usuario.' : `❌ Error: ${msg}`,
+        level: cancelled ? 'cancel' : 'error',
+      });
+      getBridge()?.playDedupeSound?.(cancelled ? 'warning' : 'error');
     }
   }
 
@@ -1711,7 +1927,13 @@ class StudioController {
   async loadTransferSourceSummary(rootPath) {
     this.transferState.sourceRoot = rootPath;
     const meta = document.getElementById('transfer-source-meta');
+    const scanBar = document.getElementById('transfer-scan-progress');
     if (meta) meta.textContent = 'Escaneando playlists del origen…';
+    if (scanBar) {
+      scanBar.hidden = false;
+      scanBar.removeAttribute('value');
+    }
+    this.isTransferScanning = true;
     try {
       let summary = null;
       if (this.usbSummary && this.usbSummary.rootPath === rootPath) {
@@ -1735,6 +1957,9 @@ class StudioController {
       this.resetTransferAnalysis();
     } catch (err) {
       if (meta) meta.textContent = `⚠ Error escaneando origen: ${err}`;
+    } finally {
+      this.isTransferScanning = false;
+      if (scanBar) scanBar.hidden = true;
     }
   }
 
@@ -1956,19 +2181,11 @@ class StudioController {
     const transferDlg = document.getElementById('studio-usb-transfer-dialog');
     transferDlg?.close('confirm');
 
-    const progressDlg = document.getElementById('studio-progress-dialog');
-    const closeBtn = document.getElementById('studio-progress-close');
-    const doneEl = document.getElementById('studio-progress-result');
-    if (doneEl) doneEl.hidden = true;
-    if (closeBtn) closeBtn.disabled = true;
-
-    this.isExporting = true;
-    this.updateExportProgressModal({
-      current: 0,
-      total: payload.length,
-      message: `Iniciando transferencia USB → USB (${payload.length} playlists)…`,
+    this.openProgressModal({
+      title: 'Transferencia de Playlists USB → USB',
+      msg: `Preparando transferencia de ${payload.length} playlists…`,
+      initialLog: `Origen: ${this.transferState.sourceRoot} → Destino: ${this.transferState.targetRoot} (${payload.length} playlists)`,
     });
-    progressDlg?.showModal();
 
     try {
       const res = await this.invoke('execute_usb_to_usb_transfer_cmd', {
@@ -1980,27 +2197,34 @@ class StudioController {
         createBackup: this.transferState.createBackup,
       });
 
-      this.isExporting = false;
-      if (closeBtn) closeBtn.disabled = false;
-      this.updateExportProgressModal({
-        current: payload.length,
-        total: payload.length,
-        message: '✅ Transferencia entre USB completada',
-      });
-
-      if (doneEl) {
-        doneEl.hidden = false;
-        const warnHtml = res.warnings?.length
-          ? `<p class="studio-muted">⚠️ ${res.warnings.length} avisos (primeros 5): ${escapeHtml(res.warnings.slice(0, 5).join(' | '))}</p>`
-          : '';
-        doneEl.innerHTML = `
-          <p><strong>${res.exportedPlaylists}</strong> playlists exportadas en <strong>${res.exportedFormats.length}</strong> formatos · <strong>${res.copiedAudioFiles}</strong> pistas copiadas · <strong>${res.reusedAudioFiles}</strong> reutilizadas.</p>
-          ${res.skippedMissingTracks ? `<p class="studio-muted">Omitidas ${res.skippedMissingTracks} referencias sin audio en origen.</p>` : ''}
-          ${res.backupFolder ? `<p class="studio-muted">Backup en destino: <code>${escapeHtml(res.backupFolder)}</code></p>` : ''}
-          ${warnHtml}
-          <ul class="written-files-list">${res.writtenFiles.map((f) => `<li><code>${escapeHtml(f)}</code></li>`).join('')}</ul>
-        `;
+      if (res.warnings?.length) {
+        for (const w of res.warnings.slice(0, 15)) {
+          this.appendProgressLog(`⚠️ ${w}`, 'warn');
+        }
       }
+      if (res.backupFolder) {
+        this.appendProgressLog(`🛡️ Backup guardado en ${res.backupFolder}`, 'info');
+      }
+      for (const wf of res.writtenFiles || []) {
+        this.appendProgressLog(`💾 Escrito: ${wf}`, 'db');
+      }
+
+      const warnHtml = res.warnings?.length
+        ? `<p class="studio-muted">⚠️ ${res.warnings.length} avisos (primeros 5): ${escapeHtml(res.warnings.slice(0, 5).join(' | '))}</p>`
+        : '';
+      const resultHtml = `
+        <p><strong>${res.exportedPlaylists}</strong> playlists exportadas en <strong>${res.exportedFormats.length}</strong> formatos · <strong>${res.copiedAudioFiles}</strong> pistas copiadas · <strong>${res.reusedAudioFiles}</strong> reutilizadas.</p>
+        ${res.skippedMissingTracks ? `<p class="studio-muted">Omitidas ${res.skippedMissingTracks} referencias sin audio en origen.</p>` : ''}
+        ${res.backupFolder ? `<p class="studio-muted">Backup en destino: <code>${escapeHtml(res.backupFolder)}</code></p>` : ''}
+        ${warnHtml}
+        <ul class="written-files-list">${res.writtenFiles.map((f) => `<li><code>${escapeHtml(f)}</code></li>`).join('')}</ul>
+      `;
+      this.finishProgressModal({
+        ok: true,
+        msg: '✅ Transferencia entre USB completada',
+        level: 'ok',
+        resultHtml,
+      });
 
       getBridge()?.appendLog?.(
         `Transferencia USB→USB: ${res.exportedPlaylists} playlists (${res.copiedAudioFiles} audios copiados, ${res.reusedAudioFiles} reutilizados) hacia ${this.transferState.targetRoot}.`,
@@ -2014,10 +2238,15 @@ class StudioController {
         this.scanUsb(curRoot);
       }
     } catch (err) {
-      this.isExporting = false;
-      if (closeBtn) closeBtn.disabled = false;
-      this.updateExportProgressModal({ current: 0, total: 1, message: `❌ Error: ${err}` });
-      getBridge()?.playDedupeSound?.('error');
+      const msg = String(err || 'Error desconocido');
+      const cancelled = msg.toLowerCase().includes('cancelad');
+      this.finishProgressModal({
+        ok: false,
+        cancelled,
+        msg: cancelled ? '⏹ Transferencia cancelada por el usuario.' : `❌ Error: ${msg}`,
+        level: cancelled ? 'cancel' : 'error',
+      });
+      getBridge()?.playDedupeSound?.(cancelled ? 'warning' : 'error');
     }
   }
 
@@ -2050,6 +2279,7 @@ class StudioController {
       ['#conflict-confirm', st('conflict_confirm')],
       ['#conflict-cancel', st('cancel')],
       ['#studio-progress-title', st('progress_title')],
+      ['#studio-progress-cancel', st('cancel')],
       ['#studio-progress-close', st('progress_close')],
       ['#edit-track-heading', st('edit_heading')],
       ['#edit-track-cancel', st('cancel')],

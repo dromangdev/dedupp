@@ -992,22 +992,28 @@
     </div>
   </dialog>
 
-  <!-- Playlist Studio: Progreso de Exportación (<dialog> nativo) -->
-  <dialog id="studio-progress-dialog" class="studio-dialog" aria-labelledby="studio-progress-title">
+  <!-- Playlist Studio: Progreso de Exportación / Importación (<dialog> nativo) -->
+  <dialog id="studio-progress-dialog" class="studio-dialog studio-progress-dialog" aria-labelledby="studio-progress-title">
     <div class="studio-dialog-head">
       <h3 id="studio-progress-title">Exportación Multi-Formato al USB</h3>
     </div>
     <div class="studio-dialog-body">
-      <div class="modal-progress-text" style="display:flex;justify-content:space-between;">
-        <span id="studio-progress-msg">Preparando…</span>
+      <div class="modal-progress-text" style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;">
+        <span id="studio-progress-msg" role="status" aria-live="polite">Preparando…</span>
         <strong id="studio-progress-count">0 / 0</strong>
       </div>
-      <div class="progress-track">
-        <div class="progress-fill" id="studio-progress-fill" style="width: 0%;"></div>
+      <progress id="studio-progress-bar" class="studio-progress-bar" max="100" aria-labelledby="studio-progress-msg"></progress>
+      <div class="studio-progress-log-wrap">
+        <div class="studio-progress-log-head">
+          <span>REGISTRO DE OPERACIÓN</span>
+          <span id="studio-progress-log-count">0 eventos</span>
+        </div>
+        <div id="studio-progress-log" class="studio-progress-log" role="log" aria-live="off" tabindex="0"></div>
       </div>
       <div id="studio-progress-result" hidden></div>
     </div>
     <div class="studio-dialog-foot">
+      <button type="button" id="studio-progress-cancel" class="mac-btn">Cancelar</button>
       <button type="button" id="studio-progress-close" class="mac-btn mac-btn-primary" disabled>Cerrar</button>
     </div>
   </dialog>
@@ -1027,6 +1033,7 @@
             <button type="button" id="transfer-source-browse" class="mac-btn mac-btn-xs">Examinar…</button>
           </div>
           <div id="transfer-source-meta" class="studio-muted">Selecciona el USB de origen.</div>
+          <progress id="transfer-scan-progress" class="studio-progress-bar studio-progress-bar-sm" aria-label="Escaneando USB origen" hidden></progress>
         </div>
         <div class="transfer-arrow" aria-hidden="true">→</div>
         <div class="transfer-usb-box">
