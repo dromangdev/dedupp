@@ -1607,6 +1607,7 @@ dialog.studio-dialog:modal {
 dialog.studio-dialog::backdrop {
   background: rgba(23, 24, 28, 0.42);
   backdrop-filter: blur(6px);
+  overflow: hidden;
   overscroll-behavior: contain;
 }
 
@@ -2090,4 +2091,272 @@ html.platform-mac .studio-toast {
   border-radius: 12px;
   color: var(--ink-primary);
   box-shadow: inset 0 1px 0 var(--bevel-light), 0 12px 32px rgba(0, 0, 0, 0.20);
+}
+
+/* ==========================================================================
+   USB-to-USB Playlist Transfer Controls & Modal
+   ========================================================================== */
+
+.explorer-batch-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-recessed);
+  border: 1px solid var(--border-subtle);
+}
+
+.explorer-batch-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.explorer-pl-check-label {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.explorer-pl-check-label input[type="checkbox"] {
+  inline-size: 15px;
+  block-size: 15px;
+  cursor: pointer;
+}
+
+dialog.studio-transfer-dialog {
+  max-inline-size: min(820px, 95vw);
+}
+
+.transfer-dialog-body {
+  max-block-size: 72dvh;
+}
+
+.transfer-usb-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+}
+
+@media (max-width: 680px) {
+  .transfer-usb-grid {
+    grid-template-columns: 1fr;
+  }
+  .transfer-arrow {
+    justify-self: center;
+    transform: rotate(90deg);
+  }
+}
+
+.transfer-usb-box {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--surface-recessed);
+  border: 1px solid var(--border-hard);
+}
+
+.transfer-label {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--ink-secondary);
+}
+
+.transfer-select-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.transfer-select-row select {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+
+.transfer-arrow {
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--signal);
+}
+
+.transfer-fieldset {
+  border: 1px solid var(--border-hard);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.transfer-fieldset legend {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--ink-secondary);
+  padding-inline: 6px;
+}
+
+.transfer-mode-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.transfer-mode-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 9999px;
+  border: 1px solid var(--border-hard);
+  background: var(--surface-elevated);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.transfer-mode-pill:has(input:checked) {
+  background: var(--signal-soft);
+  border-color: var(--signal-border);
+  color: var(--signal);
+}
+
+.transfer-subpanel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.transfer-subpanel[hidden] {
+  display: none;
+}
+
+.transfer-type-grid,
+.transfer-dest-formats {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+  gap: 7px;
+}
+
+.transfer-dest-formats[hidden] {
+  display: none;
+}
+
+.transfer-type-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-hard);
+  background: var(--surface-elevated);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.transfer-type-chip:has(input:checked) {
+  background: var(--teal-soft);
+  border-color: var(--teal-border);
+  color: var(--teal);
+}
+
+.transfer-type-chip.is-empty {
+  opacity: 0.55;
+}
+
+.transfer-type-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-inline-size: 0;
+}
+
+.transfer-list-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.transfer-list-toolbar .studio-search-wrap {
+  flex: 1 1 auto;
+}
+
+.transfer-checklist {
+  max-block-size: 210px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-recessed);
+  border: 1px solid var(--border-subtle);
+}
+
+.transfer-check-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-elevated);
+  border: 1px solid var(--border-subtle);
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.transfer-check-row:hover {
+  border-color: var(--teal-border);
+}
+
+.transfer-check-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-inline-size: 0;
+  flex: 1 1 auto;
+}
+
+.transfer-check-name {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.transfer-dest-modes {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.transfer-options-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.transfer-conflict-field {
+  min-inline-size: 240px;
+  flex: 1 1 240px;
+}
+
+.transfer-checks-col {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }

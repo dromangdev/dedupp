@@ -236,3 +236,40 @@ pub struct StudioExportResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backup_folder: Option<String>,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsbTransferPlaylistInput {
+    pub id: String,
+    pub name: String,
+    pub source_format: DjSoftwareId,
+    #[serde(default)]
+    pub target_formats: Vec<DjSoftwareId>,
+    pub tracks: Vec<StudioTrackRef>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsbTransferAnalysis {
+    pub playlist_count: usize,
+    pub total_track_refs: usize,
+    pub unique_tracks_count: usize,
+    pub existing_on_target_count: usize,
+    pub missing_on_source_count: usize,
+    pub bytes_to_copy: u64,
+    pub colliding_playlists: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsbTransferResult {
+    pub exported_playlists: usize,
+    pub exported_formats: Vec<DjSoftwareId>,
+    pub written_files: Vec<String>,
+    pub copied_audio_files: usize,
+    pub reused_audio_files: usize,
+    pub skipped_missing_tracks: usize,
+    pub warnings: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backup_folder: Option<String>,
+}

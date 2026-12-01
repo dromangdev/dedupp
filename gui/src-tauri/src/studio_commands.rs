@@ -8,15 +8,15 @@ use std::thread;
 
 use dedupp_core::audio::{compute_waveform_data, read_extended_audio_tags, WaveformData};
 use dedupp_core::studio::{
-    analyze_studio_export, collect_local_audio_tracks, execute_studio_export,
-    export_standalone_playlist, import_playlist_file, inspect_local_audio_files, scan_usb_studio,
-    ImportedPlaylistResult,
+    analyze_studio_export, analyze_usb_to_usb_transfer, collect_local_audio_tracks,
+    execute_studio_export, execute_usb_to_usb_transfer, export_standalone_playlist,
+    import_playlist_file, inspect_local_audio_files, scan_usb_studio, ImportedPlaylistResult,
 };
 use dj_libraries::engine_dj::is_engine_dj_running;
 use dj_libraries::is_rekordbox_running;
 use dj_libraries::types::{
     ConflictStrategy, DjSoftwareId, FormatConflictReport, StudioExportResult, StudioTrack,
-    UsbStudioSummary,
+    UsbStudioSummary, UsbTransferAnalysis, UsbTransferPlaylistInput, UsbTransferResult,
 };
 use dj_libraries::utils::{ensure_usb_relative_path, generate_uuid_v4};
 use serde::{Deserialize, Serialize};
@@ -451,6 +451,64 @@ pub async fn execute_studio_export_cmd(
     })
     .await
     .map_err(|e| format!("Error en hilo de exportación: {e}"))?
+}
+
+#[tauri::command]
+pub async fn analyze_usb_to_usb_transfer_cmd(
+    source_usb_root: String,
+    target_usb_root: String,
+    playlists: Vec<UsbTransferPlaylistInput>,
+) -> Result<UsbTransferAnalysis, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        analyze_usb_to_usb_transfer(
+            Path::new(&source_usb_root),
+            Path::new(&target_usb_root),
+            &playlists,
+        )
+    })
+    .await
+    .map_err(|e| format!("Error analizando transferencia USB: {e}"))?
+}
+
+#[tauri::command]
+pub async fn execute_usb_to_usb_transfer_cmd(
+    app: tauri::AppHandle,
+    source_usb_root: String,
+    target_usb_root: String,
+    playlists: Vec<UsbTransferPlaylistInput>,
+    conflict_strategy: ConflictStrategy,
+    skip_missing_tracks: bool,
+    create_backup: bool,
+) -> Result<UsbTransferResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        execute_usb_to_usb_transfer(
+            Path::new(&source_usb_root),
+            Path::new(&target_usb_root),
+            &playlists,
+            conflict_strategy,
+            skip_missing_tracks,
+            create_backup,
+            |progress| {
+                let _ = app.emit("studio-export-progress", progress);
+            },
+        )
+    })
+    .await
+    .map_err(|e| format!("Error en transferencia USB a USB: {e}"))?
+}
+
+#[tauri::command]
+pub async fn pick_usb_directory_cmd(title: Option<String>) -> Option<String> {
+    let dlg_title = title.unwrap_or_else(|| "Seleccionar unidad USB o carpeta destino".to_string());
+    tauri::async_runtime::spawn_blocking(move || {
+        rfd::FileDialog::new()
+            .set_title(&dlg_title)
+            .pick_folder()
+            .map(|p| p.display().to_string())
+    })
+    .await
+    .ok()
+    .flatten()
 }
 
 #[tauri::command]

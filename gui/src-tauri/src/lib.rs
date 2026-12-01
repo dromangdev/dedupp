@@ -17,10 +17,11 @@ use std::path::Path;
 #[allow(unused_imports)]
 use std::path::PathBuf;
 use studio_commands::{
-    analyze_studio_export_cmd, check_studio_running_apps_cmd, execute_studio_export_cmd,
-    export_standalone_playlist_cmd, get_track_preview_data_cmd, import_studio_playlist_cmd,
-    inspect_local_audio_files_cmd, pick_audio_files_cmd, pick_playlist_file_cmd,
-    scan_usb_studio_cmd, StudioState,
+    analyze_studio_export_cmd, analyze_usb_to_usb_transfer_cmd, check_studio_running_apps_cmd,
+    execute_studio_export_cmd, execute_usb_to_usb_transfer_cmd, export_standalone_playlist_cmd,
+    get_track_preview_data_cmd, import_studio_playlist_cmd, inspect_local_audio_files_cmd,
+    pick_audio_files_cmd, pick_playlist_file_cmd, pick_usb_directory_cmd, scan_usb_studio_cmd,
+    StudioState,
 };
 use tauri::{DragDropEvent, Emitter, WindowEvent};
 
@@ -796,6 +797,9 @@ pub fn run() {
             import_studio_playlist_cmd,
             analyze_studio_export_cmd,
             execute_studio_export_cmd,
+            analyze_usb_to_usb_transfer_cmd,
+            execute_usb_to_usb_transfer_cmd,
+            pick_usb_directory_cmd,
             get_track_preview_data_cmd,
             export_standalone_playlist_cmd,
             check_studio_running_apps_cmd

@@ -300,6 +300,9 @@
             <button type="button" id="studio-btn-rescan" class="mac-btn">
               <span class="btn-txt">Reescanear USB</span>
             </button>
+            <button type="button" id="studio-btn-usb-transfer" class="mac-btn">
+              <span class="btn-txt">Transferir USB → USB…</span>
+            </button>
           </div>
           <div id="studio-usb-telemetry" class="studio-usb-telemetry">
             <p class="studio-muted">Selecciona una unidad USB o carpeta para analizar playlists.</p>
@@ -419,6 +422,14 @@
                   </svg>
                   <input type="search" id="studio-search-playlists" class="studio-search-input" placeholder="Filtrar playlists existentes en el USB..." autocorrect="off" autocapitalize="none" spellcheck="false" />
                 </search>
+                <div class="explorer-batch-bar" id="studio-pl-batch-bar">
+                  <span id="studio-pl-sel-count" class="studio-muted">0 seleccionadas</span>
+                  <div class="explorer-batch-actions">
+                    <button type="button" id="studio-pl-select-all" class="mac-btn mac-btn-xs">Todas</button>
+                    <button type="button" id="studio-pl-select-none" class="mac-btn mac-btn-xs">Limpiar</button>
+                    <button type="button" id="studio-btn-transfer-selected" class="mac-btn mac-btn-xs">Exportar a USB…</button>
+                  </div>
+                </div>
                 <div id="studio-explorer-playlists" class="explorer-scroll"></div>
               </div>
 
@@ -973,6 +984,120 @@
     </div>
     <div class="studio-dialog-foot">
       <button type="button" id="studio-progress-close" class="mac-btn mac-btn-primary" disabled>Cerrar</button>
+    </div>
+  </dialog>
+
+  <!-- Playlist Studio: Transferir Playlists de USB a USB (<dialog> nativo) -->
+  <dialog id="studio-usb-transfer-dialog" class="studio-dialog studio-transfer-dialog" aria-labelledby="usb-transfer-title">
+    <div class="studio-dialog-head">
+      <h3 id="usb-transfer-title">Exportar Playlists de un USB a otro</h3>
+      <button type="button" id="transfer-close" class="modal-close-btn" aria-label="Cerrar">✕</button>
+    </div>
+    <div class="studio-dialog-body transfer-dialog-body">
+      <div class="transfer-usb-grid">
+        <div class="transfer-usb-box">
+          <label for="transfer-source-select" class="transfer-label">USB / Librería Origen</label>
+          <div class="transfer-select-row">
+            <select id="transfer-source-select" class="mac-select" autofocus></select>
+            <button type="button" id="transfer-source-browse" class="mac-btn mac-btn-xs">Examinar…</button>
+          </div>
+          <div id="transfer-source-meta" class="studio-muted">Selecciona el USB de origen.</div>
+        </div>
+        <div class="transfer-arrow" aria-hidden="true">→</div>
+        <div class="transfer-usb-box">
+          <label for="transfer-target-select" class="transfer-label">USB / Carpeta Destino</label>
+          <div class="transfer-select-row">
+            <select id="transfer-target-select" class="mac-select"></select>
+            <button type="button" id="transfer-target-browse" class="mac-btn mac-btn-xs">Examinar…</button>
+          </div>
+          <div id="transfer-target-meta" class="studio-muted">Elige otro USB o carpeta de destino.</div>
+        </div>
+      </div>
+
+      <fieldset class="transfer-fieldset">
+        <legend>¿Qué playlists quieres exportar?</legend>
+        <div class="transfer-mode-pills" role="radiogroup" aria-label="Modo de selección de playlists">
+          <label class="transfer-mode-pill">
+            <input type="radio" name="transfer-mode" value="selection" checked />
+            <span>Por selección</span>
+          </label>
+          <label class="transfer-mode-pill">
+            <input type="radio" name="transfer-mode" value="all" />
+            <span>Todas completas</span>
+          </label>
+          <label class="transfer-mode-pill">
+            <input type="radio" name="transfer-mode" value="by-type" />
+            <span>Por tipo DJ (Denon, Rekordbox, Serato, VDJ…)</span>
+          </label>
+        </div>
+
+        <div id="transfer-panel-by-type" class="transfer-subpanel" hidden>
+          <div id="transfer-type-chips" class="transfer-type-grid"></div>
+        </div>
+
+        <div id="transfer-panel-selection" class="transfer-subpanel">
+          <div class="transfer-list-toolbar">
+            <search class="studio-search-wrap">
+              <svg class="studio-search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="7.5"></circle>
+                <line x1="20.5" y1="20.5" x2="16.4" y2="16.4"></line>
+              </svg>
+              <input type="search" id="transfer-search-input" class="studio-search-input" placeholder="Filtrar playlists del USB origen..." autocorrect="off" autocapitalize="none" spellcheck="false" />
+            </search>
+            <button type="button" id="transfer-sel-visible" class="mac-btn mac-btn-xs">Marcar visibles</button>
+            <button type="button" id="transfer-sel-clear" class="mac-btn mac-btn-xs">Limpiar</button>
+          </div>
+          <div id="transfer-playlists-checklist" class="transfer-checklist"></div>
+        </div>
+
+        <div id="transfer-panel-all" class="transfer-subpanel" hidden>
+          <p id="transfer-all-summary" class="studio-muted"></p>
+        </div>
+      </fieldset>
+
+      <fieldset class="transfer-fieldset">
+        <legend>Formato de destino en el segundo USB</legend>
+        <div class="transfer-dest-modes">
+          <label class="mac-checkbox">
+            <input type="radio" name="transfer-dest-mode" value="keep-source" checked />
+            <span>Mantener el formato original de cada playlist (Denon → Denon, Rekordbox → Rekordbox, etc.)</span>
+          </label>
+          <label class="mac-checkbox">
+            <input type="radio" name="transfer-dest-mode" value="custom" />
+            <span>Convertir / exportar todas a los formatos DJ seleccionados:</span>
+          </label>
+        </div>
+        <div id="transfer-dest-formats-grid" class="transfer-dest-formats" hidden></div>
+      </fieldset>
+
+      <div class="transfer-options-row">
+        <label class="studio-form-field transfer-conflict-field">
+          <span>Si la playlist ya existe en destino</span>
+          <select id="transfer-conflict-strategy" class="mac-select">
+            <option value="rename" selected>Renombrar (añadir sufijo (2))</option>
+            <option value="update">Sobrescribir / Actualizar</option>
+            <option value="merge">Combinar pistas nuevas sin borrar</option>
+            <option value="skip">Omitir existentes</option>
+          </select>
+        </label>
+        <div class="transfer-checks-col">
+          <label class="mac-checkbox">
+            <input type="checkbox" id="transfer-skip-missing" checked />
+            <span>Omitir pistas rotas sin detener el lote</span>
+          </label>
+          <label class="mac-checkbox">
+            <input type="checkbox" id="transfer-backup-check" checked />
+            <span>Backup automático en destino (_dj_usb_sync_backup)</span>
+          </label>
+        </div>
+      </div>
+
+      <div id="transfer-analysis-box" class="engine-safety-note" hidden></div>
+    </div>
+    <div class="studio-dialog-foot">
+      <button type="button" id="transfer-cancel" class="mac-btn" autofocus>Cancelar</button>
+      <button type="button" id="transfer-btn-analyze" class="mac-btn">Analizar lote</button>
+      <button type="button" id="transfer-btn-run" class="mac-btn mac-btn-primary">Exportar a USB Destino</button>
     </div>
   </dialog>
 

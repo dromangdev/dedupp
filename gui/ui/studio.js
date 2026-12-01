@@ -220,6 +220,20 @@ class StudioController {
     this.lastConflicts = [];
     this.strategyOverrides = new Map();
     this.isExporting = false;
+    this.explorerSelectedPlIds = new Set();
+    this.transferState = {
+      sourceRoot: '',
+      targetRoot: '',
+      sourceSummary: null,
+      selectedIds: new Set(),
+      mode: 'selection',
+      selectedTypes: new Set(),
+      destMode: 'keep-source',
+      destFormats: new Set(['rekordbox-pdb', 'enginedj', 'm3u8']),
+      conflictStrategy: 'rename',
+      skipMissing: true,
+      createBackup: true,
+    };
 
     this.deck = null;
     this.dragCleanup = null;
@@ -480,6 +494,22 @@ class StudioController {
       else showToast(st('no_usb'), 'warning');
     });
 
+    document.getElementById('studio-btn-usb-transfer')?.addEventListener('click', () => {
+      this.openUsbTransferDialog();
+    });
+    document.getElementById('studio-btn-transfer-selected')?.addEventListener('click', () => {
+      this.openUsbTransferDialog(this.explorerSelectedPlIds.size > 0 ? 'selection' : null);
+    });
+    document.getElementById('studio-pl-select-all')?.addEventListener('click', () => {
+      const filtered = this.getFilteredExplorerPlaylists();
+      for (const pl of filtered) this.explorerSelectedPlIds.add(pl.id);
+      this.renderExplorerPlaylists();
+    });
+    document.getElementById('studio-pl-select-none')?.addEventListener('click', () => {
+      this.explorerSelectedPlIds.clear();
+      this.renderExplorerPlaylists();
+    });
+
     document.getElementById('studio-search-playlists')?.addEventListener('input', () => {
       this.renderExplorerPlaylists();
     });
@@ -646,6 +676,12 @@ class StudioController {
     document.getElementById('studio-progress-close')?.addEventListener('click', () => {
       if (!this.isExporting) progressDlg?.close();
     });
+
+    const transferDlg = document.getElementById('studio-usb-transfer-dialog');
+    setupDialogReset(transferDlg, true);
+    document.getElementById('transfer-close')?.addEventListener('click', () => transferDlg?.close('cancel'));
+    document.getElementById('transfer-cancel')?.addEventListener('click', () => transferDlg?.close('cancel'));
+    this.bindUsbTransferDialogEvents(transferDlg);
   }
 
   announceStatus(msg) {
@@ -721,13 +757,10 @@ class StudioController {
     `;
   }
 
-  renderExplorerPlaylists() {
-    const listEl = document.getElementById('studio-explorer-playlists');
-    if (!listEl) return;
+  getFilteredExplorerPlaylists() {
     const playlists = this.usbSummary?.existingPlaylists || [];
     const q = (document.getElementById('studio-search-playlists')?.value || '').trim().toLowerCase();
-
-    const filtered = q
+    return q
       ? playlists.filter(
           (p) =>
             p.name.toLowerCase().includes(q) ||
@@ -735,7 +768,26 @@ class StudioController {
             p.format.toLowerCase().includes(q)
         )
       : playlists;
+  }
 
+  updateExplorerSelectionBadge() {
+    const el = document.getElementById('studio-pl-sel-count');
+    if (el) {
+      el.textContent = `${this.explorerSelectedPlIds.size} seleccionada${this.explorerSelectedPlIds.size === 1 ? '' : 's'}`;
+    }
+  }
+
+  renderExplorerPlaylists() {
+    const listEl = document.getElementById('studio-explorer-playlists');
+    if (!listEl) return;
+    const playlists = this.usbSummary?.existingPlaylists || [];
+    const validIds = new Set(playlists.map((p) => p.id));
+    for (const id of [...this.explorerSelectedPlIds]) {
+      if (!validIds.has(id)) this.explorerSelectedPlIds.delete(id);
+    }
+    this.updateExplorerSelectionBadge();
+
+    const filtered = this.getFilteredExplorerPlaylists();
     if (!filtered.length) {
       listEl.innerHTML = `<p class="studio-muted">${playlists.length ? 'Sin coincidencias para el filtro.' : 'No se detectaron playlists en este USB todavía.'}</p>`;
       return;
@@ -744,8 +796,12 @@ class StudioController {
     listEl.innerHTML = filtered
       .map((pl) => {
         const def = FORMAT_DEFS.find((d) => d.id === pl.format);
+        const isChecked = this.explorerSelectedPlIds.has(pl.id);
         return `
           <div class="explorer-card" data-pl-id="${escapeHtml(pl.id)}">
+            <label class="explorer-pl-check-label" title="Marcar para exportar a otro USB">
+              <input type="checkbox" class="explorer-pl-check" data-pl-id="${escapeHtml(pl.id)}" ${isChecked ? 'checked' : ''} aria-label="Seleccionar ${escapeHtml(pl.name)}" />
+            </label>
             <div class="explorer-card-main">
               <div class="explorer-card-title" title="${escapeHtml(pl.name)}">
                 <span class="studio-fmt-chip is-detected">${escapeHtml(def?.badge || pl.format)}</span>
@@ -761,6 +817,14 @@ class StudioController {
         `;
       })
       .join('');
+
+    listEl.querySelectorAll('.explorer-pl-check').forEach((chk) => {
+      chk.addEventListener('change', () => {
+        if (chk.checked) this.explorerSelectedPlIds.add(chk.dataset.plId);
+        else this.explorerSelectedPlIds.delete(chk.dataset.plId);
+        this.updateExplorerSelectionBadge();
+      });
+    });
 
     listEl.querySelectorAll('[data-pl-action]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -1455,6 +1519,496 @@ class StudioController {
       getBridge()?.playDedupeSound?.('success');
       getBridge()?.refreshCurrentUsb?.();
       this.scanUsb(usbRoot);
+    } catch (err) {
+      this.isExporting = false;
+      if (closeBtn) closeBtn.disabled = false;
+      this.updateExportProgressModal({ current: 0, total: 1, message: `❌ Error: ${err}` });
+      getBridge()?.playDedupeSound?.('error');
+    }
+  }
+
+  bindUsbTransferDialogEvents(dlg) {
+    if (!dlg) return;
+
+    const srcSelect = document.getElementById('transfer-source-select');
+    const dstSelect = document.getElementById('transfer-target-select');
+
+    srcSelect?.addEventListener('change', () => {
+      if (srcSelect.value) this.loadTransferSourceSummary(srcSelect.value);
+    });
+    dstSelect?.addEventListener('change', () => {
+      this.transferState.targetRoot = dstSelect.value;
+      this.updateTransferTargetMeta();
+    });
+
+    document.getElementById('transfer-source-browse')?.addEventListener('click', async () => {
+      const picked = await this.invoke('pick_usb_directory_cmd', {
+        title: 'Seleccionar USB o carpeta de origen',
+      });
+      if (!picked) return;
+      this.ensureTransferSelectOption(srcSelect, picked);
+      srcSelect.value = picked;
+      await this.loadTransferSourceSummary(picked);
+    });
+
+    document.getElementById('transfer-target-browse')?.addEventListener('click', async () => {
+      const picked = await this.invoke('pick_usb_directory_cmd', {
+        title: 'Seleccionar USB o carpeta de destino',
+      });
+      if (!picked) return;
+      this.ensureTransferSelectOption(dstSelect, picked);
+      dstSelect.value = picked;
+      this.transferState.targetRoot = picked;
+      this.updateTransferTargetMeta();
+    });
+
+    dlg.querySelectorAll('input[name="transfer-mode"]').forEach((radio) => {
+      radio.addEventListener('change', () => {
+        if (!radio.checked) return;
+        this.transferState.mode = radio.value;
+        this.syncTransferModePanels();
+      });
+    });
+
+    document.getElementById('transfer-search-input')?.addEventListener('input', () => {
+      this.renderTransferChecklist();
+    });
+
+    document.getElementById('transfer-sel-visible')?.addEventListener('click', () => {
+      for (const pl of this.getFilteredTransferPlaylists()) {
+        this.transferState.selectedIds.add(pl.id);
+      }
+      this.renderTransferChecklist();
+      this.resetTransferAnalysis();
+    });
+
+    document.getElementById('transfer-sel-clear')?.addEventListener('click', () => {
+      this.transferState.selectedIds.clear();
+      this.renderTransferChecklist();
+      this.resetTransferAnalysis();
+    });
+
+    dlg.querySelectorAll('input[name="transfer-dest-mode"]').forEach((radio) => {
+      radio.addEventListener('change', () => {
+        if (!radio.checked) return;
+        this.transferState.destMode = radio.value;
+        const grid = document.getElementById('transfer-dest-formats-grid');
+        if (grid) grid.hidden = this.transferState.destMode !== 'custom';
+        this.resetTransferAnalysis();
+      });
+    });
+
+    document.getElementById('transfer-conflict-strategy')?.addEventListener('change', (e) => {
+      this.transferState.conflictStrategy = e.target.value;
+    });
+    document.getElementById('transfer-skip-missing')?.addEventListener('change', (e) => {
+      this.transferState.skipMissing = Boolean(e.target.checked);
+    });
+    document.getElementById('transfer-backup-check')?.addEventListener('change', (e) => {
+      this.transferState.createBackup = Boolean(e.target.checked);
+    });
+
+    document.getElementById('transfer-btn-analyze')?.addEventListener('click', () => {
+      this.analyzeTransferBatch();
+    });
+
+    document.getElementById('transfer-btn-run')?.addEventListener('click', () => {
+      this.executeTransferBatch();
+    });
+  }
+
+  ensureTransferSelectOption(selectEl, pathValue) {
+    if (!selectEl || !pathValue) return;
+    if (![...selectEl.options].some((o) => o.value === pathValue)) {
+      const opt = document.createElement('option');
+      opt.value = pathValue;
+      opt.textContent = `📁 ${pathValue}`;
+      selectEl.appendChild(opt);
+    }
+  }
+
+  async openUsbTransferDialog(forcedMode = null) {
+    const dlg = document.getElementById('studio-usb-transfer-dialog');
+    const mainSelect = document.getElementById('drive-select');
+    const srcSelect = document.getElementById('transfer-source-select');
+    const dstSelect = document.getElementById('transfer-target-select');
+    if (!dlg || !srcSelect || !dstSelect) return;
+
+    srcSelect.innerHTML = '';
+    dstSelect.innerHTML = '';
+    if (mainSelect) {
+      for (const opt of mainSelect.options) {
+        if (!opt.value) continue;
+        const o1 = document.createElement('option');
+        o1.value = opt.value;
+        o1.textContent = opt.textContent;
+        srcSelect.appendChild(o1);
+        const o2 = document.createElement('option');
+        o2.value = opt.value;
+        o2.textContent = opt.textContent;
+        dstSelect.appendChild(o2);
+      }
+    }
+
+    const activeRoot = getBridge()?.getCurrentRootPath?.() || this.usbSummary?.rootPath || srcSelect.options[0]?.value || '';
+    if (activeRoot) {
+      this.ensureTransferSelectOption(srcSelect, activeRoot);
+      srcSelect.value = activeRoot;
+    }
+
+    const altOpt = [...dstSelect.options].find((o) => o.value && o.value !== activeRoot);
+    if (altOpt) {
+      dstSelect.value = altOpt.value;
+    } else {
+      const emptyOpt = document.createElement('option');
+      emptyOpt.value = '';
+      emptyOpt.textContent = '— Elige otro USB o pulsa Examinar… —';
+      dstSelect.prepend(emptyOpt);
+      dstSelect.value = '';
+    }
+
+    this.transferState.sourceRoot = srcSelect.value;
+    this.transferState.targetRoot = dstSelect.value;
+    this.transferState.selectedIds = new Set(this.explorerSelectedPlIds);
+    this.transferState.mode = forcedMode || (this.explorerSelectedPlIds.size > 0 ? 'selection' : 'selection');
+    dlg.querySelectorAll('input[name="transfer-mode"]').forEach((r) => {
+      r.checked = r.value === this.transferState.mode;
+    });
+    dlg.querySelectorAll('input[name="transfer-dest-mode"]').forEach((r) => {
+      r.checked = r.value === this.transferState.destMode;
+    });
+
+    this.renderTransferDestFormats();
+    this.syncTransferModePanels();
+    this.updateTransferTargetMeta();
+    this.resetTransferAnalysis();
+
+    dlg.showModal();
+    if (this.transferState.sourceRoot) {
+      await this.loadTransferSourceSummary(this.transferState.sourceRoot);
+    }
+  }
+
+  updateTransferTargetMeta() {
+    const meta = document.getElementById('transfer-target-meta');
+    if (!meta) return;
+    const dst = this.transferState.targetRoot;
+    const src = this.transferState.sourceRoot;
+    if (!dst) {
+      meta.textContent = 'Elige el segundo USB o carpeta donde copiar las playlists.';
+    } else if (src && dst === src) {
+      meta.textContent = '⚠️ Misma unidad que origen (útil para convertir formatos sin duplicar audio).';
+    } else {
+      meta.textContent = `Destino: ${dst}`;
+    }
+    this.resetTransferAnalysis();
+  }
+
+  async loadTransferSourceSummary(rootPath) {
+    this.transferState.sourceRoot = rootPath;
+    const meta = document.getElementById('transfer-source-meta');
+    if (meta) meta.textContent = 'Escaneando playlists del origen…';
+    try {
+      let summary = null;
+      if (this.usbSummary && this.usbSummary.rootPath === rootPath) {
+        summary = this.usbSummary;
+      } else {
+        summary = await this.invoke('scan_usb_studio_cmd', { rootDir: rootPath });
+      }
+      this.transferState.sourceSummary = summary;
+      const pls = summary.existingPlaylists || [];
+      const validIds = new Set(pls.map((p) => p.id));
+      for (const id of [...this.transferState.selectedIds]) {
+        if (!validIds.has(id)) this.transferState.selectedIds.delete(id);
+      }
+      this.transferState.selectedTypes = new Set(summary.detectedFormats || []);
+      if (meta) {
+        meta.textContent = `${pls.length} playlists · ${summary.audioFilesCount} pistas (${summary.detectedFormats.length} formatos)`;
+      }
+      this.renderTransferTypeChips();
+      this.renderTransferChecklist();
+      this.updateTransferAllSummary();
+      this.resetTransferAnalysis();
+    } catch (err) {
+      if (meta) meta.textContent = `⚠ Error escaneando origen: ${err}`;
+    }
+  }
+
+  syncTransferModePanels() {
+    const mode = this.transferState.mode;
+    const selPanel = document.getElementById('transfer-panel-selection');
+    const typePanel = document.getElementById('transfer-panel-by-type');
+    const allPanel = document.getElementById('transfer-panel-all');
+    if (selPanel) selPanel.hidden = mode !== 'selection';
+    if (typePanel) typePanel.hidden = mode !== 'by-type';
+    if (allPanel) allPanel.hidden = mode !== 'all';
+    this.updateTransferAllSummary();
+    this.resetTransferAnalysis();
+  }
+
+  updateTransferAllSummary() {
+    const el = document.getElementById('transfer-all-summary');
+    if (!el) return;
+    const pls = this.transferState.sourceSummary?.existingPlaylists || [];
+    const totalRefs = pls.reduce((acc, p) => acc + (p.tracks?.length || 0), 0);
+    el.textContent = pls.length
+      ? `Se exportarán todas las ${pls.length} playlists completas (${totalRefs} referencias de pistas) copiando cada archivo de audio una sola vez.`
+      : 'No hay playlists detectadas en el USB de origen.';
+  }
+
+  renderTransferTypeChips() {
+    const grid = document.getElementById('transfer-type-chips');
+    if (!grid) return;
+    const pls = this.transferState.sourceSummary?.existingPlaylists || [];
+    const counts = new Map();
+    for (const pl of pls) {
+      counts.set(pl.format, (counts.get(pl.format) || 0) + 1);
+    }
+
+    grid.innerHTML = FORMAT_DEFS.map((fd) => {
+      const n = counts.get(fd.id) || 0;
+      const checked = n > 0 && this.transferState.selectedTypes.has(fd.id);
+      return `
+        <label class="transfer-type-chip ${n === 0 ? 'is-empty' : ''}">
+          <span class="transfer-type-left">
+            <input type="checkbox" class="transfer-type-chk" value="${escapeHtml(fd.id)}" ${checked ? 'checked' : ''} ${n === 0 ? 'disabled' : ''} />
+            <span>${escapeHtml(fd.label)}</span>
+          </span>
+          <span class="studio-fmt-chip ${n > 0 ? 'is-detected' : ''}">${n}</span>
+        </label>
+      `;
+    }).join('');
+
+    grid.querySelectorAll('.transfer-type-chk').forEach((chk) => {
+      chk.addEventListener('change', () => {
+        if (chk.checked) this.transferState.selectedTypes.add(chk.value);
+        else this.transferState.selectedTypes.delete(chk.value);
+        this.resetTransferAnalysis();
+      });
+    });
+  }
+
+  getFilteredTransferPlaylists() {
+    const pls = this.transferState.sourceSummary?.existingPlaylists || [];
+    const q = (document.getElementById('transfer-search-input')?.value || '').trim().toLowerCase();
+    return q
+      ? pls.filter(
+          (p) =>
+            p.name.toLowerCase().includes(q) ||
+            (p.folderPath || '').toLowerCase().includes(q) ||
+            p.format.toLowerCase().includes(q)
+        )
+      : pls;
+  }
+
+  renderTransferChecklist() {
+    const list = document.getElementById('transfer-playlists-checklist');
+    if (!list) return;
+    const filtered = this.getFilteredTransferPlaylists();
+    if (!filtered.length) {
+      list.innerHTML = '<p class="studio-muted" style="padding:8px;">Sin playlists que mostrar en origen.</p>';
+      return;
+    }
+
+    list.innerHTML = filtered
+      .map((pl) => {
+        const def = FORMAT_DEFS.find((d) => d.id === pl.format);
+        const checked = this.transferState.selectedIds.has(pl.id);
+        return `
+          <label class="transfer-check-row">
+            <span class="transfer-check-main">
+              <input type="checkbox" class="transfer-pl-chk" value="${escapeHtml(pl.id)}" ${checked ? 'checked' : ''} />
+              <span class="studio-fmt-chip is-detected">${escapeHtml(def?.badge || pl.format)}</span>
+              <span class="transfer-check-name" title="${escapeHtml(pl.name)}">${escapeHtml(pl.name)}</span>
+            </span>
+            <span class="studio-muted">${pl.tracks.length} pistas</span>
+          </label>
+        `;
+      })
+      .join('');
+
+    list.querySelectorAll('.transfer-pl-chk').forEach((chk) => {
+      chk.addEventListener('change', () => {
+        if (chk.checked) this.transferState.selectedIds.add(chk.value);
+        else this.transferState.selectedIds.delete(chk.value);
+        this.resetTransferAnalysis();
+      });
+    });
+  }
+
+  renderTransferDestFormats() {
+    const grid = document.getElementById('transfer-dest-formats-grid');
+    if (!grid) return;
+    grid.hidden = this.transferState.destMode !== 'custom';
+    grid.innerHTML = FORMAT_DEFS.map((fd) => {
+      const checked = this.transferState.destFormats.has(fd.id);
+      return `
+        <label class="transfer-type-chip">
+          <span class="transfer-type-left">
+            <input type="checkbox" class="transfer-dest-fmt-chk" value="${escapeHtml(fd.id)}" ${checked ? 'checked' : ''} />
+            <span>${escapeHtml(fd.label)}</span>
+          </span>
+          <span class="studio-fmt-chip ${checked ? 'is-detected' : ''}">${fd.badge}</span>
+        </label>
+      `;
+    }).join('');
+
+    grid.querySelectorAll('.transfer-dest-fmt-chk').forEach((chk) => {
+      chk.addEventListener('change', () => {
+        if (chk.checked) this.transferState.destFormats.add(chk.value);
+        else this.transferState.destFormats.delete(chk.value);
+        chk.closest('.transfer-type-chip')?.querySelector('.studio-fmt-chip')?.classList.toggle('is-detected', chk.checked);
+        this.resetTransferAnalysis();
+      });
+    });
+  }
+
+  resetTransferAnalysis() {
+    const box = document.getElementById('transfer-analysis-box');
+    if (box) {
+      box.hidden = true;
+      box.textContent = '';
+    }
+  }
+
+  buildTransferPlaylistPayload() {
+    const pls = this.transferState.sourceSummary?.existingPlaylists || [];
+    let chosen = [];
+    if (this.transferState.mode === 'all') {
+      chosen = pls;
+    } else if (this.transferState.mode === 'by-type') {
+      chosen = pls.filter((p) => this.transferState.selectedTypes.has(p.format));
+    } else {
+      chosen = pls.filter((p) => this.transferState.selectedIds.has(p.id));
+    }
+
+    const customFmts = [...this.transferState.destFormats];
+    return chosen.map((pl) => ({
+      id: pl.id,
+      name: pl.name,
+      sourceFormat: pl.format,
+      targetFormats: this.transferState.destMode === 'custom' ? customFmts : [pl.format],
+      tracks: pl.tracks || [],
+    }));
+  }
+
+  validateTransferInputs() {
+    if (!this.transferState.sourceRoot) {
+      showToast('Selecciona un USB o carpeta de origen.', 'warning');
+      return null;
+    }
+    if (!this.transferState.targetRoot) {
+      showToast('Selecciona un USB o carpeta de destino diferente.', 'warning');
+      return null;
+    }
+    if (this.transferState.destMode === 'custom' && this.transferState.destFormats.size === 0) {
+      showToast('Marca al menos un formato DJ de destino.', 'warning');
+      return null;
+    }
+    const payload = this.buildTransferPlaylistPayload();
+    if (!payload.length) {
+      showToast('No hay playlists seleccionadas en el modo elegido.', 'warning');
+      return null;
+    }
+    return payload;
+  }
+
+  async analyzeTransferBatch() {
+    const payload = this.validateTransferInputs();
+    if (!payload) return;
+    const box = document.getElementById('transfer-analysis-box');
+    if (box) {
+      box.hidden = false;
+      box.textContent = `Analizando ${payload.length} playlists y pistas únicas…`;
+    }
+    try {
+      const rep = await this.invoke('analyze_usb_to_usb_transfer_cmd', {
+        sourceUsbRoot: this.transferState.sourceRoot,
+        targetUsbRoot: this.transferState.targetRoot,
+        playlists: payload,
+      });
+      if (box) {
+        const missingNote = rep.missingOnSourceCount
+          ? ` · ⚠️ ${rep.missingOnSourceCount} no encontradas en origen`
+          : '';
+        const collideNote = rep.collidingPlaylists?.length
+          ? `<br>⚠️ Coincidencias en destino (${rep.collidingPlaylists.length}): ${escapeHtml(rep.collidingPlaylists.slice(0, 6).join(', '))}${rep.collidingPlaylists.length > 6 ? '…' : ''}`
+          : '';
+        box.hidden = false;
+        box.innerHTML = `<strong>${rep.playlistCount}</strong> playlists · <strong>${rep.uniqueTracksCount}</strong> pistas únicas · Copiar <strong>${formatBytesHuman(rep.bytesToCopy)}</strong> (${rep.existingOnTargetCount} ya presentes en destino)${missingNote}${collideNote}`;
+      }
+    } catch (err) {
+      if (box) {
+        box.hidden = false;
+        box.textContent = `❌ Error analizando: ${err}`;
+      }
+    }
+  }
+
+  async executeTransferBatch() {
+    const payload = this.validateTransferInputs();
+    if (!payload) return;
+
+    const transferDlg = document.getElementById('studio-usb-transfer-dialog');
+    transferDlg?.close('confirm');
+
+    const progressDlg = document.getElementById('studio-progress-dialog');
+    const closeBtn = document.getElementById('studio-progress-close');
+    const doneEl = document.getElementById('studio-progress-result');
+    if (doneEl) doneEl.hidden = true;
+    if (closeBtn) closeBtn.disabled = true;
+
+    this.isExporting = true;
+    this.updateExportProgressModal({
+      current: 0,
+      total: payload.length,
+      message: `Iniciando transferencia USB → USB (${payload.length} playlists)…`,
+    });
+    progressDlg?.showModal();
+
+    try {
+      const res = await this.invoke('execute_usb_to_usb_transfer_cmd', {
+        sourceUsbRoot: this.transferState.sourceRoot,
+        targetUsbRoot: this.transferState.targetRoot,
+        playlists: payload,
+        conflictStrategy: this.transferState.conflictStrategy,
+        skipMissingTracks: this.transferState.skipMissing,
+        createBackup: this.transferState.createBackup,
+      });
+
+      this.isExporting = false;
+      if (closeBtn) closeBtn.disabled = false;
+      this.updateExportProgressModal({
+        current: payload.length,
+        total: payload.length,
+        message: '✅ Transferencia entre USB completada',
+      });
+
+      if (doneEl) {
+        doneEl.hidden = false;
+        const warnHtml = res.warnings?.length
+          ? `<p class="studio-muted">⚠️ ${res.warnings.length} avisos (primeros 5): ${escapeHtml(res.warnings.slice(0, 5).join(' | '))}</p>`
+          : '';
+        doneEl.innerHTML = `
+          <p><strong>${res.exportedPlaylists}</strong> playlists exportadas en <strong>${res.exportedFormats.length}</strong> formatos · <strong>${res.copiedAudioFiles}</strong> pistas copiadas · <strong>${res.reusedAudioFiles}</strong> reutilizadas.</p>
+          ${res.skippedMissingTracks ? `<p class="studio-muted">Omitidas ${res.skippedMissingTracks} referencias sin audio en origen.</p>` : ''}
+          ${res.backupFolder ? `<p class="studio-muted">Backup en destino: <code>${escapeHtml(res.backupFolder)}</code></p>` : ''}
+          ${warnHtml}
+          <ul class="written-files-list">${res.writtenFiles.map((f) => `<li><code>${escapeHtml(f)}</code></li>`).join('')}</ul>
+        `;
+      }
+
+      getBridge()?.appendLog?.(
+        `Transferencia USB→USB: ${res.exportedPlaylists} playlists (${res.copiedAudioFiles} audios copiados, ${res.reusedAudioFiles} reutilizados) hacia ${this.transferState.targetRoot}.`,
+        true
+      );
+      getBridge()?.playDedupeSound?.('success');
+
+      const curRoot = getBridge()?.getCurrentRootPath?.();
+      if (curRoot && curRoot === this.transferState.targetRoot) {
+        getBridge()?.refreshCurrentUsb?.();
+        this.scanUsb(curRoot);
+      }
     } catch (err) {
       this.isExporting = false;
       if (closeBtn) closeBtn.disabled = false;
