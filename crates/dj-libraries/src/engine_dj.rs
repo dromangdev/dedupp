@@ -563,7 +563,10 @@ pub struct EngineTrackInsertInput {
     pub cue_points: Vec<StudioCuePoint>,
 }
 
-const ENGINE_2_21_2_DDL: &str = r#"
+const ENGINE_3_0_2_USER_VERSION: i64 = 4_194_305;
+
+const ENGINE_3_0_2_DDL: &str = r#"
+PRAGMA user_version = 4194305;
 CREATE TABLE IF NOT EXISTS Information (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     uuid TEXT,
@@ -571,13 +574,34 @@ CREATE TABLE IF NOT EXISTS Information (
     schemaVersionMinor INTEGER,
     schemaVersionPatch INTEGER,
     currentPlayedIndiciator INTEGER,
-    lastEditTimeStamp TEXT
+    lastRekordBoxLibraryImportReadCounter INTEGER
 );
 CREATE TABLE IF NOT EXISTS AlbumArt (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     hash TEXT,
     albumArt BLOB
 );
+CREATE INDEX IF NOT EXISTS index_AlbumArt_hash ON AlbumArt (hash);
+CREATE TABLE IF NOT EXISTS Pack (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    packId TEXT,
+    changeLogDatabaseUuid TEXT,
+    changeLogId INTEGER,
+    lastPackTime DATETIME
+);
+CREATE TRIGGER IF NOT EXISTS trigger_after_insert_Pack_timestamp
+AFTER INSERT ON Pack
+FOR EACH ROW WHEN NEW.lastPackTime IS NULL
+BEGIN
+    UPDATE Pack SET lastPackTime = strftime('%s') WHERE ROWID = NEW.ROWID;
+END;
+CREATE TRIGGER IF NOT EXISTS trigger_after_insert_Pack_changeLogId
+AFTER INSERT ON Pack
+FOR EACH ROW WHEN NEW.changeLogId = 0
+BEGIN
+    UPDATE Pack SET changeLogId = 1 WHERE ROWID = NEW.ROWID;
+END;
+CREATE VIEW IF NOT EXISTS ChangeLog (id, trackId) AS SELECT 0, 0 WHERE FALSE;
 CREATE TABLE IF NOT EXISTS Track (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     playOrder INTEGER,
@@ -601,12 +625,12 @@ CREATE TABLE IF NOT EXISTS Track (
     key INTEGER,
     rating INTEGER,
     albumArt TEXT,
-    timeLastPlayed TEXT,
+    timeLastPlayed DATETIME,
     isPlayed BOOLEAN,
     fileType TEXT,
     isAnalyzed BOOLEAN,
-    dateCreated TEXT,
-    dateAdded TEXT,
+    dateCreated DATETIME,
+    dateAdded DATETIME,
     isAvailable BOOLEAN,
     isMetadataOfPackedTrackChanged BOOLEAN,
     isPerfomanceDataOfPackedTrackChanged BOOLEAN,
@@ -620,24 +644,217 @@ CREATE TABLE IF NOT EXISTS Track (
     originTrackId INTEGER,
     streamingFlags INTEGER,
     explicitLyrics BOOLEAN,
-    lastEditTime TEXT,
+    lastEditTime DATETIME,
+    albumArtSourceHash CHAR(40),
+    CONSTRAINT C_originDatabaseUuid_originTrackId UNIQUE (originDatabaseUuid, originTrackId),
+    CONSTRAINT C_path UNIQUE (path),
+    FOREIGN KEY (albumArtId) REFERENCES AlbumArt (id) ON DELETE RESTRICT
+);
+CREATE INDEX IF NOT EXISTS index_Track_filename ON Track (filename);
+CREATE INDEX IF NOT EXISTS index_Track_albumArtId ON Track (albumArtId);
+CREATE INDEX IF NOT EXISTS index_Track_uri ON Track (uri);
+CREATE INDEX IF NOT EXISTS index_Track_title ON Track(title);
+CREATE INDEX IF NOT EXISTS index_Track_length ON Track(length);
+CREATE INDEX IF NOT EXISTS index_Track_rating ON Track(rating);
+CREATE INDEX IF NOT EXISTS index_Track_year ON Track(year);
+CREATE INDEX IF NOT EXISTS index_Track_dateAdded ON Track(dateAdded);
+CREATE INDEX IF NOT EXISTS index_Track_genre ON Track(genre);
+CREATE INDEX IF NOT EXISTS index_Track_artist ON Track(artist);
+CREATE INDEX IF NOT EXISTS index_Track_album ON Track(album);
+CREATE INDEX IF NOT EXISTS index_Track_key ON Track(key);
+CREATE INDEX IF NOT EXISTS index_Track_bpmAnalyzed ON Track(CAST(bpmAnalyzed + 0.5 AS int));
+CREATE TRIGGER IF NOT EXISTS trigger_after_insert_Track_check_id
+AFTER INSERT ON Track
+    WHEN NEW.id <= (SELECT seq FROM sqlite_sequence WHERE name = 'Track')
+BEGIN
+    SELECT RAISE(ABORT, 'Recycling deleted track id''s are not allowed');
+END;
+CREATE TRIGGER IF NOT EXISTS trigger_after_update_Track_check_Id
+BEFORE UPDATE ON Track
+    WHEN NEW.id <> OLD.id
+BEGIN
+    SELECT RAISE(ABORT, 'Changing track id''s are not allowed');
+END;
+CREATE TRIGGER IF NOT EXISTS trigger_after_insert_Track_fix_origin
+AFTER INSERT ON Track
+    WHEN IFNULL(NEW.originTrackId, 0) = 0
+    OR IFNULL(NEW.originDatabaseUuid, '') = ''
+BEGIN
+    UPDATE Track SET
+        originTrackId = NEW.id,
+        originDatabaseUuid = (SELECT uuid FROM Information)
+    WHERE track.id = NEW.id;
+END;
+CREATE TRIGGER IF NOT EXISTS trigger_after_update_Track_fix_origin
+AFTER UPDATE ON Track
+    WHEN IFNULL(NEW.originTrackId, 0) = 0
+    OR IFNULL(NEW.originDatabaseUuid, '') = ''
+BEGIN
+    UPDATE Track SET
+        originTrackId = NEW.id,
+        originDatabaseUuid = (SELECT uuid FROM Information)
+    WHERE track.id = NEW.id;
+END;
+CREATE TRIGGER IF NOT EXISTS trigger_after_update_only_Track_timestamp
+    AFTER UPDATE OF length, bpm, year, filename, bitrate, bpmAnalyzed, albumArtId,
+    title, artist, album, genre, comment, label, composer, remixer, key, rating, albumArt,
+    fileType, isAnalyzed, isBeatgridLocked, explicitLyrics
+    ON Track
+    FOR EACH ROW
+BEGIN
+    UPDATE Track SET lastEditTime = strftime('%s') WHERE ROWID=NEW.ROWID;
+END;
+CREATE TABLE IF NOT EXISTS PerformanceData (
+    trackId INTEGER PRIMARY KEY,
     trackData BLOB,
     overviewWaveFormData BLOB,
     beatData BLOB,
     quickCues BLOB,
-    loops BLOB
+    loops BLOB,
+    thirdPartySourceId INTEGER,
+    activeOnLoadLoops INTEGER,
+    FOREIGN KEY(trackId) REFERENCES Track(id) ON DELETE CASCADE ON UPDATE CASCADE
 );
+CREATE TRIGGER IF NOT EXISTS trigger_after_insert_Track_insert_performance_data
+AFTER INSERT ON Track
+BEGIN
+    INSERT INTO PerformanceData(trackId) VALUES(NEW.id);
+END;
+CREATE TRIGGER IF NOT EXISTS trigger_PerformanceData_after_update_Track_timestamp
+    AFTER UPDATE OF trackData, isAnalyzed, overviewWaveFormData, beatData, quickCues, loops, activeOnLoadLoops
+    ON PerformanceData
+    FOR EACH ROW
+BEGIN
+    UPDATE Track
+    SET lastEditTime = strftime('%s')
+    WHERE id = NEW.trackId;
+END;
 CREATE TABLE IF NOT EXISTS Playlist (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     title TEXT,
     parentListId INTEGER,
     isPersisted BOOLEAN,
     nextListId INTEGER,
-    lastEditTime TEXT,
+    lastEditTime DATETIME,
     isExplicitlyExported BOOLEAN,
     CONSTRAINT C_NAME_UNIQUE_FOR_PARENT UNIQUE (title, parentListId),
     CONSTRAINT C_NEXT_LIST_ID_UNIQUE_FOR_PARENT UNIQUE (parentListId, nextListId)
 );
+CREATE TRIGGER IF NOT EXISTS trigger_before_insert_List
+BEFORE INSERT ON Playlist
+FOR EACH ROW BEGIN
+    UPDATE Playlist SET
+        nextListId = -(1 + nextListId)
+    WHERE nextListId = NEW.nextListId
+    AND parentListId = NEW.parentListId;
+END;
+CREATE TRIGGER IF NOT EXISTS trigger_after_insert_List
+AFTER INSERT ON Playlist
+FOR EACH ROW BEGIN
+    UPDATE Playlist SET
+        nextListId = NEW.id
+    WHERE nextListId = -(1 + NEW.nextListId)
+    AND parentListId = NEW.parentListId;
+END;
+CREATE TRIGGER IF NOT EXISTS trigger_after_delete_List
+AFTER DELETE ON Playlist
+FOR EACH ROW BEGIN
+    UPDATE Playlist SET
+        nextListId = OLD.nextListId
+    WHERE nextListId = OLD.id;
+    DELETE FROM Playlist
+    WHERE parentListId = OLD.id;
+END;
+CREATE VIEW IF NOT EXISTS PlaylistAllParent AS
+WITH FindAllParent AS (
+    SELECT id, parentListId FROM Playlist
+    UNION ALL
+    SELECT recursiveCTE.id, Plist.parentListId FROM Playlist Plist
+    INNER JOIN FindAllParent recursiveCTE
+    ON recursiveCTE.parentListId = Plist.id
+)
+SELECT * FROM FindAllParent;
+CREATE VIEW IF NOT EXISTS PlaylistAllChildren AS
+WITH FindAllChild AS (
+SELECT id, id as childListId FROM Playlist
+UNION ALL
+SELECT recursiveCTE.id, Plist.id FROM Playlist Plist
+INNER JOIN FindAllChild recursiveCTE
+ON recursiveCTE.childListId = Plist.parentListId
+)
+SELECT * FROM FindAllChild WHERE id <> childListId;
+CREATE TRIGGER IF NOT EXISTS trigger_after_update_isPersistParent
+AFTER UPDATE ON Playlist
+    WHEN (old.isPersisted = 0
+    AND new.isPersisted = 1)
+    OR (old.parentListId != new.parentListId
+    AND new.isPersisted = 1)
+BEGIN
+    UPDATE Playlist SET
+        isPersisted = 1
+    WHERE id IN (SELECT parentListId FROM PlaylistAllParent WHERE id=new.id);
+END;
+CREATE TRIGGER IF NOT EXISTS trigger_after_update_isPersistChild
+AFTER UPDATE ON Playlist
+    WHEN old.isPersisted = 1
+    AND new.isPersisted = 0
+BEGIN
+    UPDATE Playlist SET
+        isPersisted = 0
+    WHERE id IN (SELECT childListId FROM PlaylistAllChildren WHERE id=new.id);
+END;
+CREATE TRIGGER IF NOT EXISTS trigger_after_insert_isPersist
+AFTER INSERT ON Playlist
+    WHEN new.isPersisted = 1
+BEGIN
+    UPDATE Playlist SET
+        isPersisted = 1
+    WHERE id IN (SELECT parentListId FROM PlaylistAllParent WHERE id=new.id);
+END;
+CREATE VIEW IF NOT EXISTS PlaylistPath AS
+WITH RECURSIVE Heirarchy AS
+(
+    SELECT id AS child, parentListId AS parent, title AS name, 1 AS depth FROM Playlist
+    UNION ALL
+    SELECT child, parentListId AS parent, title AS name, h.depth + 1 AS depth FROM Playlist c
+    JOIN Heirarchy h ON h.parent = c.id
+    ORDER BY depth DESC
+),
+OrderedList AS
+(
+    SELECT id , nextListId, 1 AS position
+    FROM Playlist
+    WHERE nextListId = 0
+    UNION ALL
+    SELECT c.id , c.nextListId , l.position + 1
+    FROM Playlist c
+    INNER JOIN OrderedList l
+    ON c.nextListId = l.id
+),
+NameConcat AS
+(
+    SELECT
+        child AS id,
+        GROUP_CONCAT(name ,';') || ';' AS path
+    FROM
+    (
+        SELECT child, name
+        FROM Heirarchy
+        ORDER BY depth DESC
+    )
+    GROUP BY child
+)
+SELECT
+    id,
+    path,
+    ROW_NUMBER() OVER
+    (
+        ORDER BY
+        (SELECT COUNT(*) FROM (SELECT * FROM Heirarchy WHERE child = id) ) DESC,
+        (SELECT position FROM OrderedList ol WHERE ol.id = c.id) ASC
+    ) AS position
+FROM Playlist c
+LEFT JOIN NameConcat g USING (id);
 CREATE TABLE IF NOT EXISTS PlaylistEntity (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     listId INTEGER,
@@ -648,18 +865,23 @@ CREATE TABLE IF NOT EXISTS PlaylistEntity (
     CONSTRAINT C_NAME_UNIQUE_FOR_LIST UNIQUE (listId, databaseUuid, trackId),
     FOREIGN KEY (listId) REFERENCES Playlist (id) ON DELETE CASCADE
 );
-CREATE TABLE IF NOT EXISTS Pack (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    packId TEXT,
-    changeLogDatabaseUuid TEXT,
-    changeLogId INTEGER,
-    lastEditTime TEXT
-);
+CREATE INDEX IF NOT EXISTS index_PlaylistEntity_nextEntityId_listId ON PlaylistEntity(nextEntityId, listId);
+CREATE TRIGGER IF NOT EXISTS trigger_before_delete_PlaylistEntity
+BEFORE DELETE ON PlaylistEntity
+WHEN OLD.trackId > 0
+BEGIN
+    UPDATE PlaylistEntity SET
+        nextEntityId = OLD.nextEntityId
+    WHERE nextEntityId = OLD.id
+    AND listId = OLD.listId;
+END;
 CREATE TABLE IF NOT EXISTS PreparelistEntity (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     trackId INTEGER,
-    trackNumber INTEGER
+    trackNumber INTEGER,
+    FOREIGN KEY (trackId) REFERENCES Track (id) ON DELETE CASCADE
 );
+CREATE INDEX IF NOT EXISTS index_PreparelistEntity_trackId ON PreparelistEntity (trackId);
 CREATE TABLE IF NOT EXISTS Smartlist (
     listUuid TEXT NOT NULL PRIMARY KEY,
     title TEXT,
@@ -667,35 +889,38 @@ CREATE TABLE IF NOT EXISTS Smartlist (
     nextPlaylistPath TEXT,
     nextListUuid TEXT,
     rules TEXT,
-    lastEditTime TEXT
+    lastEditTime DATETIME,
+    CONSTRAINT C_NAME_UNIQUE_FOR_PARENT UNIQUE (title, parentPlaylistPath),
+    CONSTRAINT C_NEXT_LIST_UNIQUE_FOR_PARENT UNIQUE (parentPlaylistPath, nextPlaylistPath, nextListUuid)
 );
 "#;
 
-/// Resuelve una ruta almacenada en `Track.path` (p. ej. `../Music/Track.mp3` relativa a
-/// `Engine Library/Database2`) a una ruta relativa normalizada desde la raíz del USB.
-pub fn resolve_engine_track_usb_path(
-    raw_path: &str,
-    db_dir_on_usb: &str,
-    known_paths_lower: Option<&HashSet<String>>,
-) -> String {
-    let mut cleaned = crate::utils::normalize_path_separators(raw_path);
-    if cleaned.is_empty() {
-        return String::new();
+/// Engine OS 2.x/3.x splits databases under `Engine Library/Database2`, yet stores `Track.path`
+/// relative to `Engine Library` (e.g. `Music/...` or `../deemix Music/...`).
+fn effective_engine_path_base(db_dir_on_usb: &str) -> String {
+    let base = crate::utils::ensure_usb_relative_path(db_dir_on_usb);
+    let parts: Vec<&str> = base.split('/').filter(|s| !s.is_empty()).collect();
+    if let Some(last) = parts.last() {
+        if last.eq_ignore_ascii_case("Database2") {
+            return parts[..parts.len() - 1].join("/");
+        }
     }
+    base
+}
 
-    let base_norm = crate::utils::normalize_path_separators(db_dir_on_usb);
+fn resolve_relative_to_dir(cleaned: &str, dir_on_usb: &str) -> String {
+    let base_norm = crate::utils::normalize_path_separators(dir_on_usb);
     let mut stack: Vec<String> = base_norm
         .split('/')
         .filter(|p| !p.is_empty())
         .map(str::to_string)
         .collect();
-
-    if cleaned.starts_with('/') {
-        cleaned = cleaned.trim_start_matches('/').to_string();
+    let mut path_str = cleaned;
+    if path_str.starts_with('/') {
+        path_str = path_str.trim_start_matches('/');
         stack.clear();
     }
-
-    for seg in cleaned.split('/') {
+    for seg in path_str.split('/') {
         if seg.is_empty() || seg == "." {
             continue;
         }
@@ -705,11 +930,31 @@ pub fn resolve_engine_track_usb_path(
             stack.push(seg.to_string());
         }
     }
+    crate::utils::ensure_usb_relative_path(&stack.join("/"))
+}
 
-    let candidate = crate::utils::ensure_usb_relative_path(&stack.join("/"));
+/// Resuelve una ruta almacenada en `Track.path` (p. ej. `Music/Track.mp3` o `../deemix Music/Track.mp3`
+/// en `Engine Library/Database2`) a una ruta relativa normalizada desde la raíz del USB.
+pub fn resolve_engine_track_usb_path(
+    raw_path: &str,
+    db_dir_on_usb: &str,
+    known_paths_lower: Option<&HashSet<String>>,
+) -> String {
+    let cleaned = crate::utils::normalize_path_separators(raw_path);
+    if cleaned.is_empty() {
+        return String::new();
+    }
+
+    let eff_base = effective_engine_path_base(db_dir_on_usb);
+    let candidate = resolve_relative_to_dir(&cleaned, &eff_base);
     if let Some(known) = known_paths_lower {
         if known.contains(&candidate.to_ascii_lowercase()) {
             return candidate;
+        }
+        // Fallback for legacy databases written relative to `Database2` directly (e.g. `../../Music`)
+        let raw_candidate = resolve_relative_to_dir(&cleaned, db_dir_on_usb);
+        if known.contains(&raw_candidate.to_ascii_lowercase()) {
+            return raw_candidate;
         }
         let stripped = crate::utils::ensure_usb_relative_path(
             raw_path.replace('\\', "/").trim_start_matches("../"),
@@ -726,12 +971,12 @@ pub fn resolve_engine_track_usb_path(
     candidate
 }
 
-/// Convierte una ruta relativa del USB (p. ej. `Engine Library/Music/Tune.mp3`) al path
-/// relativo que Engine DJ espera en `Track.path` respecto al directorio de `m.db`.
+/// Convierte una ruta relativa del USB (p. ej. `Engine Library/Music/Tune.mp3` o `deemix Music/Tune.mp3`)
+/// al path relativo que Engine OS espera en `Track.path` (`Music/Tune.mp3` o `../deemix Music/Tune.mp3`).
 pub fn usb_path_to_engine_db_path(usb_path: &str, db_dir_on_usb: &str) -> String {
     let target = crate::utils::ensure_usb_relative_path(usb_path);
     let target_parts: Vec<&str> = target.split('/').filter(|p| !p.is_empty()).collect();
-    let base_norm = crate::utils::ensure_usb_relative_path(db_dir_on_usb);
+    let base_norm = effective_engine_path_base(db_dir_on_usb);
     let base_parts: Vec<&str> = base_norm.split('/').filter(|p| !p.is_empty()).collect();
 
     let mut common = 0usize;
@@ -960,6 +1205,8 @@ pub fn parse_engine_mdb(
     }
 
     let track_cols = table_columns(&conn, "Track");
+    let perf_cols = table_columns(&conn, "PerformanceData");
+    let has_perf_table = !perf_cols.is_empty();
     let has_origin =
         track_cols.contains("originDatabaseUuid") && track_cols.contains("originTrackId");
     let has_bpm_analyzed = track_cols.contains("bpmAnalyzed");
@@ -967,23 +1214,46 @@ pub fn parse_engine_mdb(
     let has_comment = track_cols.contains("comment");
     let has_year = track_cols.contains("year");
     let has_is_analyzed = track_cols.contains("isAnalyzed");
-    let has_quick_cues = track_cols.contains("quickCues");
-    let has_track_data = track_cols.contains("trackData");
+
+    let quick_cues_expr = match (
+        has_perf_table && perf_cols.contains("quickCues"),
+        track_cols.contains("quickCues"),
+    ) {
+        (true, true) => "COALESCE(pd.quickCues, Track.quickCues)",
+        (true, false) => "pd.quickCues",
+        (false, true) => "Track.quickCues",
+        (false, false) => "NULL",
+    };
+    let track_data_expr = match (
+        has_perf_table && perf_cols.contains("trackData"),
+        track_cols.contains("trackData"),
+    ) {
+        (true, true) => "COALESCE(pd.trackData, Track.trackData)",
+        (true, false) => "pd.trackData",
+        (false, true) => "Track.trackData",
+        (false, false) => "NULL",
+    };
+    let join_perf = if has_perf_table {
+        "LEFT JOIN PerformanceData pd ON pd.trackId = Track.id"
+    } else {
+        ""
+    };
 
     let sql = format!(
-        "SELECT id, path, filename, title, artist, album, genre, bpm, key, length, bitrate, {}, {}, {}, {}, {}, {}, {}, {} FROM Track",
-        if has_bpm_analyzed { "bpmAnalyzed" } else { "NULL" },
-        if has_file_bytes { "fileBytes" } else { "NULL" },
-        if has_comment { "comment" } else { "NULL" },
-        if has_year { "year" } else { "NULL" },
-        if has_is_analyzed { "isAnalyzed" } else { "NULL" },
+        "SELECT Track.id, Track.path, Track.filename, Track.title, Track.artist, Track.album, Track.genre, Track.bpm, Track.key, Track.length, Track.bitrate, {}, {}, {}, {}, {}, {}, {}, {} FROM Track {}",
+        if has_bpm_analyzed { "Track.bpmAnalyzed" } else { "NULL" },
+        if has_file_bytes { "Track.fileBytes" } else { "NULL" },
+        if has_comment { "Track.comment" } else { "NULL" },
+        if has_year { "Track.year" } else { "NULL" },
+        if has_is_analyzed { "Track.isAnalyzed" } else { "NULL" },
         if has_origin {
-            "originDatabaseUuid, originTrackId"
+            "Track.originDatabaseUuid, Track.originTrackId"
         } else {
             "NULL, NULL"
         },
-        if has_quick_cues { "quickCues" } else { "NULL" },
-        if has_track_data { "trackData" } else { "NULL" }
+        quick_cues_expr,
+        track_data_expr,
+        join_perf
     );
 
     let mut tracks = Vec::new();
@@ -1275,13 +1545,62 @@ where
         "PRAGMA busy_timeout = 5000; PRAGMA wal_checkpoint(TRUNCATE); PRAGMA journal_mode = DELETE;",
     );
 
-    if ensure_schema
-        && (table_columns(&conn, "Information").is_empty()
-            || table_columns(&conn, "Track").is_empty()
+    if ensure_schema {
+        let info_cols = table_columns(&conn, "Information");
+        let track_cols = table_columns(&conn, "Track");
+        let has_playlist_path_view: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'view' AND name = 'PlaylistPath')",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap_or(false);
+        let has_list_trigger: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND name = 'trigger_before_insert_List')",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap_or(false);
+
+        if !info_cols.is_empty() && !info_cols.contains("lastRekordBoxLibraryImportReadCounter") {
+            let _ = conn.execute(
+                "ALTER TABLE Information ADD COLUMN lastRekordBoxLibraryImportReadCounter INTEGER",
+                [],
+            );
+            let _ = conn.execute(
+                "UPDATE Information SET schemaVersionMajor = 3, schemaVersionMinor = 0, schemaVersionPatch = 2 WHERE schemaVersionMajor IS NULL OR schemaVersionMajor < 3",
+                [],
+            );
+        }
+        if !track_cols.is_empty() && !track_cols.contains("albumArtSourceHash") {
+            let _ = conn.execute(
+                "ALTER TABLE Track ADD COLUMN albumArtSourceHash CHAR(40)",
+                [],
+            );
+        }
+
+        if info_cols.is_empty()
+            || track_cols.is_empty()
+            || table_columns(&conn, "PerformanceData").is_empty()
             || table_columns(&conn, "Playlist").is_empty()
-            || table_columns(&conn, "PlaylistEntity").is_empty())
-    {
-        conn.execute_batch(ENGINE_2_21_2_DDL)?;
+            || table_columns(&conn, "PlaylistEntity").is_empty()
+            || !has_playlist_path_view
+            || !has_list_trigger
+        {
+            conn.execute_batch(ENGINE_3_0_2_DDL)?;
+            let _ = conn.execute(
+                "INSERT OR IGNORE INTO PerformanceData(trackId) SELECT id FROM Track",
+                [],
+            );
+        }
+
+        let user_ver: i64 = conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap_or(0);
+        if user_ver == 0 {
+            let _ = conn.execute_batch(&format!("PRAGMA user_version = {ENGINE_3_0_2_USER_VERSION};"));
+        }
     }
 
     let result = f(&mut conn)?;
@@ -1317,27 +1636,41 @@ pub fn upsert_engine_playlist_mdb(
     db_dir_on_usb: &str,
 ) -> Result<String, EngineDjError> {
     with_staged_sqlite_write(db_path, true, |conn| {
+        let info_cols = table_columns(conn, "Information");
         let db_uuid: String = conn
             .query_row("SELECT uuid FROM Information LIMIT 1", [], |r| r.get::<_, String>(0))
             .unwrap_or_default();
         let db_uuid = if db_uuid.trim().is_empty() {
             let new_uuid = crate::utils::generate_uuid_v4();
-            conn.execute(
-                "INSERT INTO Information (uuid, schemaVersionMajor, schemaVersionMinor, schemaVersionPatch, currentPlayedIndiciator, lastEditTimeStamp) VALUES (?1, 2, 21, 2, 0, datetime('now'))",
-                rusqlite::params![&new_uuid],
-            )?;
+            if info_cols.contains("lastRekordBoxLibraryImportReadCounter") {
+                conn.execute(
+                    "INSERT INTO Information (uuid, schemaVersionMajor, schemaVersionMinor, schemaVersionPatch, currentPlayedIndiciator, lastRekordBoxLibraryImportReadCounter) VALUES (?1, 3, 0, 2, 0, NULL)",
+                    rusqlite::params![&new_uuid],
+                )?;
+            } else {
+                conn.execute(
+                    "INSERT INTO Information (uuid, schemaVersionMajor, schemaVersionMinor, schemaVersionPatch, currentPlayedIndiciator, lastEditTimeStamp) VALUES (?1, 3, 0, 2, 0, datetime('now'))",
+                    rusqlite::params![&new_uuid],
+                )?;
+            }
             new_uuid
         } else {
             db_uuid
         };
 
-        let mut track_cols = table_columns(conn, "Track");
-        if !track_cols.contains("quickCues") {
-            let _ = conn.execute("ALTER TABLE Track ADD COLUMN quickCues BLOB", []);
-            track_cols = table_columns(conn, "Track");
-        }
+        let track_cols = table_columns(conn, "Track");
+        let perf_cols = table_columns(conn, "PerformanceData");
+        let has_perf_table = !perf_cols.is_empty();
         let pl_cols = table_columns(conn, "Playlist");
         let pe_cols = table_columns(conn, "PlaylistEntity");
+        let has_list_insert_trigger: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND name = 'trigger_before_insert_List')",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap_or(false);
+        let now_unix_sec = chrono::Utc::now().timestamp();
 
     let tx = conn.transaction()?;
 
@@ -1395,7 +1728,18 @@ pub fn upsert_engine_playlist_mdb(
             }
             if !t.cue_points.is_empty() {
                 let blob = encode_engine_quick_cues(&t.cue_points, t.sample_rate.unwrap_or(44100));
-                add_set("quickCues", blob.into());
+                if has_perf_table && perf_cols.contains("quickCues") {
+                    let _ = tx.execute(
+                        "INSERT OR IGNORE INTO PerformanceData (trackId) VALUES (?1)",
+                        rusqlite::params![tid],
+                    );
+                    let _ = tx.execute(
+                        "UPDATE PerformanceData SET quickCues = ?1 WHERE trackId = ?2",
+                        rusqlite::params![blob, tid],
+                    );
+                } else {
+                    add_set("quickCues", blob.into());
+                }
             }
             if !set_clauses.is_empty() {
                 let id_param = uvals.len() + 1;
@@ -1454,15 +1798,30 @@ pub fn upsert_engine_playlist_mdb(
         if let Some(yr) = t.year {
             push_col!("year", yr as i64);
         }
-        if !t.cue_points.is_empty() {
+        let encoded_cues = if !t.cue_points.is_empty() {
             let blob = encode_engine_quick_cues(&t.cue_points, t.sample_rate.unwrap_or(44100));
-            push_col!("quickCues", blob);
-        }
+            if !has_perf_table {
+                push_col!("quickCues", blob.clone());
+            }
+            Some(blob)
+        } else {
+            None
+        };
         push_col!("fileType", file_type);
+        push_col!("rating", 0i64);
         push_col!("isAvailable", 1i64);
         push_col!("isPlayed", 0i64);
-        push_col!("isAnalyzed", 1i64);
+        push_col!("isAnalyzed", 0i64);
         push_col!("isMetadataImported", 1i64);
+        push_col!("isMetadataOfPackedTrackChanged", 0i64);
+        push_col!("isPerfomanceDataOfPackedTrackChanged", 0i64);
+        push_col!("pdbImportKey", 0i64);
+        push_col!("isBeatGridLocked", 0i64);
+        push_col!("streamingFlags", 0i64);
+        push_col!("explicitLyrics", 0i64);
+        push_col!("dateCreated", now_unix_sec);
+        push_col!("dateAdded", now_unix_sec);
+        push_col!("lastEditTime", now_unix_sec);
         push_col!("originDatabaseUuid", db_uuid.clone());
 
         let placeholders: Vec<String> = (1..=col_names.len()).map(|i| format!("?{i}")).collect();
@@ -1473,6 +1832,26 @@ pub fn upsert_engine_playlist_mdb(
         );
         tx.execute(&insert_sql, rusqlite::params_from_iter(values))?;
         let new_id = tx.last_insert_rowid();
+        if track_cols.contains("originTrackId") {
+            let _ = tx.execute(
+                "UPDATE Track SET originTrackId = ?1 WHERE id = ?1 AND (originTrackId IS NULL OR originTrackId = 0)",
+                rusqlite::params![new_id],
+            );
+        }
+        if has_perf_table {
+            let _ = tx.execute(
+                "INSERT OR IGNORE INTO PerformanceData (trackId) VALUES (?1)",
+                rusqlite::params![new_id],
+            );
+            if let Some(blob) = encoded_cues {
+                if perf_cols.contains("quickCues") {
+                    let _ = tx.execute(
+                        "UPDATE PerformanceData SET quickCues = ?1 WHERE trackId = ?2",
+                        rusqlite::params![blob, new_id],
+                    );
+                }
+            }
+        }
         existing_tracks.insert(key, new_id);
         target_track_ids.push(new_id);
     }
@@ -1509,10 +1888,18 @@ pub fn upsert_engine_playlist_mdb(
         .ok();
 
     let playlist_id = if let Some(pid) = existing_pl_id {
+        if pl_cols.contains("lastEditTime") {
+            let _ = tx.execute(
+                "UPDATE Playlist SET lastEditTime = datetime('now'), isPersisted = 1, isExplicitlyExported = 1 WHERE id = ?1",
+                rusqlite::params![pid],
+            );
+        }
         pid
     } else {
         let has_next_list = pl_cols.contains("nextListId");
-        let temp_next_id = if has_next_list {
+        let insert_next_id = if !has_next_list || has_list_insert_trigger {
+            0i64
+        } else {
             tx.query_row(
                 "SELECT COALESCE(MIN(nextListId), 0) - 1 FROM Playlist WHERE parentListId = 0",
                 [],
@@ -1520,8 +1907,6 @@ pub fn upsert_engine_playlist_mdb(
             )
             .unwrap_or(-1)
             .min(-1)
-        } else {
-            0
         };
 
         let mut pcols = vec!["title", "parentListId"];
@@ -1532,13 +1917,18 @@ pub fn upsert_engine_playlist_mdb(
         }
         if has_next_list {
             pcols.push("nextListId");
-            pvals.push(temp_next_id.into());
+            pvals.push(insert_next_id.into());
         }
         if pl_cols.contains("isExplicitlyExported") {
             pcols.push("isExplicitlyExported");
             pvals.push(1i64.into());
         }
-        let ph: Vec<String> = (1..=pcols.len()).map(|i| format!("?{i}")).collect();
+        let has_pl_edit_time = pl_cols.contains("lastEditTime");
+        let mut ph: Vec<String> = (1..=pcols.len()).map(|i| format!("?{i}")).collect();
+        if has_pl_edit_time {
+            pcols.push("lastEditTime");
+            ph.push("datetime('now')".to_string());
+        }
         let psql = format!(
             "INSERT INTO Playlist ({}) VALUES ({})",
             pcols.join(", "),
@@ -1547,8 +1937,7 @@ pub fn upsert_engine_playlist_mdb(
         tx.execute(&psql, rusqlite::params_from_iter(pvals))?;
         let new_pl_id = tx.last_insert_rowid();
 
-        if has_next_list {
-            // Link the previous tail playlist to this new playlist before setting nextListId = 0
+        if has_next_list && !has_list_insert_trigger {
             tx.execute(
                 "UPDATE Playlist SET nextListId = ?1 WHERE parentListId = 0 AND nextListId = 0 AND id != ?1",
                 rusqlite::params![new_pl_id],
@@ -1776,6 +2165,27 @@ mod studio_tests {
         let closing = parsed3.tracks.iter().find(|t| t.usb_path.ends_with("Closing.wav")).unwrap();
         assert_eq!(closing.title, "Closing Edited");
         assert_eq!(closing.musical_key.as_deref(), Some("9B"));
+        assert_eq!(closing.raw_path, "Music/Closing.wav");
+        assert!(closing.origin_track_id.is_some());
+
+        // Verify Engine OS 3.0.2 schema invariants: user_version, PlaylistPath, PerformanceData, and no Track.quickCues mutation
+        {
+            let check_conn = Connection::open_with_flags(&db_path, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+            let uv: i64 = check_conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+            assert_eq!(uv, ENGINE_3_0_2_USER_VERSION);
+            assert!(!table_columns(&check_conn, "Track").contains("quickCues"));
+            let perf_cues_count: i64 = check_conn
+                .query_row("SELECT COUNT(*) FROM PerformanceData WHERE quickCues IS NOT NULL", [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(perf_cues_count, 1);
+            let mut pl_stmt = check_conn.prepare("SELECT path FROM PlaylistPath ORDER BY position DESC").unwrap();
+            let paths: Vec<String> = pl_stmt.query_map([], |r| r.get::<_, String>(0)).unwrap().flatten().collect();
+            assert_eq!(paths, vec!["Warmup;", "Peak Time;"]);
+            let null_edit_count: i64 = check_conn
+                .query_row("SELECT COUNT(*) FROM Playlist WHERE lastEditTime IS NULL", [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(null_edit_count, 0);
+        }
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1833,6 +2243,8 @@ mod studio_tests {
         assert_eq!(parsed.playlists.len(), 1);
         assert_eq!(parsed.tracks.len(), 1);
         assert_eq!(parsed.tracks[0].usb_path, "HOUSE/Recovered Track.mp3");
+        assert_eq!(parsed.tracks[0].raw_path, "../HOUSE/Recovered Track.mp3");
+        assert_eq!(parsed.schema_major, 3);
         assert!(!sqlite_sidecar_path(&db_path, "-wal").exists());
         assert!(!sqlite_sidecar_path(&db_path, "-shm").exists());
 
