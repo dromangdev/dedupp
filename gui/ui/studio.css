@@ -2492,6 +2492,12 @@ progress.studio-progress-bar.is-active:not(:indeterminate) {
   --progress-bar-fill: linear-gradient(
     90deg,
     var(--signal) 0%,
+    var(--signal-bright, var(--signal)) 50%,
+    var(--signal) 100%
+  );
+  --progress-bar-fill: linear-gradient(
+    90deg,
+    var(--signal) 0%,
     color-mix(in oklab, var(--signal) 65%, #ffffff 35%) 50%,
     var(--signal) 100%
   );

@@ -41,7 +41,7 @@ use dj_libraries::rekordbox_pdb_codec::{
     build_rekordbox_pdb, parse_rekordbox_pdb, RekordboxBuildTrack,
 };
 use dj_libraries::rekordbox_xml::{
-    build_rekordbox_xml, parse_rekordbox_xml, RekordboxXmlBuildTrack,
+    build_rekordbox_xml, location_to_fs_path, parse_rekordbox_xml, RekordboxXmlBuildTrack,
 };
 use dj_libraries::serato::{
     build_serato_crate, build_serato_database_v2, parse_serato_crate, parse_serato_database_v2,
@@ -1290,8 +1290,13 @@ where
                     title_out = pl.name.clone();
                     for tid in &pl.track_ids {
                         if let Some(t) = by_id.get(tid.as_str()) {
+                            let fs_cand = location_to_fs_path(&t.location);
                             raw_items.push((
-                                t.usb_path.clone(),
+                                if fs_cand.is_empty() {
+                                    t.usb_path.clone()
+                                } else {
+                                    fs_cand
+                                },
                                 t.title.clone(),
                                 t.artist.clone(),
                                 t.bpm,
@@ -1303,8 +1308,13 @@ where
                     }
                 } else {
                     for t in parsed.tracks {
+                        let fs_cand = location_to_fs_path(&t.location);
                         raw_items.push((
-                            t.usb_path,
+                            if fs_cand.is_empty() {
+                                t.usb_path
+                            } else {
+                                fs_cand
+                            },
                             t.title,
                             t.artist,
                             t.bpm,
@@ -3256,14 +3266,15 @@ mod tests {
         assert_eq!(dropped.len(), 1);
         assert_eq!(dropped[0].filename, "Real Track.mp3");
 
-        // Simulates macOS Rekordbox XML with file://localhost/<abs_path>
+        // Simulates macOS/Windows Rekordbox XML with file://localhost/<abs_path>
         let xml_path = root.join("mac_rekordbox.xml");
         let abs_clean = local_mac_track.display().to_string().replace('\\', "/");
+        let uri_tail = abs_clean.trim_start_matches('/').replace(' ', "%20");
         let xml = format!(
             r#"<?xml version="1.0" encoding="UTF-8"?>
 <DJ_PLAYLISTS Version="1.0.0">
   <COLLECTION Entries="1">
-    <TRACK TrackID="1" Name="Mac Track" Artist="Mac DJ" Location="file://localhost{}" />
+    <TRACK TrackID="1" Name="Mac Track" Artist="Mac DJ" Location="file://localhost/{uri_tail}" />
   </COLLECTION>
   <PLAYLISTS>
     <NODE Type="0" Name="ROOT" Count="1">
@@ -3272,16 +3283,15 @@ mod tests {
       </NODE>
     </NODE>
   </PLAYLISTS>
-</DJ_PLAYLISTS>"#,
-            abs_clean.replace(' ', "%20")
+</DJ_PLAYLISTS>"#
         );
         fs::write(&xml_path, xml).unwrap();
 
         let imported = import_playlist_file(&xml_path, Some(&usb_dir)).expect("import xml failed");
         assert_eq!(imported.tracks.len(), 1);
         assert_eq!(
-            imported.tracks[0].local_path.as_deref(),
-            Some(abs_clean.as_str())
+            imported.tracks[0].local_path.as_deref().map(PathBuf::from),
+            Some(local_mac_track.clone())
         );
         assert_eq!(imported.tracks[0].source_kind, AudioSourceKind::LocalFile);
         assert!(imported.tracks[0].usb_relative_path.is_none());

@@ -108,6 +108,32 @@ fn percent_encode_uri_path(path: &str) -> String {
     out
 }
 
+/// Decodes a `file://localhost/...` or `file:///...` Location attribute into an OS filesystem
+/// or relative path without stripping Windows drive letters (`C:/...`) or leading `/` on Unix.
+pub fn location_to_fs_path(raw: &str) -> String {
+    let decoded = percent_decode_utf8(raw.trim());
+    let cleaned = normalize_path_separators(&decoded);
+    let stripped = if let Some(rest) = cleaned.strip_prefix("file://localhost") {
+        rest
+    } else if let Some(rest) = cleaned.strip_prefix("file://") {
+        rest
+    } else {
+        cleaned.as_str()
+    };
+    let bytes = stripped.as_bytes();
+    // Convert "/C:/..." URI form to "C:/..." for Windows local paths
+    if bytes.len() >= 4
+        && bytes[0] == b'/'
+        && bytes[1].is_ascii_alphabetic()
+        && bytes[2] == b':'
+        && bytes[3] == b'/'
+    {
+        stripped[1..].to_string()
+    } else {
+        stripped.to_string()
+    }
+}
+
 pub fn location_to_usb_path(raw: &str) -> String {
     let decoded = percent_decode_utf8(raw.trim());
     let mut cleaned = normalize_path_separators(&decoded);
@@ -851,5 +877,25 @@ mod tests {
         assert_eq!(warmup.folder_path, "Club");
         assert!(rebuilt.contains("<POSITION_MARK"));
         assert!(rebuilt.contains("<TEMPO"));
+    }
+
+    #[test]
+    fn test_location_to_fs_path_cross_platform() {
+        assert_eq!(
+            location_to_fs_path("file://localhost/Users/dj/My%20Set/track.mp3"),
+            "/Users/dj/My Set/track.mp3"
+        );
+        assert_eq!(
+            location_to_fs_path("file:///home/dj/Music/track.flac"),
+            "/home/dj/Music/track.flac"
+        );
+        assert_eq!(
+            location_to_fs_path("file://localhost/C:/Users/DJ%20User/Music/track.mp3"),
+            "C:/Users/DJ User/Music/track.mp3"
+        );
+        assert_eq!(
+            location_to_fs_path("file://localhostC:\\Users\\DJ\\track.mp3"),
+            "C:/Users/DJ/track.mp3"
+        );
     }
 }

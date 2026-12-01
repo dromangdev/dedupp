@@ -15,7 +15,12 @@ El formato está basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1
 - **Sistema Completo de Hot Cues (1–8)**:
   - **8 Pads físicos interactivos** en el Deck VFD + botón `+ Cue aquí` y atajos de teclado (`1–8` marcar/saltar, `Shift + 1–8` borrar).
   - **Banderas interactivas sobre la onda**: arrastrables para ajuste fino de posición y doble clic/botón `✎` para editar nombre, paleta de 8 colores, desplazamiento `±50 ms`, fijado al cursor actual o borrado.
-  - Lectura y escritura real en `ANLZ0000.DAT` (`PCOB`/`PCPT`), `ANLZ0000.EXT` (`PCO2`/`PCP2` con nombre UTF-16BE y color RGB), `rekordbox.xml` (`POSITION_MARK`), `collection.nml` (`CUE_V2`), `VirtualDJ/database.xml` (`Poi`), `Engine DJ m.db` (`Track.quickCues` comprimido zlib) y **Serato DJ** (`GEOB:Serato Markers2` y `Serato Markers_` aplicados únicamente sobre las copias de USB).
+  - Lectura y escritura real en `ANLZ0000.DAT` (`PCOB`/`PCPT`), `ANLZ0000.EXT` (`PCO2`/`PCP2` con nombre UTF-16BE y color RGB), `rekordbox.xml` (`POSITION_MARK`), `collection.nml` (`CUE_V2`), `VirtualDJ/database.xml` (`Poi`), **Engine DJ (`m.db` Engine OS 3.0.2 con `PerformanceData.quickCues`, vistas `PlaylistPath` y triggers oficiales)** y **Serato DJ** (`GEOB:Serato Markers2` y `Serato Markers_` aplicados únicamente sobre las copias de USB).
+- **Motor Audio Nativo (`cpal` CoreAudio / WASAPI / ALSA) y DSP en Tiempo Real**:
+  - Reproducción nativa multiplataforma con selección de salida audio, Ecualizador de 3 bandas (`LOW/MID/HI`), filtro resonant HPF/LPF, `KEY LOCK`, `LOOP 4B`, auto-BPM y zoom hasta `32×` sobre la onda espectral de 3 bandas.
+- **Exportación USB a USB por lotes**:
+  - Transferencia directa entre unidades USB o carpetas DJ (por selección, todas completas o filtradas por formato destino), conservando la estructura de carpetas del USB origen, deduplicando audios, con barra de progreso dinámica, registro de eventos en vivo y cancelación cooperativa.
+- **Estética nativa macOS Light/Dark & Liquid Glass** (aplicada sobre macOS manteniendo el estilo Solaris Audio Console en Windows y Linux).
 - **Onda PCM Real Espectral de 3 Bandas (`symphonia`) y Zoom `1×–8×`**:
   - Decodificación PCM real para `.flac`, `.mp3`, `.wav`, `.aiff`, `.m4a`/`.aac`/`.alac` y `.ogg` en 900 segmentos con picos reales, núcleo RMS y separación frecuencial Low/Mid/High (bajos/kicks en naranja-rojo, medios en verde-turquesa, agudos en azul hielo), con caché en memoria por pista.
   - Zoom `1×`, `2×`, `4×` y `8×` mediante botones o rueda del ratón, tira panorámica superior interactiva en modo zoom, regla de tiempos y tooltip flotante `MM:SS.d`.
@@ -23,8 +28,8 @@ El formato está basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1
   - Nueva estética diurna retro-futurista de alto contraste sobre papel cálido y chasis táctil con módulo VFD de alto contraste, control de volumen integrado, filtro en vivo del setlist y adaptatividad mediante `@container` queries y `View Transitions`.
 
 ### Corregido & Mejorado
-- **Engine DJ (`m.db`)**: Corregida la cadena enlazada `nextListId` al insertar múltiples playlists (`UNIQUE constraint`) y actualización de metadatos/cues en pistas ya existentes.
-- **Rekordbox PDB / XML / Traktor / VirtualDJ**: Preservación de jerarquías de carpetas, hijos existentes (`TEMPO`, marcas de memoria, `LOUDNESS`) y corrección de `empty_candidate` / guarda de páginas DeviceSQL en `export.pdb`.
+- **Engine DJ (`m.db`)**: Compatibilidad completa con Engine OS `3.0.2` (`PerformanceData`, `PRAGMA user_version = 4194305`, vistas `PlaylistPath`, triggers nativos, rutas `Track.path` relativas a `Engine Library/`) y escritura SQLite temporal segura frente a errores `attempt to write a readonly database` en unidades FAT32/exFAT (`fskit`).
+- **Rekordbox PDB / XML / Traktor / VirtualDJ**: Preservación de rutas Windows/macOS/Linux en `Location`, jerarquías de carpetas, hijos existentes (`TEMPO`, marcas de memoria, `LOUDNESS`) y corrección de `empty_candidate` / guarda de páginas DeviceSQL en `export.pdb`.
 - **Coincidencia de pistas y rutas USB**: Validación estricta por extensión/códec, tamaño y duración (±4 s), prevención de pérdida de pistas sin referencia USB y rutas de respaldo alineadas con las ubicaciones reales.
 - **Servidor HTTP de preescucha en Tauri**: Búsqueda robusta con lectura incremental de cabeceras, soporte de rangos sufijo (`bytes=-N`) y respuesta estándar `416 Range Not Satisfiable`.
 
