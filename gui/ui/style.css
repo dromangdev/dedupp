@@ -131,7 +131,7 @@ pre,
   flex-direction: column;
   min-block-size: 100dvh;
   inline-size: 100%;
-  max-inline-size: 1680px;
+  max-inline-size: none;
   margin-inline: auto;
 }
 
@@ -413,16 +413,25 @@ input[type="number"],
 input[type="search"] {
   appearance: none;
   -webkit-appearance: none;
+  box-sizing: border-box;
   background-color: var(--surface-elevated);
   border: 1.5px solid var(--border-hard);
   border-radius: var(--radius-sm);
   color: var(--ink-primary);
   font-family: var(--font-family);
   font-size: 13px;
+  line-height: 1.3;
   min-block-size: 32px;
   padding: 5px 10px;
   box-shadow: inset 0 1px 2px rgba(20, 18, 12, 0.06);
   transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+input[type="search"]::-webkit-search-decoration,
+input[type="search"]::-webkit-search-results-button,
+input[type="search"]::-webkit-search-results-decoration {
+  -webkit-appearance: none;
+  display: none;
 }
 
 select,
@@ -1674,6 +1683,10 @@ input[type="range"] {
   text-align: left;
 }
 
+.engine-table-wrap {
+  scroll-padding-top: 34px;
+}
+
 .engine-table th {
   position: sticky;
   top: 0;
@@ -1681,7 +1694,12 @@ input[type="range"] {
   color: var(--ink-secondary);
   padding: 7px 10px;
   border-bottom: 1.5px solid var(--border-hard);
-  z-index: 2;
+  z-index: 4;
+}
+
+html.platform-mac .engine-table th {
+  background: light-dark(#eef1f6, #242832);
+  border-bottom: 1px solid var(--border-hard);
 }
 
 .engine-table td {
@@ -2088,11 +2106,27 @@ html.platform-mac .mac-select,
 html.platform-mac input[type="text"],
 html.platform-mac input[type="number"],
 html.platform-mac input[type="search"] {
-  background-color: var(--surface-elevated);
-  border: 1px solid var(--border-hard);
+  background-color: light-dark(rgba(255, 255, 255, 0.94), rgba(24, 27, 35, 0.88));
+  border: 1px solid light-dark(rgba(18, 22, 32, 0.24), rgba(255, 255, 255, 0.24));
   border-radius: var(--radius-sm);
   color: var(--ink-primary);
-  box-shadow: inset 0 1px 0 var(--bevel-light), inset 0 1px 2px rgba(0, 0, 0, 0.06);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+
+html.platform-mac select:focus-visible,
+html.platform-mac .mac-select:focus-visible,
+html.platform-mac input[type="text"]:focus-visible,
+html.platform-mac input[type="number"]:focus-visible,
+html.platform-mac input[type="search"]:focus-visible {
+  outline: 2.5px solid var(--signal);
+  outline-offset: 1px;
+  border-color: var(--signal);
+}
+
+html.platform-mac input[type="search"]::placeholder,
+html.platform-mac input[type="text"]::placeholder {
+  color: var(--ink-muted);
+  opacity: 1;
 }
 
 @media (prefers-color-scheme: dark) {

@@ -16,7 +16,7 @@ thiserror.workspace = true
 log.workspace = true
 lofty.workspace = true
 trash.workspace = true
-symphonia = { version = "0.6.1", default-features = false, features = ["aac", "alac", "flac", "mp3", "pcm", "vorbis", "isomp4", "ogg", "wav", "aiff", "opt-simd"] }
+symphonia = { version = "0.6.1", default-features = false, features = ["all", "opt-simd"] }
 dj-libraries = { path = "../dj-libraries" }
 
 [target.'cfg(unix)'.dependencies]

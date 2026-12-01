@@ -535,6 +535,51 @@ mod tests {
 
         let _ = fs::remove_file(&tmp);
     }
+
+    #[test]
+    fn test_symphonia_skips_id3v2_and_decodes_mp3() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let tmp = std::env::temp_dir().join(format!("dedupp_id3_mp3_test_{nanos}.mp3"));
+
+        // Synthetic ID3v2.3 tag containing fake 0xFF 0xE0 bytes (simulating embedded JPEG APIC art)
+        // followed by valid 128 kbps 44.1 kHz MPEG-1 Layer III frames (`0xFF 0xFB 0x90 0x64`, 417 B each).
+        let payload_len = 256usize;
+        let mut mp3 = Vec::new();
+        mp3.extend_from_slice(b"ID3\x03\x00\x00");
+        // Synchsafe 256 = 0x00 0x00 0x02 0x00
+        mp3.extend_from_slice(&[0x00, 0x00, 0x02, 0x00]);
+        mp3.extend_from_slice(b"APIC");
+        mp3.extend_from_slice(&((payload_len - 10) as u32).to_be_bytes());
+        mp3.extend_from_slice(&[0x00, 0x00]);
+        // Fill tag body with false MPEG Layer-I sync sequences (0xFF 0xFE 0x00 0x00)
+        for _ in 0..((payload_len - 10) / 4) {
+            mp3.extend_from_slice(&[0xff, 0xfe, 0x10, 0x00]);
+        }
+        while mp3.len() < 10 + payload_len {
+            mp3.push(0x00);
+        }
+
+        // Append 12 valid MPEG-1 Layer III CBR 128kbps 44.1kHz stereo frames (417 bytes each)
+        let mut frame = vec![0u8; 417];
+        frame[0] = 0xff;
+        frame[1] = 0xfb;
+        frame[2] = 0x90;
+        frame[3] = 0x64;
+        for _ in 0..12 {
+            mp3.extend_from_slice(&frame);
+        }
+        fs::write(&tmp, &mp3).unwrap();
+
+        let decoded = super::decode_waveform_symphonia(&tmp, 64);
+        assert!(decoded.is_some(), "expected Symphonia to skip ID3v2 and decode MP3 frames");
+        let wf = decoded.unwrap();
+        assert_eq!(wf.peaks.len(), 64);
+
+        let _ = fs::remove_file(&tmp);
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

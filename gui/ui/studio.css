@@ -877,20 +877,49 @@
   border-block-end: 2px solid var(--teal);
 }
 
+.explorer-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-inline-size: 0;
+}
+
 .explorer-pane[hidden] {
   display: none !important;
+}
+
+.studio-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+
+.studio-search-icon {
+  position: absolute;
+  inset-inline-start: 10px;
+  color: var(--ink-muted);
+  pointer-events: none;
+  flex-shrink: 0;
 }
 
 .studio-search-input,
 .studio-title-input {
   inline-size: 100%;
   min-inline-size: 0;
+  block-size: 36px;
+}
+
+.studio-search-input {
+  padding-inline-start: 30px;
+  padding-inline-end: 10px;
 }
 
 .studio-title-input {
   font-size: 15px;
   font-weight: 800;
-  padding: 7px 12px;
+  padding: 6px 12px;
   background: var(--surface-elevated);
 }
 
@@ -902,7 +931,7 @@
   display: flex;
   flex-direction: column;
   gap: 7px;
-  margin-block-start: 8px;
+  padding-inline-end: 2px;
 }
 
 .explorer-card {
@@ -1256,7 +1285,8 @@
 .studio-table-scroll {
   overflow: auto;
   scrollbar-gutter: stable;
-  max-block-size: 440px;
+  scroll-padding-top: 38px;
+  max-block-size: clamp(380px, 52dvh, 720px);
   border-radius: var(--radius-md);
   border: 1.5px solid var(--border-hard);
   background: var(--surface-elevated);
@@ -1272,7 +1302,7 @@
 #studio-playlist-table thead th {
   position: sticky;
   top: 0;
-  z-index: 2;
+  z-index: 5;
   background: var(--surface-recessed);
   color: var(--ink-secondary);
   font-family: var(--font-mono);
@@ -1874,6 +1904,16 @@ html.platform-mac .usb-folder-card {
   border: 1px solid var(--border-hard);
   border-radius: var(--radius-lg);
   box-shadow: inset 0 1px 0 var(--bevel-light), var(--mac-glass-shadow);
+}
+
+html.platform-mac .studio-setlist-filter {
+  background-color: light-dark(rgba(255, 255, 255, 0.94), rgba(24, 27, 35, 0.88));
+}
+
+html.platform-mac #studio-playlist-table thead th {
+  background: light-dark(#eef1f6, #242832);
+  border-bottom: 1px solid var(--border-hard);
+  box-shadow: 0 1px 0 var(--border-subtle);
 }
 
 html.platform-mac .studio-pad {

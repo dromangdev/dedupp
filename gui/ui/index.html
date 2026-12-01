@@ -410,12 +410,24 @@
               </div>
 
               <div id="exp-panel-playlists" class="explorer-pane" role="tabpanel" aria-labelledby="exp-tab-playlists">
-                <input type="search" id="studio-search-playlists" class="studio-search-input" placeholder="Filtrar playlists existentes en el USB..." />
+                <search class="studio-search-wrap">
+                  <svg class="studio-search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="11" cy="11" r="7.5"></circle>
+                    <line x1="20.5" y1="20.5" x2="16.4" y2="16.4"></line>
+                  </svg>
+                  <input type="search" id="studio-search-playlists" class="studio-search-input" placeholder="Filtrar playlists existentes en el USB..." autocorrect="off" autocapitalize="none" spellcheck="false" />
+                </search>
                 <div id="studio-explorer-playlists" class="explorer-scroll"></div>
               </div>
 
               <div id="exp-panel-tracks" class="explorer-pane" role="tabpanel" aria-labelledby="exp-tab-tracks" hidden>
-                <input type="search" id="studio-search-usb-tracks" class="studio-search-input" placeholder="Buscar pistas, artista o tonalidad..." />
+                <search class="studio-search-wrap">
+                  <svg class="studio-search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="11" cy="11" r="7.5"></circle>
+                    <line x1="20.5" y1="20.5" x2="16.4" y2="16.4"></line>
+                  </svg>
+                  <input type="search" id="studio-search-usb-tracks" class="studio-search-input" placeholder="Buscar pistas, artista o tonalidad..." autocorrect="off" autocapitalize="none" spellcheck="false" />
+                </search>
                 <div id="studio-explorer-tracks" class="explorer-scroll"></div>
               </div>
 
@@ -453,7 +465,13 @@
           <section class="studio-card">
             <div class="studio-editor-header">
               <input type="text" id="studio-playlist-title" class="studio-title-input" value="Mi Setlist DJ" placeholder="Nombre de la playlist..." aria-label="Nombre de la playlist" />
-              <input type="search" id="studio-filter-setlist" class="studio-search-input studio-setlist-filter" placeholder="Filtrar setlist..." aria-label="Filtrar pistas del setlist" />
+              <search class="studio-search-wrap studio-setlist-search">
+                <svg class="studio-search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="11" cy="11" r="7.5"></circle>
+                  <line x1="20.5" y1="20.5" x2="16.4" y2="16.4"></line>
+                </svg>
+                <input type="search" id="studio-filter-setlist" class="studio-search-input studio-setlist-filter" placeholder="Filtrar setlist..." aria-label="Filtrar pistas del setlist" autocorrect="off" autocapitalize="none" spellcheck="false" />
+              </search>
               <div id="studio-playlist-stats" class="studio-stats-pill">0 pistas · 00:00 · 0 B · -- BPM</div>
             </div>
 
