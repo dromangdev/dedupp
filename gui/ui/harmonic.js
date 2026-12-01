@@ -187,6 +187,10 @@ export function renderEnergyCurve(canvas, tracks, selectedTrackId = null) {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
 
+  const isDark =
+    document.documentElement.classList.contains('platform-mac') &&
+    Boolean(window.matchMedia?.('(prefers-color-scheme: dark)').matches);
+
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const w = canvas.clientWidth || 560;
   const h = canvas.clientHeight || 86;
@@ -200,8 +204,8 @@ export function renderEnergyCurve(canvas, tracks, selectedTrackId = null) {
 
   if (!tracks || tracks.length === 0) {
     canvas._curvePts = [];
-    ctx.fillStyle = 'rgba(169, 186, 196, 0.75)';
-    ctx.font = '12px "JetBrains Mono", monospace';
+    ctx.fillStyle = isDark ? 'rgba(169, 186, 196, 0.75)' : 'rgba(63, 68, 80, 0.75)';
+    ctx.font = '12px "JetBrains Mono", ui-monospace, monospace';
     ctx.fillText('NO SIGNAL // AÑADE PISTAS PARA TRAZAR CURVA BPM / CAMELOT', 14, h / 2 + 4);
     ctx.restore();
     return;
@@ -219,7 +223,7 @@ export function renderEnergyCurve(canvas, tracks, selectedTrackId = null) {
   const innerH = Math.max(20, h - padY * 2);
 
   // Oscilloscope reticle guides
-  ctx.strokeStyle = 'rgba(94, 234, 212, 0.12)';
+  ctx.strokeStyle = isDark ? 'rgba(94, 234, 212, 0.12)' : 'rgba(18, 24, 38, 0.10)';
   ctx.lineWidth = 1;
   [0.25, 0.5, 0.75].forEach((ratio) => {
     const gy = padY + innerH * ratio;
@@ -229,20 +233,21 @@ export function renderEnergyCurve(canvas, tracks, selectedTrackId = null) {
     ctx.stroke();
   });
 
+  const strokeAccent = isDark ? '#5eead4' : '#006d9c';
   const pts = tracks.map((t, i) => {
     const x = tracks.length === 1 ? w / 2 : padX + (i / (tracks.length - 1)) * innerW;
     const b = t.bpm > 0 ? t.bpm : (minBpm + maxBpm) / 2;
     const norm = (b - minBpm) / span;
     const y = padY + innerH * (1 - norm);
     const cam = parseCamelot(t.musicalKey);
-    return { x, y, bpm: t.bpm, color: cam ? cam.color : '#5eead4', code: cam ? cam.code : '', track: t };
+    return { x, y, bpm: t.bpm, color: cam ? cam.color : strokeAccent, code: cam ? cam.code : '', track: t };
   });
   canvas._curvePts = pts;
 
   // Area gradient under curve
   const grad = ctx.createLinearGradient(0, padY, 0, h - padY);
-  grad.addColorStop(0, 'rgba(94, 234, 212, 0.32)');
-  grad.addColorStop(1, 'rgba(94, 234, 212, 0.02)');
+  grad.addColorStop(0, isDark ? 'rgba(94, 234, 212, 0.32)' : 'rgba(0, 109, 156, 0.22)');
+  grad.addColorStop(1, isDark ? 'rgba(94, 234, 212, 0.02)' : 'rgba(0, 109, 156, 0.02)');
 
   ctx.beginPath();
   ctx.moveTo(pts[0].x, h - padY);
@@ -261,23 +266,23 @@ export function renderEnergyCurve(canvas, tracks, selectedTrackId = null) {
     ctx.quadraticCurveTo(pts[i - 1].x, pts[i - 1].y, xc, yc);
   }
   ctx.lineTo(pts[pts.length - 1].x, pts[pts.length - 1].y);
-  ctx.strokeStyle = '#5eead4';
+  ctx.strokeStyle = strokeAccent;
   ctx.lineWidth = 2;
   ctx.stroke();
 
-  // Nodes colored by Camelot key with high-contrast rings for smoked display
+  // Nodes colored by Camelot key with high-contrast rings
   pts.forEach((p) => {
     const isSel = selectedTrackId && p.track.id === selectedTrackId;
     ctx.beginPath();
     ctx.arc(p.x, p.y, isSel ? 6 : 4, 0, Math.PI * 2);
     ctx.fillStyle = isSel ? '#e65119' : p.color;
     ctx.fill();
-    ctx.strokeStyle = isSel ? '#ffffff' : 'rgba(255, 255, 255, 0.72)';
+    ctx.strokeStyle = isSel ? '#ffffff' : (isDark ? 'rgba(255, 255, 255, 0.72)' : 'rgba(18, 24, 38, 0.55)');
     ctx.lineWidth = isSel ? 2 : 1;
     ctx.stroke();
     if ((p.bpm > 0 && tracks.length <= 18) || isSel) {
-      ctx.fillStyle = '#e2f5f3';
-      ctx.font = '700 9.5px "JetBrains Mono", monospace';
+      ctx.fillStyle = isDark ? '#e2f5f3' : '#12141a';
+      ctx.font = '700 9.5px "JetBrains Mono", ui-monospace, monospace';
       const label = p.bpm > 0 ? `${Math.round(p.bpm)}` : p.code;
       ctx.fillText(label, p.x - 10, Math.max(11, p.y - 8));
     }

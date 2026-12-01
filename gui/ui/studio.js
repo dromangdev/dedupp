@@ -307,6 +307,10 @@ class StudioController {
       this.applyLanguage();
     });
 
+    window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener?.('change', () => {
+      this.drawCurve();
+    });
+
     // Global Deck + Search shortcuts when in Studio
     window.addEventListener('keydown', (e) => {
       if (this.activeWorkspace !== 'studio') return;
