@@ -55,6 +55,17 @@ pub struct ScanResultPayload {
     pub detected_libraries: DetectedLibraries,
 }
 
+/// Comprueba si una carpeta raíz contiene carpetas o índices de software DJ soportado.
+fn has_dj_library_folders(path: &Path) -> bool {
+    path.join("Engine Library").exists()
+        || path.join("PIONEER").exists()
+        || path.join("pioneer").exists()
+        || path.join("_Serato_").exists()
+        || path.join("Traktor").exists()
+        || path.join("VirtualDJ").exists()
+        || path.join("rekordbox.xml").is_file()
+}
+
 #[tauri::command]
 fn list_available_drives() -> Vec<DriveItem> {
     let mut drives = Vec::new();
@@ -73,11 +84,18 @@ fn list_available_drives() -> Vec<DriveItem> {
                     || std::fs::read_link(&p).map(|dest| dest == Path::new("/")).unwrap_or(false);
 
                 let disk_space = DiskSpaceInfo::from_path(&p);
+                let has_dj = !is_root && has_dj_library_folders(&p);
                 let label = if is_root {
                     if let Some(ref ds) = disk_space {
                         format!("🖥️ Disco Principal ({}) [{} libres de {}]", name, ds.free_formatted, ds.total_formatted)
                     } else {
                         format!("🖥️ Disco Principal ({})", name)
+                    }
+                } else if has_dj {
+                    if let Some(ref ds) = disk_space {
+                        format!("🎧 Unidad DJ: {} [{} libres de {}]", name, ds.free_formatted, ds.total_formatted)
+                    } else {
+                        format!("🎧 Unidad DJ: {}", name)
                     }
                 } else {
                     if let Some(ref ds) = disk_space {
@@ -106,9 +124,7 @@ fn list_available_drives() -> Vec<DriveItem> {
             if p.exists() {
                 let is_c = letter == b'C';
                 let disk_space = DiskSpaceInfo::from_path(p);
-                let has_dj = p.join("Engine Library").exists()
-                    || p.join("PIONEER").exists()
-                    || p.join("_Serato_").exists();
+                let has_dj = has_dj_library_folders(p);
 
                 let label = if is_c {
                     if let Some(ref ds) = disk_space {
@@ -164,9 +180,7 @@ fn list_available_drives() -> Vec<DriveItem> {
 
                         seen_paths.insert(p.clone());
                         let disk_space = DiskSpaceInfo::from_path(&p);
-                        let has_dj = p.join("Engine Library").exists()
-                            || p.join("PIONEER").exists()
-                            || p.join("_Serato_").exists();
+                        let has_dj = has_dj_library_folders(&p);
 
                         let label = if has_dj {
                             if let Some(ref ds) = disk_space {
@@ -238,13 +252,10 @@ fn list_available_drives() -> Vec<DriveItem> {
         });
     }
 
-    // Priorizar unidades que contengan colecciones DJ (Engine Library, PIONEER, Serato) y unidades USB
+    // Priorizar unidades que contengan colecciones DJ y unidades USB
     drives.sort_by_key(|d| {
         let p = Path::new(&d.path);
-        let has_dj = p.join("Engine Library").exists()
-            || p.join("PIONEER").exists()
-            || p.join("pioneer").exists()
-            || p.join("_Serato_").exists();
+        let has_dj = has_dj_library_folders(p);
         if has_dj {
             0
         } else if d.is_usb {

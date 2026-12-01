@@ -1744,6 +1744,10 @@ input[type="range"] {
   .top-header {
     padding-inline: 12px;
   }
+
+  .platform-mac .top-header {
+    padding-inline: 82px 12px;
+  }
 }
 
 @media (forced-colors: active) {

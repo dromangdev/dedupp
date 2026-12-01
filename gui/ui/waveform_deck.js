@@ -19,6 +19,7 @@ export class WaveformDeckController {
     this.invoke = invokeFn;
     this.onTrackChange = options.onTrackChange || (() => {});
     this.onCuesChange = options.onCuesChange || options.onTrackChange || (() => {});
+    this.onAudioError = options.onAudioError || (() => {});
     this.getPlaylist = options.getPlaylist || (() => []);
     this.getUsbRoot = options.getUsbRoot || (() => null);
 
@@ -248,6 +249,13 @@ export class WaveformDeckController {
       this.syncPlayUi();
       if (this.autoMix) {
         this.stepTrack(1, true);
+      }
+    });
+    this.audio.addEventListener('error', () => {
+      this.isPlaying = false;
+      this.syncPlayUi();
+      if (this.audio.src && this.currentTrack) {
+        this.onAudioError(this.currentTrack);
       }
     });
 
@@ -637,17 +645,22 @@ export class WaveformDeckController {
   }
 
   ensureAudioAnalyser() {
-    if (this.analyser || typeof AudioContext === 'undefined') return;
+    if (typeof AudioContext === 'undefined' && typeof webkitAudioContext === 'undefined') return;
     try {
-      const Ctx = window.AudioContext || window.webkitAudioContext;
-      this.audioCtx = new Ctx();
-      this.analyser = this.audioCtx.createAnalyser();
-      this.analyser.fftSize = 128;
-      this.analyser.smoothingTimeConstant = 0.78;
-      this.sourceNode = this.audioCtx.createMediaElementSource(this.audio);
-      this.sourceNode.connect(this.analyser);
-      this.analyser.connect(this.audioCtx.destination);
-      this.freqData = new Uint8Array(this.analyser.frequencyBinCount);
+      if (!this.analyser) {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        this.audioCtx = new Ctx();
+        this.analyser = this.audioCtx.createAnalyser();
+        this.analyser.fftSize = 128;
+        this.analyser.smoothingTimeConstant = 0.78;
+        this.sourceNode = this.audioCtx.createMediaElementSource(this.audio);
+        this.sourceNode.connect(this.analyser);
+        this.analyser.connect(this.audioCtx.destination);
+        this.freqData = new Uint8Array(this.analyser.frequencyBinCount);
+      }
+      if (this.audioCtx?.state === 'suspended') {
+        this.audioCtx.resume().catch(() => {});
+      }
     } catch {
       this.analyser = null;
     }
@@ -694,6 +707,7 @@ export class WaveformDeckController {
         this.audio.src = preview.streamUrl;
         this.audio.playbackRate = 1 + this.pitchPct / 100;
         if (wasPlaying) {
+          this.ensureAudioAnalyser();
           if (this.audioCtx?.state === 'suspended') {
             await this.audioCtx.resume().catch(() => {});
           }
@@ -717,6 +731,7 @@ export class WaveformDeckController {
     }
     if (!this.audio.src) return;
     if (this.audio.paused) {
+      this.ensureAudioAnalyser();
       if (this.audioCtx?.state === 'suspended') {
         this.audioCtx.resume().catch(() => {});
       }

@@ -58,6 +58,7 @@ const IGNORED_TOP_DIRS: &[&str] = &[
     ".trashes",
     ".spotlight-v100",
     ".fseventsd",
+    "__macosx",
     "system volume information",
     "$recycle.bin",
     "_dj_usb_sync_backup",
@@ -65,8 +66,19 @@ const IGNORED_TOP_DIRS: &[&str] = &[
 ];
 
 fn should_skip_walk_path(rel_lower: &str) -> bool {
-    let first = rel_lower.split('/').next().unwrap_or("");
+    let mut parts = rel_lower.split('/');
+    let first = parts.next().unwrap_or("");
     if IGNORED_TOP_DIRS.contains(&first) || first.starts_with('.') {
+        return true;
+    }
+    if rel_lower
+        .rsplit('/')
+        .next()
+        .is_some_and(|base| base.starts_with("._") || base == ".ds_store")
+    {
+        return true;
+    }
+    if rel_lower.split('/').any(|seg| IGNORED_TOP_DIRS.contains(&seg)) {
         return true;
     }
     rel_lower.starts_with("pioneer/usbanlz/")
@@ -1276,34 +1288,44 @@ pub fn import_playlist_file(
     let mut tracks = Vec::with_capacity(raw_items.len());
     for (rel_path, title, artist, bpm, key, dur, parsed_cues) in raw_items {
         let filename = get_basename(&rel_path);
-        // Attempt to resolve on-disk audio file relative to playlist directory, parent, or USB root
-        let resolved_abs = [
+        let rel_clean = ensure_usb_relative_path(&rel_path);
+        // Attempt to resolve on-disk audio file (absolute, Unix root-restored e.g. /Users/..., relative to playlist/parent, or USB root)
+        let mut candidates = vec![
             Some(PathBuf::from(&rel_path)),
             Some(base_dir.join(&rel_path)),
             base_dir.parent().map(|p| p.join(&rel_path)),
             usb_root.map(|r| r.join(&rel_path)),
-        ]
-        .into_iter()
-        .flatten()
-        .find(|cand| cand.is_file());
+            usb_root.map(|r| r.join(&rel_clean)),
+        ];
+        #[cfg(unix)]
+        if !rel_clean.is_empty() {
+            candidates.push(Some(PathBuf::from(format!("/{rel_clean}"))));
+        }
+        let resolved_abs = candidates
+            .into_iter()
+            .flatten()
+            .find(|cand| cand.is_file());
 
-        let (local_path, usb_rel, file_size, final_tags) = if let Some(abs) = resolved_abs {
+        let (local_path, usb_rel, file_size, is_usb, final_tags) = if let Some(abs) = resolved_abs {
             let tags = read_extended_audio_tags(&abs, false);
-            let usb_rel = usb_root
+            let matched_usb_rel = usb_root
                 .and_then(|r| abs.strip_prefix(r).ok())
                 .map(|p| ensure_usb_relative_path(&p.to_string_lossy()))
-                .or_else(|| Some(ensure_usb_relative_path(&rel_path)));
+                .filter(|p| !p.is_empty());
+            let on_usb = matched_usb_rel.is_some();
             (
                 Some(abs.display().to_string()),
-                usb_rel,
+                matched_usb_rel,
                 tags.file_size,
+                on_usb,
                 Some(tags),
             )
         } else {
-            (None, Some(ensure_usb_relative_path(&rel_path)), 0, None)
+            let clean_usb = (!rel_clean.is_empty()).then_some(rel_clean);
+            let on_usb = clean_usb.is_some() && usb_root.is_some();
+            (None, clean_usb, 0, on_usb, None)
         };
 
-        let is_usb = usb_rel.is_some() && usb_root.is_some();
         let mut st = StudioTrack {
             id: format!("imp:{}", generate_uuid_v4()),
             filename: filename.clone(),
@@ -2456,6 +2478,67 @@ mod tests {
         .unwrap();
         assert_eq!(rep_diff_codec[0].diff.reused_files_count, 0);
         assert_eq!(rep_diff_codec[0].diff.bytes_to_copy, 3072);
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn test_macos_appledouble_filtering_and_absolute_xml_import() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("dedupp_macos_compat_{nanos}"));
+        let usb_dir = root.join("usb_drive");
+        let music_sub = usb_dir.join("Music").join("House");
+        let local_mac_dir = root.join("local_mac_music");
+        fs::create_dir_all(&music_sub).unwrap();
+        fs::create_dir_all(&local_mac_dir).unwrap();
+
+        let real_usb_track = music_sub.join("Real Track.mp3");
+        let appledouble_usb = music_sub.join("._Real Track.mp3");
+        let local_mac_track = local_mac_dir.join("Mac Collection Track.mp3");
+        fs::write(&real_usb_track, vec![0xAAu8; 4096]).unwrap();
+        fs::write(&appledouble_usb, vec![0x00u8; 4096]).unwrap();
+        fs::write(&local_mac_track, vec![0xBBu8; 4096]).unwrap();
+
+        let scan = scan_usb_studio(&usb_dir).expect("scan failed");
+        assert_eq!(scan.audio_files_count, 1);
+        assert_eq!(scan.existing_tracks[0].filename, "Real Track.mp3");
+
+        let dropped = collect_local_audio_tracks(&[usb_dir.display().to_string()]);
+        assert_eq!(dropped.len(), 1);
+        assert_eq!(dropped[0].filename, "Real Track.mp3");
+
+        // Simulates macOS Rekordbox XML with file://localhost/<abs_path>
+        let xml_path = root.join("mac_rekordbox.xml");
+        let abs_clean = local_mac_track.display().to_string().replace('\\', "/");
+        let xml = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<DJ_PLAYLISTS Version="1.0.0">
+  <COLLECTION Entries="1">
+    <TRACK TrackID="1" Name="Mac Track" Artist="Mac DJ" Location="file://localhost{}" />
+  </COLLECTION>
+  <PLAYLISTS>
+    <NODE Type="0" Name="ROOT" Count="1">
+      <NODE Name="Mac Set" Type="1" KeyType="0" Entries="1">
+        <TRACK Key="1" />
+      </NODE>
+    </NODE>
+  </PLAYLISTS>
+</DJ_PLAYLISTS>"#,
+            abs_clean.replace(' ', "%20")
+        );
+        fs::write(&xml_path, xml).unwrap();
+
+        let imported = import_playlist_file(&xml_path, Some(&usb_dir)).expect("import xml failed");
+        assert_eq!(imported.tracks.len(), 1);
+        assert_eq!(
+            imported.tracks[0].local_path.as_deref(),
+            Some(abs_clean.as_str())
+        );
+        assert_eq!(imported.tracks[0].source_kind, AudioSourceKind::LocalFile);
+        assert!(imported.tracks[0].usb_relative_path.is_none());
 
         let _ = fs::remove_dir_all(&root);
     }

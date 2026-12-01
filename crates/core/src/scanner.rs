@@ -145,6 +145,18 @@ impl Scanner {
             }
 
             let path = entry.path();
+            let file_name = path
+                .file_name()
+                .map(|s| s.to_string_lossy())
+                .unwrap_or_default();
+            if file_name.starts_with("._")
+                || file_name.eq_ignore_ascii_case(".DS_Store")
+                || file_name.eq_ignore_ascii_case(".Trashes")
+                || file_name.eq_ignore_ascii_case(".Spotlight-V100")
+                || file_name.eq_ignore_ascii_case(".fseventsd")
+            {
+                continue;
+            }
             if path.is_file() {
                 if let Some(ext) = path.extension().and_then(|s| s.to_str()) {
                     if SUPPORTED_EXTENSIONS.contains(&ext.to_lowercase().as_str()) {

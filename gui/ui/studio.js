@@ -260,6 +260,13 @@ class StudioController {
         this.syncTrackCuesAcrossLists(updatedTrack);
         this.renderPlaylistTable();
       },
+      onAudioError: (track) => {
+        const ext = (track?.filename || '').split('.').pop()?.toUpperCase() || '';
+        showToast(
+          `No se pudo reproducir la preescucha de ${track?.filename || 'la pista'} (${ext || 'formato no soportado por el motor web'}).`,
+          'warning',
+        );
+      },
     });
     this.deck.mount();
 

@@ -84,7 +84,11 @@ pub fn get_extension(filename: &str) -> String {
 }
 
 pub fn is_audio_filename(filename: &str) -> bool {
-    let ext = get_extension(filename);
+    let base = get_basename(filename);
+    if base.is_empty() || base.starts_with("._") || base.starts_with('.') {
+        return false;
+    }
+    let ext = get_extension(&base);
     AUDIO_EXTENSIONS.contains(&ext.as_str())
 }
 
