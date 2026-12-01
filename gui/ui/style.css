@@ -1763,3 +1763,431 @@ input[type="range"] {
     color: HighlightText;
   }
 }
+
+/* ==========================================================================
+   macOS Native & Liquid Glass Theme (Light + Dark, Adaptive to macOS 26+ & 15-)
+   ========================================================================== */
+
+html.platform-mac {
+  color-scheme: light dark;
+
+  --font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Helvetica Neue", sans-serif;
+  --font-mono: "SF Mono", ui-monospace, Menlo, monospace;
+
+  /* Light & Dark macOS System Tokens */
+  --mac-window-tint-light: rgba(244, 246, 250, 0.42);
+  --mac-window-tint-dark: rgba(18, 20, 26, 0.46);
+
+  --mac-glass-panel-light: rgba(255, 255, 255, 0.68);
+  --mac-glass-panel-dark: rgba(36, 38, 46, 0.66);
+
+  --mac-glass-elevated-light: rgba(255, 255, 255, 0.86);
+  --mac-glass-elevated-dark: rgba(54, 57, 68, 0.76);
+
+  --mac-glass-header-light: rgba(250, 251, 254, 0.64);
+  --mac-glass-header-dark: rgba(32, 34, 42, 0.66);
+
+  --mac-glass-recessed-light: rgba(118, 122, 134, 0.12);
+  --mac-glass-recessed-dark: rgba(132, 138, 154, 0.20);
+
+  --mac-glass-hover-light: rgba(118, 122, 134, 0.16);
+  --mac-glass-hover-dark: rgba(255, 255, 255, 0.11);
+
+  --mac-glass-active-light: rgba(118, 122, 134, 0.24);
+  --mac-glass-active-dark: rgba(255, 255, 255, 0.18);
+
+  --mac-border-hard-light: rgba(18, 22, 32, 0.14);
+  --mac-border-hard-dark: rgba(255, 255, 255, 0.16);
+
+  --mac-border-subtle-light: rgba(18, 22, 32, 0.08);
+  --mac-border-subtle-dark: rgba(255, 255, 255, 0.09);
+
+  --mac-rim-light: rgba(255, 255, 255, 0.82);
+  --mac-rim-dark: rgba(255, 255, 255, 0.16);
+
+  --mac-ink-primary-light: #12141a;
+  --mac-ink-primary-dark: #f4f6fa;
+  --mac-ink-secondary-light: #3f4450;
+  --mac-ink-secondary-dark: #c5cbd6;
+  --mac-ink-tertiary-light: #59606e;
+  --mac-ink-tertiary-dark: #9aa2b2;
+  --mac-ink-muted-light: #6d7484;
+  --mac-ink-muted-dark: #868e9e;
+
+  --mac-blue-light: #0066cc;
+  --mac-blue-dark: #3395ff;
+  --mac-blue-btn-light: #0066db;
+  --mac-blue-btn-dark: #006ae6;
+
+  --mac-teal-light: #006d9c;
+  --mac-teal-dark: #5ac8fa;
+  --mac-green-light: #167a36;
+  --mac-green-dark: #32d74b;
+  --mac-orange-light: #ad4e00;
+  --mac-orange-dark: #ff9f0a;
+  --mac-red-light: #c42323;
+  --mac-red-dark: #ff453a;
+
+  /* Default Light Fallbacks before light-dark() / media query */
+  --bg-canvas: transparent;
+  --bg-grid-line: transparent;
+  --mac-window-tint: var(--mac-window-tint-light);
+  --surface-panel: var(--mac-glass-panel-light);
+  --surface-elevated: var(--mac-glass-elevated-light);
+  --surface-header: var(--mac-glass-header-light);
+  --surface-recessed: var(--mac-glass-recessed-light);
+  --surface-hover: var(--mac-glass-hover-light);
+  --surface-active: var(--mac-glass-active-light);
+  --border-hard: var(--mac-border-hard-light);
+  --border-subtle: var(--mac-border-subtle-light);
+  --bevel-light: var(--mac-rim-light);
+  --bevel-shadow: rgba(0, 0, 0, 0.10);
+
+  --ink-primary: var(--mac-ink-primary-light);
+  --ink-secondary: var(--mac-ink-secondary-light);
+  --ink-tertiary: var(--mac-ink-tertiary-light);
+  --ink-muted: var(--mac-ink-muted-light);
+
+  --signal: var(--mac-blue-light);
+  --signal-bright: #0a84ff;
+  --signal-btn: var(--mac-blue-btn-light);
+  --signal-soft: rgba(0, 102, 204, 0.13);
+  --signal-border: rgba(0, 102, 204, 0.34);
+
+  --teal: var(--mac-teal-light);
+  --teal-bright: #0088c7;
+  --teal-soft: rgba(0, 109, 156, 0.12);
+  --teal-border: rgba(0, 109, 156, 0.32);
+
+  --mint: var(--mac-green-light);
+  --mint-led: #28cd41;
+  --mint-soft: rgba(22, 122, 54, 0.12);
+  --mint-border: rgba(22, 122, 54, 0.32);
+
+  --amber: var(--mac-orange-light);
+  --amber-bright: #ff9500;
+  --amber-soft: rgba(173, 78, 0, 0.12);
+  --amber-border: rgba(173, 78, 0, 0.32);
+
+  --crimson: var(--mac-red-light);
+  --crimson-bright: #e03131;
+  --crimson-soft: rgba(196, 35, 35, 0.12);
+  --crimson-border: rgba(196, 35, 35, 0.34);
+
+  --mac-glass-shadow: 0 10px 30px -10px rgba(15, 18, 28, 0.14), 0 1px 2px rgba(15, 18, 28, 0.06);
+  --mac-scroll-thumb: rgba(60, 66, 82, 0.42);
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+
+  accent-color: var(--signal);
+  scrollbar-width: auto;
+  scrollbar-color: var(--mac-scroll-thumb) transparent;
+}
+
+@media (prefers-color-scheme: dark) {
+  html.platform-mac {
+    --mac-window-tint: var(--mac-window-tint-dark);
+    --surface-panel: var(--mac-glass-panel-dark);
+    --surface-elevated: var(--mac-glass-elevated-dark);
+    --surface-header: var(--mac-glass-header-dark);
+    --surface-recessed: var(--mac-glass-recessed-dark);
+    --surface-hover: var(--mac-glass-hover-dark);
+    --surface-active: var(--mac-glass-active-dark);
+    --border-hard: var(--mac-border-hard-dark);
+    --border-subtle: var(--mac-border-subtle-dark);
+    --bevel-light: var(--mac-rim-dark);
+    --bevel-shadow: rgba(0, 0, 0, 0.35);
+
+    --ink-primary: var(--mac-ink-primary-dark);
+    --ink-secondary: var(--mac-ink-secondary-dark);
+    --ink-tertiary: var(--mac-ink-tertiary-dark);
+    --ink-muted: var(--mac-ink-muted-dark);
+
+    --signal: var(--mac-blue-dark);
+    --signal-bright: #5ac8fa;
+    --signal-btn: var(--mac-blue-btn-dark);
+    --signal-soft: rgba(51, 149, 255, 0.18);
+    --signal-border: rgba(90, 200, 250, 0.38);
+
+    --teal: var(--mac-teal-dark);
+    --teal-bright: #70d7ff;
+    --teal-soft: rgba(90, 200, 250, 0.16);
+    --teal-border: rgba(90, 200, 250, 0.36);
+
+    --mint: var(--mac-green-dark);
+    --mint-led: #30d158;
+    --mint-soft: rgba(50, 215, 75, 0.16);
+    --mint-border: rgba(50, 215, 75, 0.36);
+
+    --amber: var(--mac-orange-dark);
+    --amber-bright: #ffb340;
+    --amber-soft: rgba(255, 159, 10, 0.17);
+    --amber-border: rgba(255, 159, 10, 0.38);
+
+    --crimson: var(--mac-red-dark);
+    --crimson-bright: #ff6961;
+    --crimson-soft: rgba(255, 69, 58, 0.17);
+    --crimson-border: rgba(255, 69, 58, 0.38);
+
+    --mac-glass-shadow: 0 14px 36px -10px rgba(0, 0, 0, 0.48), 0 1px 2px rgba(0, 0, 0, 0.28);
+    --mac-scroll-thumb: rgba(205, 212, 226, 0.44);
+  }
+}
+
+@supports (color: light-dark(white, black)) {
+  html.platform-mac {
+    --mac-window-tint: light-dark(var(--mac-window-tint-light), var(--mac-window-tint-dark));
+    --surface-panel: light-dark(var(--mac-glass-panel-light), var(--mac-glass-panel-dark));
+    --surface-elevated: light-dark(var(--mac-glass-elevated-light), var(--mac-glass-elevated-dark));
+    --surface-header: light-dark(var(--mac-glass-header-light), var(--mac-glass-header-dark));
+    --surface-recessed: light-dark(var(--mac-glass-recessed-light), var(--mac-glass-recessed-dark));
+    --surface-hover: light-dark(var(--mac-glass-hover-light), var(--mac-glass-hover-dark));
+    --surface-active: light-dark(var(--mac-glass-active-light), var(--mac-glass-active-dark));
+    --border-hard: light-dark(var(--mac-border-hard-light), var(--mac-border-hard-dark));
+    --border-subtle: light-dark(var(--mac-border-subtle-light), var(--mac-border-subtle-dark));
+    --bevel-light: light-dark(var(--mac-rim-light), var(--mac-rim-dark));
+    --ink-primary: light-dark(var(--mac-ink-primary-light), var(--mac-ink-primary-dark));
+    --ink-secondary: light-dark(var(--mac-ink-secondary-light), var(--mac-ink-secondary-dark));
+    --ink-tertiary: light-dark(var(--mac-ink-tertiary-light), var(--mac-ink-tertiary-dark));
+    --ink-muted: light-dark(var(--mac-ink-muted-light), var(--mac-ink-muted-dark));
+    --signal: light-dark(var(--mac-blue-light), var(--mac-blue-dark));
+    --signal-btn: light-dark(var(--mac-blue-btn-light), var(--mac-blue-btn-dark));
+    --teal: light-dark(var(--mac-teal-light), var(--mac-teal-dark));
+    --mint: light-dark(var(--mac-green-light), var(--mac-green-dark));
+    --amber: light-dark(var(--mac-orange-light), var(--mac-orange-dark));
+    --crimson: light-dark(var(--mac-red-light), var(--mac-red-dark));
+  }
+}
+
+html.platform-mac,
+html.platform-mac body {
+  background-color: transparent;
+  background-image: linear-gradient(180deg, var(--mac-window-tint), color-mix(in oklab, var(--mac-window-tint) 65%, transparent));
+  background-size: 100% 100%;
+}
+
+/* Liquid Glass Header Toolbar */
+html.platform-mac .top-header {
+  background: var(--surface-header);
+  backdrop-filter: blur(32px) saturate(190%);
+  -webkit-backdrop-filter: blur(32px) saturate(190%);
+  border-bottom: 1px solid var(--border-hard);
+  box-shadow: inset 0 1px 0 var(--bevel-light), 0 4px 20px rgba(0, 0, 0, 0.08);
+}
+
+html.platform-mac .logo-icon {
+  background: linear-gradient(180deg, #3b9cff 0%, #0066db 100%);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 9px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 3px 10px rgba(0, 102, 219, 0.32);
+}
+
+/* Liquid Glass Pill Controls & Buttons */
+html.platform-mac .mac-segmented-control {
+  background: var(--surface-recessed);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  border: 1px solid var(--border-hard);
+  border-radius: 9999px;
+  padding: 3px;
+  box-shadow: inset 0 1px 0 var(--bevel-light);
+}
+
+html.platform-mac .mac-segment {
+  border-radius: 9999px;
+  padding: 4px 11px;
+}
+
+html.platform-mac .mac-segment.active {
+  background: var(--surface-elevated);
+  border-color: var(--border-hard);
+  box-shadow: inset 0 1px 0 var(--bevel-light), 0 2px 6px rgba(0, 0, 0, 0.09);
+}
+
+html.platform-mac .mac-dot {
+  background: var(--ink-muted);
+  border-color: transparent;
+}
+
+html.platform-mac .btn,
+html.platform-mac .mac-btn,
+html.platform-mac .mac-toolbar-btn,
+html.platform-mac .btn-secondary {
+  background: var(--surface-elevated);
+  backdrop-filter: blur(20px) saturate(170%);
+  -webkit-backdrop-filter: blur(20px) saturate(170%);
+  border: 1px solid var(--border-hard);
+  border-radius: 9999px;
+  color: var(--ink-primary);
+  box-shadow: inset 0 1px 0 var(--bevel-light), 0 2px 8px rgba(0, 0, 0, 0.08);
+  transition: transform 120ms cubic-bezier(0.2, 0.8, 0.2, 1), background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+}
+
+html.platform-mac .btn:hover:not(:disabled),
+html.platform-mac .mac-btn:hover:not(:disabled),
+html.platform-mac .mac-toolbar-btn:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--surface-elevated) 86%, var(--signal) 14%);
+  border-color: color-mix(in oklab, var(--border-hard) 55%, var(--signal) 45%);
+  box-shadow: inset 0 1px 0 var(--bevel-light), 0 4px 12px rgba(0, 0, 0, 0.12);
+}
+
+html.platform-mac .btn:active:not(:disabled),
+html.platform-mac .mac-btn:active:not(:disabled),
+html.platform-mac .mac-toolbar-btn:active:not(:disabled) {
+  transform: scale(0.985);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.18);
+}
+
+html.platform-mac .btn-primary {
+  background: linear-gradient(180deg, color-mix(in oklab, var(--signal-btn) 82%, white 18%) 0%, var(--signal-btn) 100%);
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.28);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.36), 0 4px 14px rgba(0, 102, 219, 0.30);
+}
+
+html.platform-mac .btn-primary:hover:not(:disabled) {
+  background: linear-gradient(180deg, color-mix(in oklab, var(--signal-btn) 75%, white 25%) 0%, color-mix(in oklab, var(--signal-btn) 92%, white 8%) 100%);
+  border-color: rgba(255, 255, 255, 0.40);
+}
+
+html.platform-mac .btn-danger {
+  background: linear-gradient(180deg, #df3636 0%, #bf1f1f 100%);
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.24);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.30), 0 4px 14px rgba(191, 31, 31, 0.28);
+}
+
+html.platform-mac .btn-danger:hover:not(:disabled) {
+  background: linear-gradient(180deg, #eb4646 0%, #cf2727 100%);
+}
+
+html.platform-mac .mac-btn-engine {
+  background: color-mix(in oklab, var(--surface-elevated) 78%, var(--teal) 22%);
+  border-color: var(--teal-border);
+  color: var(--teal);
+  box-shadow: inset 0 1px 0 var(--bevel-light), 0 2px 8px rgba(0, 109, 156, 0.14);
+}
+
+html.platform-mac .mac-btn-rekordbox {
+  background: color-mix(in oklab, var(--surface-elevated) 78%, var(--crimson) 22%);
+  border-color: var(--crimson-border);
+  color: var(--crimson);
+  box-shadow: inset 0 1px 0 var(--bevel-light), 0 2px 8px rgba(196, 35, 35, 0.14);
+}
+
+html.platform-mac .mac-badge-count {
+  background: var(--crimson);
+  color: #ffffff;
+}
+
+/* Glass Form Inputs & Selects */
+html.platform-mac select,
+html.platform-mac .mac-select,
+html.platform-mac input[type="text"],
+html.platform-mac input[type="number"],
+html.platform-mac input[type="search"] {
+  background-color: var(--surface-elevated);
+  border: 1px solid var(--border-hard);
+  border-radius: var(--radius-sm);
+  color: var(--ink-primary);
+  box-shadow: inset 0 1px 0 var(--bevel-light), inset 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+
+@media (prefers-color-scheme: dark) {
+  html.platform-mac select,
+  html.platform-mac .mac-select {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='11' height='11' viewBox='0 0 24 24' fill='none' stroke='%23d4dae4' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
+  }
+}
+
+/* Liquid Glass Panels, Cards & Modals */
+html.platform-mac .control-panel,
+html.platform-mac .stat-card,
+html.platform-mac .storage-card,
+html.platform-mac .progress-panel,
+html.platform-mac .group-card,
+html.platform-mac .empty-state {
+  background: var(--surface-panel);
+  backdrop-filter: blur(26px) saturate(185%);
+  -webkit-backdrop-filter: blur(26px) saturate(185%);
+  border: 1px solid var(--border-hard);
+  border-radius: var(--radius-lg);
+  box-shadow: inset 0 1px 0 var(--bevel-light), var(--mac-glass-shadow);
+}
+
+html.platform-mac .group-title-bar {
+  background: color-mix(in oklab, var(--surface-elevated) 70%, var(--surface-recessed) 30%);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+html.platform-mac .tr-keep {
+  background: color-mix(in oklab, var(--mint) 8%, transparent);
+}
+
+html.platform-mac .tr-discard {
+  background: color-mix(in oklab, var(--crimson) 8%, transparent);
+}
+
+html.platform-mac .status-bar {
+  background: var(--surface-header);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  border-top: 1px solid var(--border-hard);
+}
+
+html.platform-mac .modal-backdrop {
+  background: rgba(12, 15, 22, 0.36);
+  backdrop-filter: blur(14px) saturate(150%);
+  -webkit-backdrop-filter: blur(14px) saturate(150%);
+}
+
+html.platform-mac .modal-dialog {
+  background: color-mix(in oklab, var(--surface-panel) 92%, var(--surface-elevated) 8%);
+  backdrop-filter: blur(36px) saturate(190%);
+  -webkit-backdrop-filter: blur(36px) saturate(190%);
+  border: 1px solid var(--border-hard);
+  border-radius: 18px;
+  box-shadow: inset 0 1px 0 var(--bevel-light), 0 28px 70px rgba(0, 0, 0, 0.34);
+}
+
+html.platform-mac .modal-header {
+  background: var(--surface-header);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+html.platform-mac .modal-footer {
+  background: var(--surface-recessed);
+  border-top: 1px solid var(--border-subtle);
+}
+
+html.platform-mac .storage-segment.audio {
+  background: linear-gradient(180deg, #3b9cff 0%, #0066db 100%);
+}
+
+html.platform-mac .storage-segment.other {
+  background: var(--ink-muted);
+}
+
+html.platform-mac .storage-segment.free {
+  background: var(--surface-recessed);
+}
+
+html.platform-mac .progress-fill {
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--signal-btn) 0,
+    var(--signal-btn) 6px,
+    var(--signal-bright) 6px,
+    var(--signal-bright) 12px
+  );
+}
+
+@media (prefers-contrast: more) {
+  html.platform-mac {
+    --surface-panel: light-dark(rgba(255, 255, 255, 0.94), rgba(24, 26, 32, 0.94));
+    --surface-elevated: light-dark(#ffffff, #252832);
+    --border-hard: light-dark(rgba(18, 22, 32, 0.42), rgba(255, 255, 255, 0.42));
+  }
+}

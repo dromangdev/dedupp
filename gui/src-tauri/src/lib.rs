@@ -743,6 +743,27 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_log::Builder::default().build())
         .manage(StudioState::new())
+        .setup(|app| {
+            if let Some(base_cfg) = app.config().app.windows.first() {
+                let mut win_config = base_cfg.clone();
+                #[cfg(target_os = "macos")]
+                {
+                    win_config.transparent = true;
+                    win_config.window_effects = Some(tauri::utils::config::WindowEffectsConfig {
+                        effects: vec![
+                            tauri::window::Effect::LiquidGlassRegular,
+                            tauri::window::Effect::UnderWindowBackground,
+                        ],
+                        state: Some(tauri::window::EffectState::FollowsWindowActiveState),
+                        radius: None,
+                        color: None,
+                        interactive: false,
+                    });
+                }
+                tauri::WebviewWindowBuilder::from_config(app.handle(), &win_config)?.build()?;
+            }
+            Ok(())
+        })
         .on_window_event(|window, event| {
             if let WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) = event {
                 let raw_paths: Vec<String> =

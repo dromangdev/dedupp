@@ -2443,13 +2443,9 @@ async function initApp() {
 function initWindowDragging() {
   const isWindows = navigator.userAgent.includes("Windows") || (navigator.platform && navigator.platform.includes("Win"));
   const isLinux = navigator.userAgent.includes("Linux") && !navigator.userAgent.includes("Android");
-  if (isWindows) {
-    document.body.classList.add("platform-windows");
-  } else if (isLinux) {
-    document.body.classList.add("platform-linux");
-  } else {
-    document.body.classList.add("platform-mac");
-  }
+  const platformCls = isWindows ? "platform-windows" : isLinux ? "platform-linux" : "platform-mac";
+  document.documentElement.classList.add(platformCls);
+  document.body.classList.add(platformCls);
 
   const topHeader = document.querySelector(".top-header");
   if (!topHeader) return;

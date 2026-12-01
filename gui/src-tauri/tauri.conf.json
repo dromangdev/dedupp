@@ -11,6 +11,7 @@
     "windows": [
       {
         "label": "main",
+        "create": false,
         "title": "Dedupp - USB DJ Suite",
         "width": 1240,
         "height": 820,

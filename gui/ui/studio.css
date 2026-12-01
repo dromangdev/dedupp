@@ -1823,3 +1823,156 @@ dialog.studio-dialog::backdrop {
     border-color: Highlight;
   }
 }
+
+/* ==========================================================================
+   macOS Native & Liquid Glass Overrides for Playlist Studio
+   ========================================================================== */
+
+html.platform-mac .workspace-tabs {
+  background: var(--surface-recessed);
+  backdrop-filter: blur(20px) saturate(170%);
+  -webkit-backdrop-filter: blur(20px) saturate(170%);
+  border: 1px solid var(--border-hard);
+  border-radius: 9999px;
+  padding: 3px;
+  box-shadow: inset 0 1px 0 var(--bevel-light);
+}
+
+html.platform-mac .ws-tab-btn {
+  border-radius: 9999px;
+  font-family: var(--font-family);
+  font-weight: 600;
+  letter-spacing: 0;
+  padding: 5px 14px;
+}
+
+html.platform-mac .ws-tab-btn[aria-selected="true"] {
+  background: var(--surface-elevated);
+  border-color: var(--border-hard);
+  box-shadow: inset 0 1px 0 var(--bevel-light), 0 2px 6px rgba(0, 0, 0, 0.10);
+}
+
+html.platform-mac .ws-tab-btn[aria-selected="true"]::after {
+  display: none;
+}
+
+html.platform-mac .studio-vfd-deck {
+  background: linear-gradient(180deg, rgba(24, 29, 38, 0.88) 0%, rgba(14, 18, 24, 0.92) 100%);
+  backdrop-filter: blur(28px) saturate(175%);
+  -webkit-backdrop-filter: blur(28px) saturate(175%);
+  border: 1px solid rgba(255, 255, 255, 0.20);
+  border-radius: 18px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), var(--mac-glass-shadow);
+}
+
+html.platform-mac .studio-card,
+html.platform-mac .studio-usb-bay,
+html.platform-mac .usb-folder-card {
+  background: var(--surface-panel);
+  backdrop-filter: blur(26px) saturate(185%);
+  -webkit-backdrop-filter: blur(26px) saturate(185%);
+  border: 1px solid var(--border-hard);
+  border-radius: var(--radius-lg);
+  box-shadow: inset 0 1px 0 var(--bevel-light), var(--mac-glass-shadow);
+}
+
+html.platform-mac .studio-pad {
+  background: var(--surface-elevated);
+  backdrop-filter: blur(18px) saturate(165%);
+  -webkit-backdrop-filter: blur(18px) saturate(165%);
+  border: 1px solid var(--border-hard);
+  border-radius: 12px;
+  box-shadow: inset 0 1px 0 var(--bevel-light), 0 2px 8px rgba(0, 0, 0, 0.07);
+}
+
+html.platform-mac .studio-pad:hover {
+  border-color: color-mix(in oklab, var(--border-hard) 50%, var(--signal) 50%);
+}
+
+html.platform-mac .studio-pad.is-selected {
+  background: color-mix(in oklab, var(--surface-elevated) 82%, var(--signal) 18%);
+  border-color: var(--signal-border);
+  box-shadow: inset 0 1px 0 var(--bevel-light), 0 4px 14px rgba(0, 102, 204, 0.16);
+}
+
+html.platform-mac .studio-pad-led {
+  background: var(--ink-muted);
+  border-color: transparent;
+}
+
+html.platform-mac .studio-pad.is-selected .studio-pad-led {
+  background: var(--mint-led);
+  box-shadow: 0 0 0 2px var(--mint-soft);
+}
+
+html.platform-mac .studio-btn-primary {
+  background: linear-gradient(180deg, color-mix(in oklab, var(--signal-btn) 82%, white 18%) 0%, var(--signal-btn) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 9999px;
+  color: #ffffff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34), 0 4px 14px rgba(0, 102, 219, 0.28);
+}
+
+html.platform-mac .studio-btn-primary:hover {
+  filter: brightness(1.06);
+}
+
+html.platform-mac .studio-play-mini {
+  background: var(--surface-elevated);
+  border: 1px solid var(--border-hard);
+  color: var(--ink-primary);
+  box-shadow: inset 0 1px 0 var(--bevel-light), 0 2px 6px rgba(0, 0, 0, 0.08);
+}
+
+html.platform-mac .studio-play-mini.active {
+  background: linear-gradient(180deg, color-mix(in oklab, var(--signal-btn) 82%, white 18%) 0%, var(--signal-btn) 100%);
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+html.platform-mac .studio-dropzone {
+  background: color-mix(in oklab, var(--surface-recessed) 65%, transparent);
+  border: 1.5px dashed var(--signal-border);
+  border-radius: var(--radius-md);
+}
+
+html.platform-mac .studio-dropzone:hover,
+html.platform-mac .studio-dropzone.is-dragover {
+  background: var(--signal-soft);
+  border-color: var(--signal);
+}
+
+html.platform-mac dialog.studio-dialog {
+  background: color-mix(in oklab, var(--surface-panel) 92%, var(--surface-elevated) 8%);
+  backdrop-filter: blur(36px) saturate(190%);
+  -webkit-backdrop-filter: blur(36px) saturate(190%);
+  border: 1px solid var(--border-hard);
+  border-radius: 18px;
+  box-shadow: inset 0 1px 0 var(--bevel-light), 0 28px 70px rgba(0, 0, 0, 0.34);
+}
+
+html.platform-mac dialog.studio-dialog::backdrop {
+  background: rgba(12, 15, 22, 0.36);
+  backdrop-filter: blur(14px) saturate(150%);
+  -webkit-backdrop-filter: blur(14px) saturate(150%);
+}
+
+html.platform-mac .studio-dialog-head {
+  background: var(--surface-header);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+html.platform-mac .studio-dialog-foot {
+  background: var(--surface-recessed);
+  border-top: 1px solid var(--border-subtle);
+}
+
+html.platform-mac .studio-toast {
+  background: var(--surface-elevated);
+  backdrop-filter: blur(26px) saturate(185%);
+  -webkit-backdrop-filter: blur(26px) saturate(185%);
+  border: 1px solid var(--border-hard);
+  border-radius: 12px;
+  color: var(--ink-primary);
+  box-shadow: inset 0 1px 0 var(--bevel-light), 0 12px 32px rgba(0, 0, 0, 0.20);
+}
