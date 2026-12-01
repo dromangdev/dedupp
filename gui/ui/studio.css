@@ -452,6 +452,18 @@
   color: #ffffff;
 }
 
+.vfd-btn-keylock.active {
+  background: var(--signal);
+  border-color: var(--signal);
+  color: #ffffff;
+}
+
+.vfd-btn-loop.active {
+  background: var(--amber);
+  border-color: var(--amber);
+  color: #ffffff;
+}
+
 .vfd-zoom-group {
   margin-left: auto;
   display: inline-flex;
@@ -524,6 +536,41 @@
   min-block-size: 20px;
   padding: 1px 6px;
   font-size: 10px;
+}
+
+.vfd-dsp-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(44px, 1fr));
+  gap: 5px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.vfd-dsp-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  color: var(--ink-tertiary);
+}
+
+.vfd-dsp-col input[type="range"] {
+  inline-size: 100%;
+  accent-color: var(--signal);
+}
+
+.vfd-output-row {
+  padding-top: 2px;
+}
+
+.vfd-output-select {
+  inline-size: 100%;
+  min-block-size: 24px !important;
+  padding: 2px 24px 2px 7px !important;
+  font-size: 10.5px !important;
 }
 
 /* Hot Cue Dock inside Preview Deck */
@@ -1950,6 +1997,18 @@ html.platform-mac .vfd-btn-play.playing {
 html.platform-mac .vfd-btn-automix.active {
   background: var(--mint);
   border-color: var(--mint-border);
+  color: #ffffff;
+}
+
+html.platform-mac .vfd-btn-keylock.active {
+  background: var(--signal);
+  border-color: var(--signal-border);
+  color: #ffffff;
+}
+
+html.platform-mac .vfd-btn-loop.active {
+  background: var(--amber);
+  border-color: var(--amber-border);
   color: #ffffff;
 }
 

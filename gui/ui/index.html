@@ -357,6 +357,8 @@
               <button type="button" id="vfd-btn-fwd15" class="vfd-btn" title="Avanzar 15s (+15s)">+15s</button>
               <button type="button" id="vfd-btn-next" class="vfd-btn" title="Siguiente pista">⏭</button>
               <button type="button" id="vfd-btn-automix" class="vfd-btn vfd-btn-automix" aria-pressed="false" title="Continuar automáticamente con la siguiente pista al terminar">Auto-Mix</button>
+              <button type="button" id="vfd-btn-keylock" class="vfd-btn vfd-btn-keylock" aria-pressed="false" title="Key Lock (Master Tempo: mantiene la tonalidad al cambiar Pitch)">KEY LOCK</button>
+              <button type="button" id="vfd-btn-loop" class="vfd-btn vfd-btn-loop" aria-pressed="false" title="Bucle de 4 tiempos en el cursor actual">LOOP 4B</button>
               <div class="vfd-zoom-group" id="vfd-zoom-group" role="group" aria-label="Zoom de forma de onda">
                 <span class="vfd-zoom-tag">ZOOM</span>
                 <button type="button" class="vfd-btn vfd-zoom-btn active" data-wave-zoom="1" aria-pressed="true">1×</button>
@@ -380,6 +382,29 @@
               <label for="vfd-volume-slider">VOL</label>
               <input type="range" id="vfd-volume-slider" min="0" max="100" step="1" value="90" aria-label="Volumen de preescucha %" />
               <span id="vfd-volume-val">90%</span>
+            </div>
+            <div class="vfd-dsp-strip" title="Doble clic en cualquier deslizador para restablecer">
+              <label class="vfd-dsp-col">
+                <span>LOW</span>
+                <input type="range" id="vfd-eq-low" min="0" max="1.5" step="0.02" value="1" aria-label="Ecualizador graves" />
+              </label>
+              <label class="vfd-dsp-col">
+                <span>MID</span>
+                <input type="range" id="vfd-eq-mid" min="0" max="1.5" step="0.02" value="1" aria-label="Ecualizador medios" />
+              </label>
+              <label class="vfd-dsp-col">
+                <span>HI</span>
+                <input type="range" id="vfd-eq-high" min="0" max="1.5" step="0.02" value="1" aria-label="Ecualizador agudos" />
+              </label>
+              <label class="vfd-dsp-col">
+                <span>FILT</span>
+                <input type="range" id="vfd-filter-slider" min="-1" max="1" step="0.02" value="0" aria-label="Filtro paso bajo / paso alto" />
+              </label>
+            </div>
+            <div class="vfd-output-row">
+              <select id="vfd-output-select" class="mac-select vfd-output-select" aria-label="Salida de audio nativa">
+                <option value="">Salida del sistema (CoreAudio/Audio)</option>
+              </select>
             </div>
           </div>
 

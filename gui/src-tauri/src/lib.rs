@@ -20,8 +20,9 @@ use studio_commands::{
     analyze_studio_export_cmd, analyze_usb_to_usb_transfer_cmd, check_studio_running_apps_cmd,
     execute_studio_export_cmd, execute_usb_to_usb_transfer_cmd, export_standalone_playlist_cmd,
     get_track_preview_data_cmd, import_studio_playlist_cmd, inspect_local_audio_files_cmd,
-    pick_audio_files_cmd, pick_playlist_file_cmd, pick_usb_directory_cmd, scan_usb_studio_cmd,
-    StudioState,
+    pick_audio_files_cmd, pick_playlist_file_cmd, pick_usb_directory_cmd, player_get_status_cmd,
+    player_list_outputs_cmd, player_load_track_cmd, player_seek_cmd, player_set_output_device_cmd,
+    player_set_params_cmd, player_set_playing_cmd, scan_usb_studio_cmd, StudioState,
 };
 use tauri::{DragDropEvent, Emitter, WindowEvent};
 
@@ -800,6 +801,13 @@ pub fn run() {
             analyze_usb_to_usb_transfer_cmd,
             execute_usb_to_usb_transfer_cmd,
             pick_usb_directory_cmd,
+            player_list_outputs_cmd,
+            player_set_output_device_cmd,
+            player_load_track_cmd,
+            player_set_playing_cmd,
+            player_seek_cmd,
+            player_set_params_cmd,
+            player_get_status_cmd,
             get_track_preview_data_cmd,
             export_standalone_playlist_cmd,
             check_studio_running_apps_cmd

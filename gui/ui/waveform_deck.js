@@ -50,6 +50,24 @@ export class WaveformDeckController {
     this.rafId = null;
     this.reelAngle = 0;
 
+    // Native CoreAudio/CPAL engine state (auto-fallback to HTML5 <audio> if unavailable)
+    this.nativeMode = false;
+    this.nativeCurrentSec = 0;
+    this.nativeDurationSec = 0;
+    this.nativeVuBands = new Array(12).fill(0);
+    this.volume = 0.9;
+    this.keyLock = false;
+    this.eqLow = 1.0;
+    this.eqMid = 1.0;
+    this.eqHigh = 1.0;
+    this.filter = 0.0;
+    this.loopActive = false;
+    this.loopStartSec = 0;
+    this.loopEndSec = 0;
+    this._statusInFlight = false;
+    this._lastStatusPollMs = 0;
+    this._lastTickMs = 0;
+
     this.els = {};
     this._bound = false;
   }
@@ -71,6 +89,13 @@ export class WaveformDeckController {
       pitchReset: document.getElementById('vfd-pitch-reset'),
       volSlider: document.getElementById('vfd-volume-slider'),
       volReadout: document.getElementById('vfd-volume-val'),
+      keyLockBtn: document.getElementById('vfd-btn-keylock'),
+      loopBtn: document.getElementById('vfd-btn-loop'),
+      eqLowSlider: document.getElementById('vfd-eq-low'),
+      eqMidSlider: document.getElementById('vfd-eq-mid'),
+      eqHighSlider: document.getElementById('vfd-eq-high'),
+      filterSlider: document.getElementById('vfd-filter-slider'),
+      outputSelect: document.getElementById('vfd-output-select'),
       playBtn: document.getElementById('vfd-btn-play'),
       prevBtn: document.getElementById('vfd-btn-prev'),
       nextBtn: document.getElementById('vfd-btn-next'),
@@ -127,9 +152,50 @@ export class WaveformDeckController {
 
     this.els.volSlider?.addEventListener('input', (e) => {
       const pct = Math.max(0, Math.min(100, Number(e.target.value) || 0));
-      this.audio.volume = pct / 100;
+      this.volume = pct / 100;
+      this.audio.volume = this.volume;
       if (this.els.volReadout) this.els.volReadout.textContent = `${Math.round(pct)}%`;
+      this.syncNativeParams();
     });
+
+    this.els.keyLockBtn?.addEventListener('click', () => {
+      this.keyLock = !this.keyLock;
+      this.audio.preservesPitch = this.keyLock;
+      this.els.keyLockBtn?.setAttribute('aria-pressed', String(this.keyLock));
+      this.els.keyLockBtn?.classList.toggle('active', this.keyLock);
+      this.syncNativeParams();
+    });
+
+    this.els.loopBtn?.addEventListener('click', () => {
+      this.toggleFourBeatLoop();
+    });
+
+    const bindDspRange = (el, defaultVal, setter) => {
+      if (!el) return;
+      el.addEventListener('input', (e) => {
+        setter(Number(e.target.value));
+        this.syncNativeParams();
+      });
+      el.addEventListener('dblclick', () => {
+        el.value = String(defaultVal);
+        setter(defaultVal);
+        this.syncNativeParams();
+      });
+    };
+    bindDspRange(this.els.eqLowSlider, 1.0, (v) => { this.eqLow = v; });
+    bindDspRange(this.els.eqMidSlider, 1.0, (v) => { this.eqMid = v; });
+    bindDspRange(this.els.eqHighSlider, 1.0, (v) => { this.eqHigh = v; });
+    bindDspRange(this.els.filterSlider, 0.0, (v) => { this.filter = v; });
+
+    this.els.outputSelect?.addEventListener('change', async () => {
+      const id = this.els.outputSelect.value || null;
+      try {
+        await this.invoke('player_set_output_device_cmd', { deviceId: id });
+      } catch {
+        // Fallback silently if device cannot be switched
+      }
+    });
+    this.refreshOutputDevices();
 
     this.mountCueUi();
 
@@ -224,15 +290,13 @@ export class WaveformDeckController {
 
       this.els.waveCanvas.addEventListener('click', (e) => {
         if (this.justDraggedCue) return;
-        if (!this.audio.src) return;
+        if (!this.nativeMode && !this.audio.src) return;
         const rect = this.els.waveCanvas.getBoundingClientRect();
         const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
         const y = e.clientY - rect.top;
         const dur = this.getTrackDurationSec();
         if (dur > 0) {
-          this.audio.currentTime = this.xRatioToTrackSec(ratio, y, dur);
-          this.updateTimeLabels();
-          this.drawWaveform();
+          this.seekToSec(this.xRatioToTrackSec(ratio, y, dur));
         }
       });
     }
@@ -275,11 +339,94 @@ export class WaveformDeckController {
     this.syncCuePads();
   }
 
+  getCurrentTimeSec() {
+    if (this.nativeMode) {
+      return Math.max(0, this.nativeCurrentSec || 0);
+    }
+    return this.audio.currentTime || 0;
+  }
+
   getTrackDurationSec() {
+    if (this.nativeMode && this.nativeDurationSec > 0) {
+      return this.nativeDurationSec;
+    }
     if (Number.isFinite(this.audio.duration) && this.audio.duration > 0) {
       return this.audio.duration;
     }
     return this.currentTrack?.durationSec || 0;
+  }
+
+  async refreshOutputDevices() {
+    const sel = this.els.outputSelect;
+    if (!sel) return;
+    try {
+      const devices = await this.invoke('player_list_outputs_cmd');
+      if (!Array.isArray(devices) || !devices.length) return;
+      sel.innerHTML = '';
+      for (const dev of devices) {
+        const opt = document.createElement('option');
+        opt.value = dev.id;
+        opt.textContent = dev.isDefault ? `🔊 ${dev.name} (Predet.)` : `🎧 ${dev.name}`;
+        if (dev.isDefault) opt.selected = true;
+        sel.appendChild(opt);
+      }
+    } catch {
+      // Keep default fallback option if native enumeration isn't available
+    }
+  }
+
+  syncNativeParams() {
+    if (!this.nativeMode) return;
+    this.invoke('player_set_params_cmd', {
+      params: {
+        volume: this.volume,
+        pitchPct: this.pitchPct,
+        keyLock: this.keyLock,
+        eqLow: this.eqLow,
+        eqMid: this.eqMid,
+        eqHigh: this.eqHigh,
+        filter: this.filter,
+        loopActive: this.loopActive,
+        loopStartSec: this.loopStartSec,
+        loopEndSec: this.loopEndSec,
+      },
+    }).catch(() => {});
+  }
+
+  toggleFourBeatLoop() {
+    if (!this.currentTrack) return;
+    if (this.loopActive) {
+      this.loopActive = false;
+      this.els.loopBtn?.classList.remove('active');
+      this.els.loopBtn?.setAttribute('aria-pressed', 'false');
+      this.syncNativeParams();
+      this.drawWaveform();
+      return;
+    }
+    const bpm = this.currentTrack.bpm > 0 ? this.currentTrack.bpm : 124;
+    const loopLen = (60 / bpm) * 4;
+    const cur = this.getCurrentTimeSec();
+    const dur = this.getTrackDurationSec();
+    this.loopStartSec = cur;
+    this.loopEndSec = dur > 0 ? Math.min(dur, cur + loopLen) : cur + loopLen;
+    this.loopActive = this.loopEndSec > this.loopStartSec + 0.1;
+    this.els.loopBtn?.classList.toggle('active', this.loopActive);
+    this.els.loopBtn?.setAttribute('aria-pressed', String(this.loopActive));
+    this.syncNativeParams();
+    this.drawWaveform();
+  }
+
+  seekToSec(sec) {
+    const dur = this.getTrackDurationSec();
+    const target = dur > 0 ? Math.max(0, Math.min(dur, sec)) : Math.max(0, sec);
+    if (this.nativeMode) {
+      this.nativeCurrentSec = target;
+      this.invoke('player_seek_cmd', { positionSec: target }).catch(() => {});
+    } else if (this.audio.src) {
+      this.audio.currentTime = target;
+    }
+    this.updateTimeLabels();
+    this.drawWaveform();
   }
 
   ensureCueArray(track = this.currentTrack) {
@@ -313,7 +460,7 @@ export class WaveformDeckController {
         break;
       }
     }
-    const pos = Math.max(0, Math.round((this.audio.currentTime || 0) * 1000) / 1000);
+    const pos = Math.max(0, Math.round(this.getCurrentTimeSec() * 1000) / 1000);
     this.setCue(target, pos);
   }
 
@@ -323,14 +470,10 @@ export class WaveformDeckController {
     if (existing) {
       const dur = this.getTrackDurationSec();
       const targetSec = dur > 0 ? Math.min(dur, Math.max(0, existing.positionSec)) : Math.max(0, existing.positionSec);
-      if (this.audio.src) {
-        this.audio.currentTime = targetSec;
-        this.updateTimeLabels();
-        this.drawWaveform();
-      }
+      this.seekToSec(targetSec);
       return;
     }
-    const pos = Math.max(0, Math.round((this.audio.currentTime || 0) * 1000) / 1000);
+    const pos = Math.max(0, Math.round(this.getCurrentTimeSec() * 1000) / 1000);
     this.setCue(slot, pos);
   }
 
@@ -408,7 +551,7 @@ export class WaveformDeckController {
       return { startSec: 0, endSec: dur || 0, spanSec: dur || 0 };
     }
     const spanSec = dur / this.zoom;
-    const cur = this.audio.currentTime || 0;
+    const cur = this.getCurrentTimeSec();
     const startSec = Math.max(0, Math.min(dur - spanSec, cur - spanSec * 0.35));
     return { startSec, endSec: startSec + spanSec, spanSec };
   }
@@ -560,19 +703,19 @@ export class WaveformDeckController {
       const cue = this.editingCueSlot !== null ? this.getCue(this.editingCueSlot) : null;
       if (!cue) return;
       this.updateCue(cue.slot, { positionSec: Math.max(0, cue.positionSec - 0.05) });
-      if (this.audio.src) this.audio.currentTime = cue.positionSec;
+      this.seekToSec(cue.positionSec);
     });
 
     this.els.cueNudgeFwd?.addEventListener('click', () => {
       const cue = this.editingCueSlot !== null ? this.getCue(this.editingCueSlot) : null;
       if (!cue) return;
       this.updateCue(cue.slot, { positionSec: cue.positionSec + 0.05 });
-      if (this.audio.src) this.audio.currentTime = cue.positionSec;
+      this.seekToSec(cue.positionSec);
     });
 
     this.els.cueSnap?.addEventListener('click', () => {
       if (this.editingCueSlot === null) return;
-      this.updateCue(this.editingCueSlot, { positionSec: this.audio.currentTime || 0 });
+      this.updateCue(this.editingCueSlot, { positionSec: this.getCurrentTimeSec() });
       this.syncCueEditor();
     });
 
@@ -681,11 +824,13 @@ export class WaveformDeckController {
     this.pitchPct = Math.max(-10, Math.min(10, Number(pct) || 0));
     const rate = 1 + this.pitchPct / 100;
     this.audio.playbackRate = rate;
+    this.audio.preservesPitch = this.keyLock;
     if (this.els.pitchSlider) this.els.pitchSlider.value = String(this.pitchPct);
     if (this.els.pitchReadout) {
       const sign = this.pitchPct > 0 ? '+' : '';
       this.els.pitchReadout.textContent = `${sign}${this.pitchPct.toFixed(1)}%`;
     }
+    this.syncNativeParams();
     this.updateTrackReadouts();
   }
 
@@ -693,31 +838,63 @@ export class WaveformDeckController {
     if (!track) return;
     if (!Array.isArray(track.cuePoints)) track.cuePoints = [];
     this.currentTrack = track;
+    this.loopActive = false;
+    this.els.loopBtn?.classList.remove('active');
+    this.els.loopBtn?.setAttribute('aria-pressed', 'false');
     this.closeCueEditor();
     this.onTrackChange(track);
     this.updateTrackReadouts();
     this.syncCuePads();
 
     try {
-      const preview = await this.invoke('get_track_preview_data_cmd', {
+      const previewReq = this.invoke('get_track_preview_data_cmd', {
         trackId: track.id,
         localPath: track.localPath || null,
         usbRoot: this.getUsbRoot() || null,
         usbRelativePath: track.usbRelativePath || null,
       });
+      const nativeReq = this.invoke('player_load_track_cmd', {
+        trackId: track.id,
+        localPath: track.localPath || null,
+        usbRoot: this.getUsbRoot() || null,
+        usbRelativePath: track.usbRelativePath || null,
+        autoPlay,
+      });
 
+      const [previewRes, nativeRes] = await Promise.allSettled([previewReq, nativeReq]);
       if (this.currentTrack?.id !== track.id) return; // superseded
-      this.peaks = Array.isArray(preview.peaks) && preview.peaks.length ? preview.peaks : new Array(128).fill(0.25);
-      this.waveform = preview.waveform && Array.isArray(preview.waveform.peaks) ? preview.waveform : null;
-      this.artworkDataUrl = preview.artworkDataUrl || track.artworkDataUrl || null;
-      this.updateArtwork();
 
-      if (preview.streamUrl) {
-        const wasPlaying = autoPlay;
+      const preview = previewRes.status === 'fulfilled' ? previewRes.value : null;
+      if (preview) {
+        this.peaks = Array.isArray(preview.peaks) && preview.peaks.length ? preview.peaks : new Array(128).fill(0.25);
+        this.waveform = preview.waveform && Array.isArray(preview.waveform.peaks) ? preview.waveform : null;
+        this.artworkDataUrl = preview.artworkDataUrl || track.artworkDataUrl || null;
+        if ((!track.bpm || track.bpm <= 0) && preview.waveform?.detectedBpm > 0) {
+          track.bpm = preview.waveform.detectedBpm;
+        }
+        this.updateTrackReadouts();
+        this.updateArtwork();
+      }
+
+      const nativeStatus = nativeRes.status === 'fulfilled' ? nativeRes.value : null;
+      if (nativeStatus && nativeStatus.available) {
+        this.nativeMode = true;
+        this.nativeCurrentSec = nativeStatus.currentSec || 0;
+        this.nativeDurationSec = nativeStatus.durationSec || preview?.durationSec || track.durationSec || 0;
+        this.audio.pause();
+        this.audio.removeAttribute('src');
+        this.syncNativeParams();
+        this.isPlaying = Boolean(nativeStatus.isPlaying);
+        this.syncPlayUi();
+        this.updateTimeLabels();
+        if (this.isPlaying) this.startLoop();
+      } else if (preview?.streamUrl) {
+        this.nativeMode = false;
         this.audio.pause();
         this.audio.src = preview.streamUrl;
         this.audio.playbackRate = 1 + this.pitchPct / 100;
-        if (wasPlaying) {
+        this.audio.preservesPitch = this.keyLock;
+        if (autoPlay) {
           this.ensureAudioAnalyser();
           if (this.audioCtx?.state === 'suspended') {
             await this.audioCtx.resume().catch(() => {});
@@ -725,6 +902,7 @@ export class WaveformDeckController {
           await this.audio.play().catch(() => {});
         }
       } else {
+        this.nativeMode = false;
         this.audio.removeAttribute('src');
         this.audio.load();
       }
@@ -740,6 +918,23 @@ export class WaveformDeckController {
       if (list.length > 0) this.loadTrack(list[0], true);
       return;
     }
+    if (this.nativeMode) {
+      const next = !this.isPlaying;
+      this.isPlaying = next;
+      this.syncPlayUi();
+      this.invoke('player_set_playing_cmd', { playing: next })
+        .then((st) => {
+          if (st) {
+            this.nativeCurrentSec = st.currentSec || 0;
+            this.nativeDurationSec = st.durationSec || this.nativeDurationSec;
+            this.isPlaying = Boolean(st.isPlaying);
+            this.syncPlayUi();
+          }
+        })
+        .catch(() => {});
+      if (next) this.startLoop();
+      return;
+    }
     if (!this.audio.src) return;
     if (this.audio.paused) {
       this.ensureAudioAnalyser();
@@ -753,12 +948,10 @@ export class WaveformDeckController {
   }
 
   seekDelta(sec) {
-    if (!this.audio.src) return;
-    const dur = this.audio.duration || this.currentTrack?.durationSec || 0;
-    const next = Math.max(0, Math.min(dur || Infinity, (this.audio.currentTime || 0) + sec));
-    this.audio.currentTime = next;
-    this.updateTimeLabels();
-    this.drawWaveform();
+    if (!this.nativeMode && !this.audio.src) return;
+    const dur = this.getTrackDurationSec();
+    const next = Math.max(0, Math.min(dur || Infinity, this.getCurrentTimeSec() + sec));
+    this.seekToSec(next);
   }
 
   stepTrack(delta, forcePlay = false) {
@@ -770,6 +963,9 @@ export class WaveformDeckController {
   }
 
   stop() {
+    if (this.nativeMode) {
+      this.invoke('player_set_playing_cmd', { playing: false }).catch(() => {});
+    }
     this.audio.pause();
     this.isPlaying = false;
     if (this.rafId) {
@@ -821,23 +1017,58 @@ export class WaveformDeckController {
   }
 
   updateTimeLabels() {
-    const cur = this.audio.currentTime || 0;
-    const dur = Number.isFinite(this.audio.duration) && this.audio.duration > 0
-      ? this.audio.duration
-      : (this.currentTrack?.durationSec || 0);
+    const cur = this.getCurrentTimeSec();
+    const dur = this.getTrackDurationSec();
     if (this.els.elapsed) this.els.elapsed.textContent = formatTime(cur);
     if (this.els.total) this.els.total.textContent = formatTime(dur);
   }
 
   startLoop() {
     if (this.rafId) return;
-    const tick = () => {
+    this._lastTickMs = performance.now();
+    const tick = (now) => {
       if (!this.isPlaying) {
         this.rafId = null;
         this.drawVuIdle();
         this.drawWaveform();
         return;
       }
+
+      const dtSec = Math.min(0.1, Math.max(0, (now - this._lastTickMs) / 1000));
+      this._lastTickMs = now;
+
+      if (this.nativeMode) {
+        const effRate = 1 + this.pitchPct / 100;
+        this.nativeCurrentSec += dtSec * effRate;
+        if (this.loopActive && this.loopEndSec > this.loopStartSec && this.nativeCurrentSec >= this.loopEndSec) {
+          this.nativeCurrentSec = this.loopStartSec;
+        }
+        this.updateTimeLabels();
+
+        if (!this._statusInFlight && now - this._lastStatusPollMs >= 35) {
+          this._statusInFlight = true;
+          this._lastStatusPollMs = now;
+          this.invoke('player_get_status_cmd')
+            .then((st) => {
+              if (!st) return;
+              if (this.currentTrack && st.trackId === this.currentTrack.id) {
+                this.nativeCurrentSec = st.currentSec || 0;
+                if (st.durationSec > 0) this.nativeDurationSec = st.durationSec;
+                if (Array.isArray(st.vuBands)) this.nativeVuBands = st.vuBands;
+                if (st.ended) {
+                  this.isPlaying = false;
+                  this.syncPlayUi();
+                  if (this.autoMix) this.stepTrack(1, true);
+                }
+              }
+            })
+            .catch(() => {})
+            .finally(() => {
+              this._statusInFlight = false;
+            });
+        }
+      }
+
       this.reelAngle = (this.reelAngle + 2.4 * (1 + this.pitchPct / 100)) % 360;
       if (this.els.reelLeft) this.els.reelLeft.style.transform = `rotate(${this.reelAngle}deg)`;
       if (this.els.reelRight) this.els.reelRight.style.transform = `rotate(${this.reelAngle}deg)`;
@@ -964,7 +1195,7 @@ export class WaveformDeckController {
 
     const isDark = this.isDarkCanvas();
     const dur = this.getTrackDurationSec();
-    const curSec = this.audio.currentTime || 0;
+    const curSec = this.getCurrentTimeSec();
     const { startSec, endSec, spanSec } = this.getVisibleWindow(dur || 180);
     const topBandH = 18;
     const waveTop = topBandH + 2;
@@ -1098,7 +1329,19 @@ export class WaveformDeckController {
       }
     }
 
-    // 3. Hot Cue Markers + Flags
+    // 3. Active 4-Beat Loop Highlight + Hot Cue Markers + Flags
+    if (dur > 0 && this.loopActive && this.loopEndSec > this.loopStartSec) {
+      const lx0 = Math.max(0, Math.min(w, ((this.loopStartSec - startSec) / spanSec) * w));
+      const lx1 = Math.max(0, Math.min(w, ((this.loopEndSec - startSec) / spanSec) * w));
+      if (lx1 > lx0) {
+        ctx.fillStyle = isDark ? 'rgba(251, 191, 36, 0.16)' : 'rgba(217, 119, 6, 0.16)';
+        ctx.fillRect(lx0, waveTop, lx1 - lx0, waveH);
+        ctx.strokeStyle = isDark ? 'rgba(251, 191, 36, 0.72)' : 'rgba(217, 119, 6, 0.78)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(lx0 + 0.5, waveTop + 0.5, Math.max(1, lx1 - lx0 - 1), waveH - 1);
+      }
+    }
+
     if (dur > 0 && this.currentTrack && Array.isArray(this.currentTrack.cuePoints)) {
       const sorted = [...this.currentTrack.cuePoints].sort((a, b) => a.slot - b.slot);
       ctx.font = 'bold 9px ui-monospace, monospace';
@@ -1224,7 +1467,9 @@ export class WaveformDeckController {
     ctx.clearRect(0, 0, w, h);
 
     let hasLive = false;
-    if (this.analyser && this.freqData) {
+    if (this.nativeMode && Array.isArray(this.nativeVuBands)) {
+      hasLive = this.nativeVuBands.some((v) => v > 0.005);
+    } else if (this.analyser && this.freqData) {
       this.analyser.getByteFrequencyData(this.freqData);
       hasLive = this.freqData.some((v) => v > 0);
     }
@@ -1234,13 +1479,15 @@ export class WaveformDeckController {
     const nowSec = performance.now() / 1000;
     for (let i = 0; i < bars; i++) {
       let val = 0.25;
-      if (hasLive) {
+      if (this.nativeMode && hasLive) {
+        val = Math.min(1, Math.max(0.06, (this.nativeVuBands[i] || 0) * 1.6));
+      } else if (hasLive && this.freqData) {
         const bin = Math.min(this.freqData.length - 1, Math.floor((i / bars) * (this.freqData.length * 0.75)));
         val = this.freqData[bin] / 255;
       } else {
         // Fallback animated energy pulse synced to peak index
-        const dur = this.audio.duration || this.currentTrack?.durationSec || 180;
-        const pIdx = Math.floor(((this.audio.currentTime || 0) / Math.max(1, dur)) * this.peaks.length) % this.peaks.length;
+        const dur = this.getTrackDurationSec() || 180;
+        const pIdx = Math.floor((this.getCurrentTimeSec() / Math.max(1, dur)) * this.peaks.length) % this.peaks.length;
         const base = this.peaks[pIdx] || 0.5;
         val = Math.min(1, Math.max(0.12, base * (0.55 + 0.45 * Math.sin(nowSec * 9 + i * 0.7))));
       }

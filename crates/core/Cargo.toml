@@ -17,6 +17,7 @@ log.workspace = true
 lofty.workspace = true
 trash.workspace = true
 symphonia = { version = "0.6.1", default-features = false, features = ["all", "opt-simd"] }
+cpal = "0.18.2"
 dj-libraries = { path = "../dj-libraries" }
 
 [target.'cfg(unix)'.dependencies]

@@ -590,6 +590,8 @@ pub struct WaveformData {
     pub low: Vec<u8>,
     pub mid: Vec<u8>,
     pub high: Vec<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detected_bpm: Option<f64>,
 }
 
 #[derive(Default, Clone, Copy)]
@@ -764,7 +766,62 @@ fn decode_waveform_symphonia(path: &Path, target_bins: usize) -> Option<Waveform
         }
     }
 
-    Some(finalize_buckets(&out_buckets))
+    let chunk_hz = sr as f64 / chunk_frames as f64;
+    let detected_bpm = estimate_bpm_from_chunks(&chunks, chunk_hz);
+    let mut out = finalize_buckets(&out_buckets);
+    out.detected_bpm = detected_bpm;
+    Some(out)
+}
+
+fn estimate_bpm_from_chunks(chunks: &[BandBucket], chunk_hz: f64) -> Option<f64> {
+    if chunks.len() < (chunk_hz * 10.0) as usize || chunk_hz <= 20.0 {
+        return None;
+    }
+    // Use middle window (up to 90s) to avoid silent intros/outros
+    let max_win = (chunk_hz * 90.0) as usize;
+    let start = if chunks.len() > max_win { (chunks.len() - max_win) / 2 } else { 0 };
+    let slice = &chunks[start..(start + max_win).min(chunks.len())];
+
+    let mut onset = Vec::with_capacity(slice.len());
+    let mut prev = 0.0f64;
+    for b in slice {
+        let e = if b.count > 0 {
+            ((b.low_sq + 0.35 * b.mid_sq) / b.count as f64).sqrt()
+        } else {
+            0.0
+        };
+        onset.push((e - prev).max(0.0));
+        prev = e;
+    }
+
+    let mut best_bpm = 0.0f64;
+    let mut best_score = 0.0f64;
+    let mut bpm = 78.0f64;
+    while bpm <= 165.0 {
+        let lag_f = (60.0 * chunk_hz) / bpm;
+        let lag = lag_f.round() as usize;
+        if lag > 4 && lag < onset.len() / 2 {
+            let mut sum = 0.0f64;
+            let count = onset.len() - lag;
+            for i in 0..count {
+                sum += onset[i] * onset[i + lag];
+            }
+            // Slight perceptual prior favoring DJ 110..145 BPM over half/double tempo ambiguity
+            let prior = if (105.0..=148.0).contains(&bpm) { 1.06 } else { 1.0 };
+            let score = (sum / count as f64) * prior;
+            if score > best_score {
+                best_score = score;
+                best_bpm = bpm;
+            }
+        }
+        bpm += 0.5;
+    }
+
+    if best_bpm > 0.0 && best_score > 1e-6 {
+        Some((best_bpm * 10.0).round() / 10.0)
+    } else {
+        None
+    }
 }
 
 fn finalize_buckets(buckets: &[BandBucket]) -> WaveformData {
@@ -848,6 +905,7 @@ fn finalize_buckets(buckets: &[BandBucket]) -> WaveformData {
         low,
         mid,
         high,
+        detected_bpm: None,
     }
 }
 
@@ -863,6 +921,7 @@ fn fallback_waveform_data(path: &Path, target_bins: usize) -> WaveformData {
         low,
         mid,
         high,
+        detected_bpm: None,
     }
 }
 

@@ -7,6 +7,9 @@ use std::sync::{Arc, RwLock};
 use std::thread;
 
 use dedupp_core::audio::{compute_waveform_data, read_extended_audio_tags, WaveformData};
+use dedupp_core::player::{
+    AudioOutputDeviceInfo, NativeAudioPlayer, PlayerParams, PlayerStatus,
+};
 use dedupp_core::studio::{
     analyze_studio_export, analyze_usb_to_usb_transfer, collect_local_audio_tracks,
     execute_studio_export, execute_usb_to_usb_transfer, export_standalone_playlist,
@@ -129,6 +132,7 @@ impl AudioStreamServer {
 
 pub struct StudioState {
     pub audio_server: AudioStreamServer,
+    pub native_player: NativeAudioPlayer,
 }
 
 impl Default for StudioState {
@@ -141,6 +145,7 @@ impl StudioState {
     pub fn new() -> Self {
         Self {
             audio_server: AudioStreamServer::start(),
+            native_player: NativeAudioPlayer::start(),
         }
     }
 }
@@ -511,15 +516,12 @@ pub async fn pick_usb_directory_cmd(title: Option<String>) -> Option<String> {
     .flatten()
 }
 
-#[tauri::command]
-pub async fn get_track_preview_data_cmd(
-    track_id: String,
+fn resolve_track_abs_path(
     local_path: Option<String>,
     usb_root: Option<String>,
     usb_relative_path: Option<String>,
-    state: State<'_, StudioState>,
-) -> Result<TrackPreviewPayload, String> {
-    let resolved = local_path
+) -> Option<PathBuf> {
+    local_path
         .map(PathBuf::from)
         .filter(|p| p.is_file())
         .or_else(|| {
@@ -528,7 +530,74 @@ pub async fn get_track_preview_data_cmd(
                     .map(|rel| Path::new(&r).join(ensure_usb_relative_path(&rel)))
                     .filter(|p| p.is_file())
             })
-        });
+        })
+}
+
+#[tauri::command]
+pub fn player_list_outputs_cmd() -> Vec<AudioOutputDeviceInfo> {
+    NativeAudioPlayer::list_output_devices()
+}
+
+#[tauri::command]
+pub fn player_set_output_device_cmd(
+    device_id: Option<String>,
+    state: State<'_, StudioState>,
+) -> Result<String, String> {
+    state.native_player.set_output_device(device_id)
+}
+
+#[tauri::command]
+pub async fn player_load_track_cmd(
+    track_id: String,
+    local_path: Option<String>,
+    usb_root: Option<String>,
+    usb_relative_path: Option<String>,
+    auto_play: bool,
+    state: State<'_, StudioState>,
+) -> Result<PlayerStatus, String> {
+    let abs_path = resolve_track_abs_path(local_path, usb_root, usb_relative_path)
+        .ok_or_else(|| "Archivo de audio no encontrado en disco".to_string())?;
+    let player_ref = &state.native_player;
+    let decoded = tauri::async_runtime::spawn_blocking(move || {
+        dedupp_core::player::decode_audio_pcm_for_player(&abs_path)
+    })
+    .await
+    .map_err(|e| format!("Error decodificando pista: {e}"))??;
+    player_ref.load_decoded_pcm(track_id, decoded, auto_play);
+    Ok(player_ref.status())
+}
+
+#[tauri::command]
+pub fn player_set_playing_cmd(playing: bool, state: State<'_, StudioState>) -> PlayerStatus {
+    state.native_player.set_playing(playing);
+    state.native_player.status()
+}
+
+#[tauri::command]
+pub fn player_seek_cmd(position_sec: f64, state: State<'_, StudioState>) -> PlayerStatus {
+    state.native_player.seek(position_sec);
+    state.native_player.status()
+}
+
+#[tauri::command]
+pub fn player_set_params_cmd(params: PlayerParams, state: State<'_, StudioState>) {
+    state.native_player.set_params(params);
+}
+
+#[tauri::command]
+pub fn player_get_status_cmd(state: State<'_, StudioState>) -> PlayerStatus {
+    state.native_player.status()
+}
+
+#[tauri::command]
+pub async fn get_track_preview_data_cmd(
+    track_id: String,
+    local_path: Option<String>,
+    usb_root: Option<String>,
+    usb_relative_path: Option<String>,
+    state: State<'_, StudioState>,
+) -> Result<TrackPreviewPayload, String> {
+    let resolved = resolve_track_abs_path(local_path, usb_root, usb_relative_path);
 
     let Some(abs_path) = resolved else {
         return Ok(TrackPreviewPayload {

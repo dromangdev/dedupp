@@ -1,6 +1,7 @@
 pub mod audio;
 pub mod decision;
 pub mod matching;
+pub mod player;
 pub mod safe_actions;
 pub mod scanner;
 pub mod studio;
