@@ -96,6 +96,17 @@ export class WaveformDeckController {
     if (!this.els.deck || this._bound) return;
     this._bound = true;
 
+    this._colorSchemeMq = window.matchMedia?.('(prefers-color-scheme: dark)') || null;
+    this._onColorSchemeChange = () => {
+      this.drawWaveform();
+      if (this.isPlaying) {
+        this.drawVuFrame();
+      } else {
+        this.drawVuIdle();
+      }
+    };
+    this._colorSchemeMq?.addEventListener?.('change', this._onColorSchemeChange);
+
     this.els.playBtn?.addEventListener('click', () => this.togglePlay());
     this.els.prevBtn?.addEventListener('click', () => this.stepTrack(-1));
     this.els.nextBtn?.addEventListener('click', () => this.stepTrack(1));
@@ -133,7 +144,7 @@ export class WaveformDeckController {
         'wheel',
         (e) => {
           e.preventDefault();
-          const steps = [1, 2, 4, 8];
+          const steps = [1, 2, 4, 8, 16, 32];
           const curIdx = steps.indexOf(this.zoom);
           const nextIdx = e.deltaY < 0
             ? Math.min(steps.length - 1, (curIdx < 0 ? 0 : curIdx) + 1)
@@ -381,7 +392,7 @@ export class WaveformDeckController {
   }
 
   setZoom(z) {
-    const allowed = [1, 2, 4, 8];
+    const allowed = [1, 2, 4, 8, 16, 32];
     this.zoom = allowed.includes(z) ? z : 1;
     this.els.zoomGroup?.querySelectorAll('[data-wave-zoom]').forEach((btn) => {
       const val = Number(btn.dataset.waveZoom);
@@ -404,7 +415,7 @@ export class WaveformDeckController {
 
   xRatioToTrackSec(ratio, yOffset, dur) {
     if (!dur || dur <= 0) return 0;
-    if (this.zoom > 1 && yOffset !== null && yOffset <= 15) {
+    if (this.zoom > 1 && yOffset !== null && yOffset <= 18) {
       return ratio * dur;
     }
     const { startSec, spanSec } = this.getVisibleWindow(dur);
@@ -421,7 +432,7 @@ export class WaveformDeckController {
     const rect = canvas.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
-    if (this.zoom > 1 && y <= 15) {
+    if (this.zoom > 1 && y <= 18) {
       return null; // overview strip always scrubs globally
     }
     const { startSec, endSec, spanSec } = this.getVisibleWindow(dur);
@@ -837,35 +848,104 @@ export class WaveformDeckController {
     this.rafId = requestAnimationFrame(tick);
   }
 
-  sampleWaveformBin(normRatio) {
+  isDarkCanvas() {
+    return (
+      document.documentElement.classList.contains('platform-mac') &&
+      Boolean(this._colorSchemeMq?.matches)
+    );
+  }
+
+  sampleWaveformRange(r0, r1) {
     const wf = this.waveform;
     const peaks = wf?.peaks?.length ? wf.peaks : this.peaks;
     const count = peaks.length || 128;
-    const pos = Math.max(0, Math.min(count - 1, normRatio * (count - 1)));
-    const idx = Math.floor(pos);
-    const peak = Math.max(0.03, Math.min(1, peaks[idx] || 0.25));
-    const rms = wf?.rms?.length ? Math.max(0.02, Math.min(peak, wf.rms[idx] || peak * 0.65)) : peak * 0.65;
-    const low = wf?.low?.length ? (wf.low[idx] ?? 180) : 160;
-    const mid = wf?.mid?.length ? (wf.mid[idx] ?? 160) : 190;
-    const high = wf?.high?.length ? (wf.high[idx] ?? 110) : 130;
-    return { peak, rms, low, mid, high };
+    const maxIdx = count - 1;
+    const f0 = Math.max(0, Math.min(maxIdx, r0 * maxIdx));
+    const f1 = Math.max(f0, Math.min(maxIdx, r1 * maxIdx));
+    const i0 = Math.floor(f0);
+    const i1 = Math.min(maxIdx, Math.floor(f1));
+
+    const hasRms = Boolean(wf?.rms?.length);
+    const hasRgb = Boolean(wf?.low?.length && wf?.mid?.length && wf?.high?.length);
+
+    // Zoomed in (< 1 bin per pixel): smooth linear interpolation between adjacent bins
+    if (f1 - f0 < 1) {
+      const iNext = Math.min(maxIdx, i0 + 1);
+      const frac = f0 - i0;
+      const lerp = (a, b) => a + (b - a) * frac;
+      const p0 = peaks[i0] ?? 0.25;
+      const p1 = peaks[iNext] ?? p0;
+      const peak = Math.max(0.02, Math.min(1, lerp(p0, p1)));
+      const r0v = hasRms ? (wf.rms[i0] ?? p0 * 0.65) : p0 * 0.65;
+      const r1v = hasRms ? (wf.rms[iNext] ?? p1 * 0.65) : p1 * 0.65;
+      const rms = Math.max(0.015, Math.min(peak, lerp(r0v, r1v)));
+      const low = hasRgb ? lerp(wf.low[i0] ?? 180, wf.low[iNext] ?? 180) : 160;
+      const mid = hasRgb ? lerp(wf.mid[i0] ?? 160, wf.mid[iNext] ?? 160) : 190;
+      const high = hasRgb ? lerp(wf.high[i0] ?? 110, wf.high[iNext] ?? 110) : 130;
+      return { peak, rms, low, mid, high };
+    }
+
+    // Overview / zoomed out (>= 1 bin per pixel): preserve transient peak max + amplitude-weighted spectrum
+    let maxPeak = 0;
+    let sumRms = 0;
+    let sumWeight = 0;
+    let sumLow = 0;
+    let sumMid = 0;
+    let sumHigh = 0;
+    for (let i = i0; i <= i1; i++) {
+      const p = peaks[i] ?? 0.25;
+      if (p > maxPeak) maxPeak = p;
+      const r = hasRms ? (wf.rms[i] ?? p * 0.65) : p * 0.65;
+      const weight = Math.max(0.02, p);
+      sumRms += r;
+      sumWeight += weight;
+      if (hasRgb) {
+        sumLow += (wf.low[i] ?? 180) * weight;
+        sumMid += (wf.mid[i] ?? 160) * weight;
+        sumHigh += (wf.high[i] ?? 110) * weight;
+      }
+    }
+    const spanN = Math.max(1, i1 - i0 + 1);
+    const peak = Math.max(0.02, Math.min(1, maxPeak));
+    const rms = Math.max(0.015, Math.min(peak, sumRms / spanN));
+    return {
+      peak,
+      rms,
+      low: hasRgb ? sumLow / sumWeight : 160,
+      mid: hasRgb ? sumMid / sumWeight : 190,
+      high: hasRgb ? sumHigh / sumWeight : 130,
+    };
   }
 
-  bandRgb(low, mid, high, isPlayed) {
+  bandRgb(low, mid, high, isPlayed, isDark) {
     const sum = low + mid + high || 1;
-    // Pioneer/Serato 3-band spectral RGB mix: warm orange-red kicks, mint-gold vocals/synths, ice-blue hats
+    // Rekordbox/Serato 3-band spectral RGB:
+    // Bass (<200Hz): crimson/orange-red | Mid (200-2.4kHz): emerald green | High (>2.4kHz): electric ice-blue
     const wl = low / sum;
     const wm = mid / sum;
     const wh = high / sum;
-    let r = Math.round(wl * 255 + wm * 42 + wh * 96);
-    let g = Math.round(wl * 88 + wm * 224 + wh * 176);
-    let b = Math.round(wl * 30 + wm * 168 + wh * 255);
+    let r = isDark
+      ? wl * 255 + wm * 34 + wh * 56
+      : wl * 224 + wm * 14 + wh * 12;
+    let g = isDark
+      ? wl * 66 + wm * 226 + wh * 172
+      : wl * 44 + wm * 162 + wh * 116;
+    let b = isDark
+      ? wl * 32 + wm * 132 + wh * 255
+      : wl * 18 + wm * 92 + wh * 224;
+
     if (isPlayed) {
-      r = Math.min(255, Math.round(r * 1.12 + 24));
-      g = Math.min(255, Math.round(g * 0.94));
-      b = Math.max(20, Math.round(b * 0.78));
+      if (isDark) {
+        r = Math.min(255, r * 1.12 + 18);
+        g = Math.min(255, g * 1.06 + 8);
+        b = Math.min(255, b * 1.04 + 6);
+      } else {
+        r = Math.max(0, r * 0.86);
+        g = Math.max(0, g * 0.86);
+        b = Math.max(0, b * 0.86);
+      }
     }
-    return `${r}, ${g}, ${b}`;
+    return `${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)}`;
   }
 
   drawWaveform() {
@@ -876,44 +956,47 @@ export class WaveformDeckController {
 
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const w = canvas.clientWidth || 480;
-    const h = canvas.clientHeight || 74;
+    const h = canvas.clientHeight || 96;
     if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
       canvas.width = Math.round(w * dpr);
       canvas.height = Math.round(h * dpr);
     }
 
+    const isDark = this.isDarkCanvas();
+    const dur = this.getTrackDurationSec();
+    const curSec = this.audio.currentTime || 0;
+    const { startSec, endSec, spanSec } = this.getVisibleWindow(dur || 180);
+    const topBandH = 18;
+    const waveTop = topBandH + 2;
+    const waveH = Math.max(28, h - waveTop - 2);
+    const midY = waveTop + waveH / 2;
+    const effDur = dur > 0 ? dur : 180;
+    const stepPx = Math.max(0.5, 1 / dpr);
+    const cols = Math.max(80, Math.ceil(w / stepPx));
+
     ctx.save();
     ctx.scale(dpr, dpr);
     ctx.clearRect(0, 0, w, h);
 
-    const dur = this.getTrackDurationSec();
-    const curSec = this.audio.currentTime || 0;
-    const { startSec, endSec, spanSec } = this.getVisibleWindow(dur || 180);
-    const topBandH = 15;
-    const waveTop = topBandH + 2;
-    const waveH = Math.max(24, h - waveTop - 2);
-    const midY = waveTop + waveH / 2;
-
     // 1. Top zone: Overview strip when zoomed (>1x), or crisp Time Ruler when 1x
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.03)';
+    ctx.fillStyle = isDark ? 'rgba(255, 255, 255, 0.04)' : 'rgba(18, 24, 38, 0.045)';
     ctx.fillRect(0, 0, w, topBandH);
 
     if (dur > 0 && this.zoom > 1) {
-      const ovBars = Math.min(180, Math.floor(w / 3));
-      const ovStep = w / ovBars;
-      for (let i = 0; i < ovBars; i++) {
-        const s = this.sampleWaveformBin(i / ovBars);
-        const bh = Math.max(2, s.peak * (topBandH - 3));
-        const rgb = this.bandRgb(s.low, s.mid, s.high, (i / ovBars) * dur <= curSec);
-        ctx.fillStyle = `rgba(${rgb}, 0.65)`;
-        ctx.fillRect(i * ovStep, topBandH - bh - 1, Math.max(1.2, ovStep - 0.5), bh);
+      const ovCols = Math.max(120, Math.min(Math.floor(w * dpr), 640));
+      const ovStep = w / ovCols;
+      for (let i = 0; i < ovCols; i++) {
+        const s = this.sampleWaveformRange(i / ovCols, (i + 1) / ovCols);
+        const bh = Math.max(1.5, s.peak * (topBandH - 3));
+        const rgb = this.bandRgb(s.low, s.mid, s.high, ((i + 0.5) / ovCols) * dur <= curSec, isDark);
+        ctx.fillStyle = `rgba(${rgb}, ${isDark ? 0.78 : 0.84})`;
+        ctx.fillRect(i * ovStep, topBandH - bh - 1, ovStep + 0.3, bh);
       }
-      // Highlight visible zoom viewport bracket
       const vx0 = (startSec / dur) * w;
       const vw = Math.max(8, (spanSec / dur) * w);
-      ctx.fillStyle = 'rgba(94, 234, 212, 0.16)';
+      ctx.fillStyle = isDark ? 'rgba(94, 234, 212, 0.16)' : 'rgba(0, 102, 204, 0.13)';
       ctx.fillRect(vx0, 0, vw, topBandH);
-      ctx.strokeStyle = 'rgba(94, 234, 212, 0.78)';
+      ctx.strokeStyle = isDark ? 'rgba(94, 234, 212, 0.85)' : 'rgba(0, 102, 204, 0.82)';
       ctx.lineWidth = 1;
       ctx.strokeRect(vx0 + 0.5, 0.5, vw - 1, topBandH - 1);
     } else if (dur > 0) {
@@ -923,67 +1006,96 @@ export class WaveformDeckController {
       ctx.textAlign = 'left';
       for (let t = tickStep; t < dur - 5; t += tickStep) {
         const tx = (t / dur) * w;
-        ctx.fillStyle = 'rgba(148, 163, 184, 0.16)';
+        ctx.fillStyle = isDark ? 'rgba(148, 163, 184, 0.16)' : 'rgba(18, 24, 38, 0.12)';
         ctx.fillRect(tx, topBandH, 1, h - topBandH);
-        ctx.fillStyle = 'rgba(186, 204, 214, 0.58)';
+        ctx.fillStyle = isDark ? 'rgba(203, 213, 225, 0.72)' : 'rgba(55, 65, 81, 0.78)';
         ctx.fillText(formatTime(t), tx + 3, topBandH / 2);
       }
     }
 
-    // Center symmetry axis + subtle structural divider
-    ctx.fillStyle = 'rgba(94, 234, 212, 0.18)';
+    // Center symmetry axis + structural divider
+    ctx.fillStyle = isDark ? 'rgba(94, 234, 212, 0.22)' : 'rgba(18, 24, 38, 0.14)';
     ctx.fillRect(0, topBandH, w, 1);
-    ctx.fillStyle = 'rgba(148, 163, 184, 0.2)';
+    ctx.fillStyle = isDark ? 'rgba(148, 163, 184, 0.22)' : 'rgba(18, 24, 38, 0.14)';
     ctx.fillRect(0, midY, w, 1);
 
-    // Subtle vertical sub-grid in zoomed view
+    // Beatgrid & zoomed time markers
     if (dur > 0 && this.zoom > 1) {
-      const secStep = this.zoom >= 8 ? 2 : this.zoom >= 4 ? 5 : 10;
+      const trackBpm = this.currentTrack?.bpm || 0;
+      if (trackBpm >= 60 && trackBpm <= 210) {
+        const beatSec = 60 / trackBpm;
+        const beatSpan = spanSec / beatSec;
+        if (beatSpan <= 96) {
+          const firstBeatIdx = Math.ceil(startSec / beatSec);
+          for (let bi = firstBeatIdx; bi * beatSec <= endSec; bi++) {
+            const bx = ((bi * beatSec - startSec) / spanSec) * w;
+            const isBar = bi % 4 === 0;
+            ctx.fillStyle = isBar
+              ? (isDark ? 'rgba(255, 255, 255, 0.22)' : 'rgba(18, 24, 38, 0.22)')
+              : (isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(18, 24, 38, 0.08)');
+            ctx.fillRect(bx, waveTop, 1, waveH);
+          }
+        }
+      }
+
+      const secStep = this.zoom >= 16 ? 1 : this.zoom >= 8 ? 2 : this.zoom >= 4 ? 5 : 10;
       const firstTick = Math.ceil(startSec / secStep) * secStep;
       ctx.font = '600 9px ui-monospace, monospace';
       ctx.textBaseline = 'bottom';
       ctx.textAlign = 'left';
       for (let t = firstTick; t < endSec; t += secStep) {
         const gx = ((t - startSec) / spanSec) * w;
-        ctx.fillStyle = 'rgba(148, 163, 184, 0.12)';
+        ctx.fillStyle = isDark ? 'rgba(148, 163, 184, 0.14)' : 'rgba(18, 24, 38, 0.10)';
         ctx.fillRect(gx, waveTop, 1, waveH);
-        ctx.fillStyle = 'rgba(186, 204, 214, 0.45)';
+        ctx.fillStyle = isDark ? 'rgba(203, 213, 225, 0.56)' : 'rgba(55, 65, 81, 0.65)';
         ctx.fillText(formatTime(t), gx + 3, h - 2);
       }
     }
 
-    // 2. Main Symmetrical Mirrored 3-Band Spectral Waveform
-    const colStride = 2.6;
-    const cols = Math.max(48, Math.floor(w / colStride));
-    const slotW = w / cols;
-    const barW = Math.max(1.5, slotW - 0.7);
-    const effDur = dur > 0 ? dur : 180;
-
+    // 2. High-DPI Continuous 3-Band Spectral Waveform (Rekordbox/Serato layered peaks + RMS + treble crest)
+    const drawW = stepPx + 0.28;
+    const maxWaveAmp = waveH - 4;
     for (let i = 0; i < cols; i++) {
-      const colRatio = i / cols;
-      const tSec = startSec + colRatio * spanSec;
-      const normRatio = Math.max(0, Math.min(1, tSec / effDur));
-      const bin = this.sampleWaveformBin(normRatio);
+      const colRatio0 = i / cols;
+      const colRatio1 = (i + 1) / cols;
+      const tSec0 = startSec + colRatio0 * spanSec;
+      const tSec1 = startSec + colRatio1 * spanSec;
+      const r0 = Math.max(0, Math.min(1, tSec0 / effDur));
+      const r1 = Math.max(r0, Math.min(1, tSec1 / effDur));
+      const bin = this.sampleWaveformRange(r0, r1);
 
-      const x = i * slotW;
-      const isPlayed = dur > 0 && tSec <= curSec;
-      const isHover = this.hoverRatio !== null && (this.hoverY === null || this.hoverY > topBandH || this.zoom === 1) && Math.abs(colRatio - this.hoverRatio) < 0.008;
-      const rgb = this.bandRgb(bin.low, bin.mid, bin.high, isPlayed);
+      const x = i * stepPx;
+      const tMid = (tSec0 + tSec1) * 0.5;
+      const isPlayed = dur > 0 && tMid <= curSec;
+      const isHover =
+        this.hoverRatio !== null &&
+        (this.hoverY === null || this.hoverY > topBandH || this.zoom === 1) &&
+        Math.abs((colRatio0 + colRatio1) * 0.5 - this.hoverRatio) < 0.005;
+      const rgb = this.bandRgb(bin.low, bin.mid, bin.high, isPlayed, isDark);
 
-      const peakH = Math.max(2, bin.peak * (waveH - 4));
-      const rmsH = Math.max(1.5, bin.rms * (waveH - 4));
+      const peakH = Math.max(1.5, bin.peak * maxWaveAmp);
+      const rmsH = Math.max(1.2, bin.rms * maxWaveAmp);
 
       // Outer transient peak silhouette
       ctx.fillStyle = isHover
-        ? 'rgba(255, 255, 255, 0.92)'
-        : `rgba(${rgb}, ${isPlayed ? 0.44 : 0.34})`;
-      ctx.fillRect(x, midY - peakH / 2, barW, peakH);
+        ? (isDark ? 'rgba(255, 255, 255, 0.92)' : 'rgba(18, 24, 38, 0.85)')
+        : `rgba(${rgb}, ${isPlayed ? (isDark ? 0.54 : 0.44) : (isDark ? 0.42 : 0.34)})`;
+      ctx.fillRect(x, midY - peakH / 2, drawW, peakH);
 
-      // Inner dense RMS core
+      // Dense RMS body
       ctx.fillStyle = isHover
-        ? '#ffffff'
-        : `rgba(${rgb}, ${isPlayed ? 0.95 : 0.78})`;
-      ctx.fillRect(x, midY - rmsH / 2, barW, rmsH);
+        ? (isDark ? '#ffffff' : '#0f172a')
+        : `rgba(${rgb}, ${isPlayed ? 0.96 : (isDark ? 0.84 : 0.88)})`;
+      ctx.fillRect(x, midY - rmsH / 2, drawW, rmsH);
+
+      // Subtle treble transient shimmer (hi-hats / claps)
+      if (!isHover && bin.high > 160 && bin.high >= bin.low * 0.85) {
+        const hiH = Math.max(1, rmsH * 0.42);
+        ctx.fillStyle = isDark
+          ? `rgba(186, 238, 255, ${isPlayed ? 0.52 : 0.38})`
+          : `rgba(10, 110, 224, ${isPlayed ? 0.45 : 0.35})`;
+        ctx.fillRect(x, midY - hiH / 2, drawW, hiH);
+      }
     }
 
     // 3. Hot Cue Markers + Flags
@@ -1030,14 +1142,17 @@ export class WaveformDeckController {
 
     // 4. Playhead Needle
     if (dur > 0) {
+      const needleColor = isDark ? '#fbbf24' : '#d9530f';
       if (this.zoom > 1) {
         const opx = (curSec / dur) * w;
-        ctx.fillStyle = '#fbbf24';
+        ctx.fillStyle = needleColor;
         ctx.fillRect(opx - 1, 0, 2, topBandH);
       }
       if (curSec >= startSec && curSec <= endSec) {
         const px = ((curSec - startSec) / spanSec) * w;
-        ctx.fillStyle = '#fbbf24';
+        ctx.fillStyle = isDark ? 'rgba(0, 0, 0, 0.45)' : 'rgba(255, 255, 255, 0.7)';
+        ctx.fillRect(px - 2, this.zoom > 1 ? waveTop : 0, 4, this.zoom > 1 ? waveH + 2 : h);
+        ctx.fillStyle = needleColor;
         ctx.fillRect(px - 1, this.zoom > 1 ? waveTop : 0, 2, this.zoom > 1 ? waveH + 2 : h);
       }
     }
@@ -1048,17 +1163,17 @@ export class WaveformDeckController {
       const label = formatCueTime(hoverSec);
       const hx = Math.max(24, Math.min(w - 24, this.hoverRatio * w));
       ctx.font = 'bold 9.5px ui-monospace, monospace';
-      const pillW = 42;
-      const pillH = 13;
+      const pillW = 44;
+      const pillH = 14;
       const pillY = h - pillH - 2;
-      ctx.fillStyle = 'rgba(10, 16, 20, 0.88)';
+      ctx.fillStyle = isDark ? 'rgba(10, 16, 20, 0.92)' : 'rgba(255, 255, 255, 0.94)';
       ctx.beginPath();
       ctx.roundRect(hx - pillW / 2, pillY, pillW, pillH, 4);
       ctx.fill();
-      ctx.strokeStyle = 'rgba(94, 234, 212, 0.65)';
+      ctx.strokeStyle = isDark ? 'rgba(94, 234, 212, 0.65)' : 'rgba(0, 102, 204, 0.48)';
       ctx.lineWidth = 1;
       ctx.stroke();
-      ctx.fillStyle = '#eef7f6';
+      ctx.fillStyle = isDark ? '#eef7f6' : '#12141a';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(label, hx, pillY + pillH / 2 + 0.5);
@@ -1082,10 +1197,11 @@ export class WaveformDeckController {
     ctx.save();
     ctx.scale(dpr, dpr);
     ctx.clearRect(0, 0, w, h);
+    const isDark = this.isDarkCanvas();
     const bars = 12;
     const bw = (w - (bars - 1) * 2) / bars;
     for (let i = 0; i < bars; i++) {
-      ctx.fillStyle = 'rgba(148,163,184,0.18)';
+      ctx.fillStyle = isDark ? 'rgba(148,163,184,0.18)' : 'rgba(18,24,38,0.14)';
       ctx.fillRect(i * (bw + 2), h - 4, bw, 4);
     }
     ctx.restore();
@@ -1129,7 +1245,12 @@ export class WaveformDeckController {
         val = Math.min(1, Math.max(0.12, base * (0.55 + 0.45 * Math.sin(nowSec * 9 + i * 0.7))));
       }
       const bh = Math.max(3, val * (h - 2));
-      ctx.fillStyle = val > 0.8 ? '#f43f5e' : val > 0.55 ? '#fbbf24' : '#34d399';
+      const isDark = this.isDarkCanvas();
+      ctx.fillStyle = val > 0.8
+        ? (isDark ? '#f43f5e' : '#d9263e')
+        : val > 0.55
+          ? (isDark ? '#fbbf24' : '#d97706')
+          : (isDark ? '#34d399' : '#168a46');
       ctx.fillRect(i * (bw + 2), h - bh, bw, bh);
     }
     ctx.restore();

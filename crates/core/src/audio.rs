@@ -609,7 +609,7 @@ static WAVEFORM_CACHE: OnceLock<Mutex<HashMap<(PathBuf, u64, usize), WaveformDat
 /// and extracts normalized peak/RMS amplitudes plus 3-band spectral energy (Low/Mid/High)
 /// so DJs can visually spot kicks, vocals, breakdowns, and drops for accurate cue placement.
 pub fn compute_waveform_data(path: &Path, bins: usize) -> WaveformData {
-    let target_bins = bins.clamp(64, 1600);
+    let target_bins = bins.clamp(64, 24_000);
     let mtime_secs = fs::metadata(path)
         .and_then(|m| m.modified())
         .ok()
@@ -664,16 +664,18 @@ fn decode_waveform_symphonia(path: &Path, target_bins: usize) -> Option<Waveform
         .make_audio_decoder(audio_params, &AudioDecoderOptions::default())
         .ok()?;
 
-    // 1-pole low-pass (~220 Hz) and mid-cut (~2400 Hz) filters for 3-band DJ spectral coloring
+    // 2nd-order cascaded low-pass crossover (~200 Hz / ~2400 Hz, 12 dB/oct) for crisp DJ 3-band coloring
     let two_pi = std::f32::consts::TAU;
-    let alpha_low = (two_pi * 220.0 / sr).clamp(0.002, 0.45);
-    let alpha_mid = (two_pi * 2400.0 / sr).clamp(0.05, 0.85);
-    let mut lp_low = 0.0f32;
-    let mut lp_mid = 0.0f32;
+    let alpha_low = (two_pi * (200.0 / 0.6436) / sr).clamp(0.002, 0.55);
+    let alpha_mid = (two_pi * (2400.0 / 0.6436) / sr).clamp(0.05, 0.90);
+    let mut lp_low1 = 0.0f32;
+    let mut lp_low2 = 0.0f32;
+    let mut lp_mid1 = 0.0f32;
+    let mut lp_mid2 = 0.0f32;
 
-    // Stream into micro-chunks of ~60 ms (~16 chunks/sec) so memory stays tiny
-    let chunk_frames = ((sr as u64) / 16).max(512);
-    let mut chunks: Vec<BandBucket> = Vec::with_capacity(4096);
+    // Stream into ~6 ms micro-chunks (~160 chunks/sec) so kicks & hi-hat transients stay razor sharp
+    let chunk_frames = ((sr as u64) / 160).max(256);
+    let mut chunks: Vec<BandBucket> = Vec::with_capacity(16_384);
     let mut cur = BandBucket::default();
     let mut sample_buf: Vec<f32> = Vec::new();
 
@@ -705,11 +707,13 @@ fn decode_waveform_symphonia(path: &Path, target_bins: usize) -> Option<Waveform
             mono /= ch as f32;
             let abs_m = mono.abs();
 
-            lp_low += alpha_low * (mono - lp_low);
-            lp_mid += alpha_mid * (mono - lp_mid);
-            let band_low = lp_low;
-            let band_mid = lp_mid - lp_low;
-            let band_high = mono - lp_mid;
+            lp_low1 += alpha_low * (mono - lp_low1);
+            lp_low2 += alpha_low * (lp_low1 - lp_low2);
+            lp_mid1 += alpha_mid * (mono - lp_mid1);
+            lp_mid2 += alpha_mid * (lp_mid1 - lp_mid2);
+            let band_low = lp_low2;
+            let band_mid = lp_mid2 - lp_low2;
+            let band_high = mono - lp_mid2;
 
             if abs_m > cur.peak {
                 cur.peak = abs_m;
@@ -777,14 +781,39 @@ fn finalize_buckets(buckets: &[BandBucket]) -> WaveformData {
         })
         .collect();
 
-    // Use 99th-percentile peak normalization so single digital overs don't flatten the waveform
+    // Use 99.5th-percentile peak normalization so single digital overs don't flatten the waveform
     let mut sorted_p = raw_peaks.clone();
     sorted_p.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-    let ref_peak = sorted_p[(n.saturating_sub(1) * 99) / 100].max(0.05);
+    let ref_peak = sorted_p[(n.saturating_sub(1) * 995) / 1000].max(0.05);
 
     let mut sorted_r = raw_rms.clone();
     sorted_r.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
     let ref_rms = sorted_r[(n.saturating_sub(1) * 98) / 100].max(0.02);
+
+    // Per-band 92nd-percentile references so kicks, vocals, and hi-hats keep vivid RGB separation
+    let mut raw_low = Vec::with_capacity(n);
+    let mut raw_mid = Vec::with_capacity(n);
+    let mut raw_high = Vec::with_capacity(n);
+    for b in buckets {
+        if b.count > 0 {
+            let c = b.count as f64;
+            raw_low.push((b.low_sq / c).sqrt() as f32);
+            raw_mid.push((b.mid_sq / c).sqrt() as f32);
+            raw_high.push((b.high_sq / c).sqrt() as f32);
+        } else {
+            raw_low.push(0.0);
+            raw_mid.push(0.0);
+            raw_high.push(0.0);
+        }
+    }
+    let percentile_92 = |vals: &[f32]| -> f32 {
+        let mut s = vals.to_vec();
+        s.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        s[(n.saturating_sub(1) * 92) / 100].max(0.015)
+    };
+    let ref_low = percentile_92(&raw_low);
+    let ref_mid = percentile_92(&raw_mid);
+    let ref_high = percentile_92(&raw_high);
 
     let mut peaks = Vec::with_capacity(n);
     let mut rms = Vec::with_capacity(n);
@@ -793,16 +822,16 @@ fn finalize_buckets(buckets: &[BandBucket]) -> WaveformData {
     let mut high = Vec::with_capacity(n);
 
     for (i, b) in buckets.iter().enumerate() {
-        let p = (raw_peaks[i] / ref_peak).clamp(0.03, 1.0);
-        let r = (raw_rms[i] / ref_rms).powf(0.9).clamp(0.02, p);
-        peaks.push(p);
-        rms.push(r);
+        let p_raw = (raw_peaks[i] / ref_peak).clamp(0.02, 1.0);
+        let r_raw = (raw_rms[i] / ref_rms).powf(0.88).clamp(0.015, p_raw);
+        peaks.push((p_raw * 1000.0).round() / 1000.0);
+        rms.push((r_raw * 1000.0).round() / 1000.0);
 
         if b.count > 0 {
-            let l_e = (b.low_sq / b.count as f64).sqrt() * 1.15;
-            let m_e = (b.mid_sq / b.count as f64).sqrt() * 1.45;
-            let h_e = (b.high_sq / b.count as f64).sqrt() * 2.15;
-            let max_e = l_e.max(m_e).max(h_e).max(1e-6);
+            let l_e = (raw_low[i] / ref_low).powf(1.25);
+            let m_e = (raw_mid[i] / ref_mid).powf(1.25);
+            let h_e = (raw_high[i] / ref_high).powf(1.25);
+            let max_e = l_e.max(m_e).max(h_e).max(1e-5);
             low.push(((l_e / max_e) * 255.0).round().clamp(0.0, 255.0) as u8);
             mid.push(((m_e / max_e) * 255.0).round().clamp(0.0, 255.0) as u8);
             high.push(((h_e / max_e) * 255.0).round().clamp(0.0, 255.0) as u8);

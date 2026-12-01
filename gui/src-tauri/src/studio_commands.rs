@@ -485,8 +485,10 @@ pub async fn get_track_preview_data_cmd(
 
     let stream_url = Some(state.audio_server.register_path(&track_id, abs_path.clone()));
     let (waveform, tags) = tauri::async_runtime::spawn_blocking(move || {
-        let w = compute_waveform_data(&abs_path, 900);
         let t = read_extended_audio_tags(&abs_path, true);
+        // ~100 bins/sec (up to 20,000 bins) for Rekordbox/Serato-grade zoom & transient accuracy
+        let target_bins = ((t.duration_sec.max(30) as usize) * 100).clamp(4000, 20_000);
+        let w = compute_waveform_data(&abs_path, target_bins);
         (w, t)
     })
     .await
