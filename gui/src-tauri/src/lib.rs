@@ -1,4 +1,5 @@
 mod studio_commands;
+mod updater;
 
 use dedupp_core::{
     group_duplicates, DecisionEngine, DedupeCriterion, DedupeDecision, DiskSpaceInfo,
@@ -813,7 +814,11 @@ pub fn run() {
             player_get_status_cmd,
             get_track_preview_data_cmd,
             export_standalone_playlist_cmd,
-            check_studio_running_apps_cmd
+            check_studio_running_apps_cmd,
+            updater::get_app_version_cmd,
+            updater::check_app_update_cmd,
+            updater::install_app_update_cmd,
+            updater::open_external_url_cmd
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

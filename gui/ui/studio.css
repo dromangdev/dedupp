@@ -609,6 +609,13 @@
   margin-right: auto;
 }
 
+.vfd-cues-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
 .vfd-btn-add-cue {
   background: var(--signal-btn);
   border-color: var(--signal-btn);
@@ -638,6 +645,23 @@
   background: var(--crimson);
   border-color: var(--crimson);
   color: #ffffff;
+}
+
+.vfd-cue-pad.is-set.is-energy-cue {
+  border-style: dashed;
+  border-color: color-mix(in srgb, #d97706 60%, var(--border-subtle));
+  background: color-mix(in srgb, #d97706 10%, var(--surface-raised));
+}
+
+.vfd-cue-pad.is-set.is-energy-cue .vfd-cue-name {
+  color: #b45309;
+  font-weight: 700;
+}
+
+@media (prefers-color-scheme: dark) {
+  .vfd-cue-pad.is-set.is-energy-cue .vfd-cue-name {
+    color: #fbbf24;
+  }
 }
 
 .vfd-cue-pads {
@@ -1211,6 +1235,12 @@
   display: flex;
   flex-direction: column;
   gap: 9px;
+}
+
+.studio-export-cues-field label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-secondary);
 }
 
 .studio-btn-primary {

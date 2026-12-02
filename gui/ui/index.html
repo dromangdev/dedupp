@@ -73,15 +73,31 @@
           <span>Cabina Rekordbox</span>
           <span id="rekordbox-toolbar-count" class="mac-badge-count">0</span>
         </button>
+        <button type="button" id="btn-update-available" class="mac-btn mac-toolbar-btn mac-btn-update" hidden title="Hay una nueva versión disponible">
+          <span aria-hidden="true">⬆️</span>
+          <span id="btn-update-available-text">Actualizar</span>
+        </button>
         <button id="btn-open-settings" class="mac-btn mac-toolbar-btn" title="Configuración y Efectos de Sonido">
           <svg class="mac-svg-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="3"></circle>
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
           </svg>
           <span>Ajustes</span>
+          <span id="settings-update-dot" class="settings-update-dot" hidden aria-hidden="true"></span>
         </button>
       </div>
     </header>
+
+    <div id="update-notify-banner" class="update-notify-banner" role="region" aria-label="Aviso de actualización" hidden>
+      <div class="update-notify-left">
+        <span class="update-notify-badge" id="update-banner-version">NEW</span>
+        <span id="update-banner-text">Hay una nueva versión disponible.</span>
+      </div>
+      <div class="update-notify-actions">
+        <button type="button" id="btn-banner-update-now" class="mac-btn mac-btn-update-cta">Actualizar ahora</button>
+        <button type="button" id="btn-banner-dismiss" class="mac-btn">Más tarde</button>
+      </div>
+    </div>
 
     <div id="workspace-dedupe" class="workspace-panel" role="tabpanel" aria-labelledby="tab-dedupe">
     <!-- Main controls -->
@@ -412,7 +428,11 @@
             <div class="vfd-cues-head">
               <span class="vfd-cues-label">HOT CUES · PADS 1–8</span>
               <span class="vfd-cues-hint">Clic o teclas 1–8 marcar/saltar · Shift+Clic borrar · Arrastra bandera en onda</span>
-              <button type="button" id="vfd-btn-add-cue" class="vfd-btn vfd-btn-add-cue" title="Añadir Hot Cue en el cursor actual">+ Cue aquí</button>
+              <div class="vfd-cues-actions">
+                <button type="button" id="vfd-btn-clear-energy" class="vfd-btn vfd-btn-xs" title="Eliminar los cues automáticos Energy detectados en la pista" disabled>⚡ Quitar Energy</button>
+                <button type="button" id="vfd-btn-clear-cues" class="vfd-btn vfd-btn-xs vfd-btn-danger" title="Limpiar los 8 Hot Cues de esta pista" disabled>Limpiar cues</button>
+                <button type="button" id="vfd-btn-add-cue" class="vfd-btn vfd-btn-add-cue" title="Añadir Hot Cue en el cursor actual">+ Cue aquí</button>
+              </div>
             </div>
             <div id="vfd-cue-pads" class="vfd-cue-pads" role="group" aria-label="Hot Cue Pads 1 a 8"></div>
             <div id="vfd-cue-editor" class="vfd-cue-editor" hidden>
@@ -480,6 +500,14 @@
               </div>
               <div id="studio-format-pads" class="studio-pads-grid"></div>
               <div class="studio-export-footer">
+                <div class="studio-form-field studio-export-cues-field">
+                  <label for="studio-export-cues-mode">Hot Cues / Energy Cues al exportar</label>
+                  <select id="studio-export-cues-mode" name="studioExportCuesMode" class="mac-select">
+                    <option value="user-only" selected>Solo cues propios (sin Energy cues)</option>
+                    <option value="include-all">Incluir todos (incluidos Energy cues)</option>
+                    <option value="strip-all">Limpiar todos (dejar los 8 pads libres)</option>
+                  </select>
+                </div>
                 <label class="mac-checkbox engine-sync-label">
                   <input type="checkbox" id="studio-backup-check" checked />
                   <span class="mac-checkbox-custom"></span>
@@ -723,6 +751,34 @@
                 <option value="fr">🇫🇷 Français</option>
               </select>
             </div>
+          </div>
+        </div>
+
+        <!-- Sección Actualizaciones -->
+        <div class="settings-section" id="settings-update-section">
+          <h4>🚀 Actualizaciones de la Aplicación</h4>
+          <div class="update-meta-row">
+            <span class="setting-title-label" id="setting-current-version-label">Versión instalada:</span>
+            <code id="setting-current-version" class="update-version-pill">v0.4.1</code>
+          </div>
+          <div class="setting-item">
+            <label class="switch-wrap" for="setting-auto-update-check">
+              <input type="checkbox" id="setting-auto-update-check" checked />
+              <span class="switch-slider"></span>
+              <span class="setting-label">Buscar actualizaciones automáticamente al abrir la app</span>
+            </label>
+          </div>
+          <div id="update-status-box" class="update-status-box" aria-live="polite">
+            <span id="update-status-text">Pulsa “Buscar actualización” para comprobar GitHub Releases.</span>
+          </div>
+          <div id="update-progress-wrap" class="update-progress-wrap" hidden>
+            <progress id="update-download-progress" class="update-progress-bar" max="100" value="0"></progress>
+            <span id="update-progress-text" class="update-progress-text">Preparando descarga…</span>
+          </div>
+          <div class="update-actions-row">
+            <button type="button" id="btn-check-update" class="btn btn-secondary">🔍 Buscar actualización</button>
+            <button type="button" id="btn-install-update" class="btn btn-primary" hidden>⬇️ Actualizar ahora</button>
+            <button type="button" id="btn-open-release-url" class="btn btn-secondary" hidden>Ver notas en GitHub</button>
           </div>
         </div>
       </div>
@@ -1103,15 +1159,23 @@
       </fieldset>
 
       <div class="transfer-options-row">
-        <label class="studio-form-field transfer-conflict-field">
-          <span>Si la playlist ya existe en destino</span>
-          <select id="transfer-conflict-strategy" class="mac-select">
+        <div class="studio-form-field transfer-conflict-field">
+          <label for="transfer-conflict-strategy">Si la playlist ya existe en destino</label>
+          <select id="transfer-conflict-strategy" name="transferConflictStrategy" class="mac-select">
             <option value="rename" selected>Renombrar (añadir sufijo (2))</option>
             <option value="update">Sobrescribir / Actualizar</option>
             <option value="merge">Combinar pistas nuevas sin borrar</option>
             <option value="skip">Omitir existentes</option>
           </select>
-        </label>
+        </div>
+        <div class="studio-form-field transfer-conflict-field">
+          <label for="transfer-cues-mode">Hot Cues / Energy Cues</label>
+          <select id="transfer-cues-mode" name="transferCuesMode" class="mac-select">
+            <option value="user-only" selected>Solo cues propios (sin Energy cues)</option>
+            <option value="include-all">Incluir todos (con Energy cues)</option>
+            <option value="strip-all">Limpiar todos (8 pads libres)</option>
+          </select>
+        </div>
         <div class="transfer-checks-col">
           <label class="mac-checkbox">
             <input type="checkbox" id="transfer-skip-missing" checked />

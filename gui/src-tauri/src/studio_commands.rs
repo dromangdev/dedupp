@@ -21,7 +21,8 @@ use dj_libraries::engine_dj::is_engine_dj_running;
 use dj_libraries::is_rekordbox_running;
 use dj_libraries::types::{
     ConflictStrategy, DjSoftwareId, FormatConflictReport, StudioExportResult, StudioTrack,
-    UsbStudioSummary, UsbTransferAnalysis, UsbTransferPlaylistInput, UsbTransferResult,
+    TransferCuesMode, UsbStudioSummary, UsbTransferAnalysis, UsbTransferPlaylistInput,
+    UsbTransferResult,
 };
 use dj_libraries::utils::{ensure_usb_relative_path, generate_uuid_v4};
 use serde::{Deserialize, Serialize};
@@ -460,9 +461,11 @@ pub async fn execute_studio_export_cmd(
     target_formats: Vec<DjSoftwareId>,
     strategies: HashMap<DjSoftwareId, ConflictStrategy>,
     create_backup: bool,
+    cues_mode: Option<TransferCuesMode>,
 ) -> Result<StudioExportResult, String> {
     state.operation_cancel.store(false, Ordering::SeqCst);
     let cancel = Arc::clone(&state.operation_cancel);
+    let effective_cues_mode = cues_mode.unwrap_or_default();
     tauri::async_runtime::spawn_blocking(move || {
         execute_studio_export_cancellable(
             Path::new(&usb_root),
@@ -471,6 +474,7 @@ pub async fn execute_studio_export_cmd(
             &target_formats,
             &strategies,
             create_backup,
+            effective_cues_mode,
             Some(&cancel),
             |progress| {
                 let _ = app.emit("studio-export-progress", progress);
@@ -508,9 +512,11 @@ pub async fn execute_usb_to_usb_transfer_cmd(
     conflict_strategy: ConflictStrategy,
     skip_missing_tracks: bool,
     create_backup: bool,
+    cues_mode: Option<TransferCuesMode>,
 ) -> Result<UsbTransferResult, String> {
     state.operation_cancel.store(false, Ordering::SeqCst);
     let cancel = Arc::clone(&state.operation_cancel);
+    let effective_cues_mode = cues_mode.unwrap_or_default();
     tauri::async_runtime::spawn_blocking(move || {
         execute_usb_to_usb_transfer_cancellable(
             Path::new(&source_usb_root),
@@ -519,6 +525,7 @@ pub async fn execute_usb_to_usb_transfer_cmd(
             conflict_strategy,
             skip_missing_tracks,
             create_backup,
+            effective_cues_mode,
             Some(&cancel),
             |progress| {
                 let _ = app.emit("studio-export-progress", progress);

@@ -17,7 +17,7 @@ on:
       tag_name:
         description: 'Target GitHub Release tag to attach installers (use -linux, -windows or -macos suffix for single-OS release)'
         required: false
-        default: 'v0.4.0'
+        default: 'v0.4.1'
 
 permissions:
   contents: write
@@ -59,7 +59,7 @@ jobs:
           elif [[ "${{ github.ref }}" == refs/tags/v* ]]; then
             echo "release_tag=${{ github.ref_name }}" >> "$GITHUB_OUTPUT"
           else
-            echo "release_tag=v0.4.0" >> "$GITHUB_OUTPUT"
+            echo "release_tag=v0.4.1" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Ensure GitHub Release Exists
@@ -104,18 +104,38 @@ jobs:
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Add Universal macOS Rust targets
+        if: startsWith(matrix.os, 'macos')
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+
       - name: Rust Cache
         uses: swatinem/rust-cache@v2
 
       - name: Run Cargo Tests
         run: cargo test --workspace
 
+      - name: Build Tauri Desktop App (macOS Universal ARM64 + Intel)
+        if: startsWith(matrix.os, 'macos')
+        run: |
+          cd gui
+          npx -y @tauri-apps/cli@2.12.5 build --target universal-apple-darwin
+
       - name: Build Tauri Desktop App
+        if: "!startsWith(matrix.os, 'macos')"
         run: |
           cd gui
           npx -y @tauri-apps/cli@2.12.5 build
 
+      - name: Build CLI Binary (macOS Universal ARM64 + Intel)
+        if: startsWith(matrix.os, 'macos')
+        run: |
+          cargo build --release --target aarch64-apple-darwin -p dedupp-cli
+          cargo build --release --target x86_64-apple-darwin -p dedupp-cli
+          mkdir -p target/universal-apple-darwin/release
+          lipo -create target/aarch64-apple-darwin/release/dedupp target/x86_64-apple-darwin/release/dedupp -output target/universal-apple-darwin/release/dedupp
+
       - name: Build CLI Binary
+        if: "!startsWith(matrix.os, 'macos')"
         run: |
           cargo build --release -p dedupp-cli
 
@@ -123,29 +143,29 @@ jobs:
         if: startsWith(matrix.os, 'ubuntu')
         run: |
           mkdir -p target/release/cli-dist
-          tar -czvf target/release/cli-dist/dedupp_0.4.0_linux_amd64.tar.gz -C target/release dedupp
+          tar -czvf target/release/cli-dist/dedupp_0.4.1_linux_amd64.tar.gz -C target/release dedupp
 
-      - name: Package CLI (macOS)
+      - name: Package CLI (macOS Universal)
         if: startsWith(matrix.os, 'macos')
         run: |
           mkdir -p target/release/cli-dist
-          tar -czvf target/release/cli-dist/dedupp_0.4.0_macos_aarch64.tar.gz -C target/release dedupp
+          tar -czvf target/release/cli-dist/dedupp_0.4.1_macos_universal.tar.gz -C target/universal-apple-darwin/release dedupp
 
       - name: Package CLI (Windows)
         if: startsWith(matrix.os, 'windows')
         shell: bash
         run: |
           mkdir -p target/release/cli-dist
-          tar -czvf target/release/cli-dist/dedupp_0.4.0_windows_x64.tar.gz -C target/release dedupp.exe
+          tar -czvf target/release/cli-dist/dedupp_0.4.1_windows_x64.tar.gz -C target/release dedupp.exe
 
-      - name: Upload Artifacts (macOS DMG & CLI)
+      - name: Upload Artifacts (macOS Universal DMG & CLI)
         if: startsWith(matrix.os, 'macos')
         uses: actions/upload-artifact@v4
         with:
-          name: Dedupp-macOS-dmg
+          name: Dedupp-macOS-universal-dmg
           if-no-files-found: warn
           path: |
-            target/release/bundle/dmg/*.dmg
+            target/universal-apple-darwin/release/bundle/dmg/*.dmg
             target/release/cli-dist/*.tar.gz
 
       - name: Upload Artifacts (Windows Installers & CLI)
@@ -180,6 +200,7 @@ jobs:
           prerelease: ${{ needs.prepare.outputs.is_prerelease == 'true' }}
           files: |
             target/release/bundle/dmg/*.dmg
+            target/universal-apple-darwin/release/bundle/dmg/*.dmg
             target/release/bundle/nsis/*.exe
             target/release/bundle/msi/*.msi
             target/release/bundle/deb/*.deb

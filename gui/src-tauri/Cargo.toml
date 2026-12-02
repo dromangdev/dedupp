@@ -1,6 +1,6 @@
 [package]
 name = "dedupp-gui"
-version = "0.4.0"
+version = "0.4.1"
 description = "Dedupp Desktop GUI"
 authors = ["Dedupp Team"]
 license = "MIT"
@@ -26,3 +26,5 @@ rfd = "0.18"
 dedupp-core = { path = "../../crates/core" }
 dj-libraries = { path = "../../crates/dj-libraries" }
 libc = { workspace = true }
+sha2 = { workspace = true }
+ureq = { version = "2", features = ["json"] }

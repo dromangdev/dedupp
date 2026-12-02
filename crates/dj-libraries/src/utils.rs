@@ -319,6 +319,7 @@ pub fn to_track_ref(track: &StudioTrack, fallback_path: &str) -> StudioTrackRef 
         } else {
             None
         },
+        cue_points: track.cue_points.clone(),
     }
 }
 

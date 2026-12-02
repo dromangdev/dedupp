@@ -2225,3 +2225,128 @@ html.platform-mac .progress-fill {
     --border-hard: light-dark(rgba(18, 22, 32, 0.42), rgba(255, 255, 255, 0.42));
   }
 }
+
+/* ==========================================================================
+   App Self-Updater UI (Toolbar Pill, Banner & Settings Section)
+   ========================================================================== */
+.mac-btn-update {
+  background: linear-gradient(180deg, rgba(16, 185, 129, 0.22), rgba(16, 185, 129, 0.14));
+  border-color: rgba(16, 185, 129, 0.55);
+  color: var(--teal);
+  font-weight: 700;
+}
+
+.settings-update-dot {
+  inline-size: 8px;
+  block-size: 8px;
+  border-radius: 999px;
+  background: #10b981;
+  box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.25);
+  margin-inline-start: 4px;
+}
+
+.update-notify-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 14px;
+  margin-block-end: 10px;
+  border-radius: var(--radius-md);
+  border: 1.5px solid rgba(16, 185, 129, 0.45);
+  background: color-mix(in srgb, #10b981 10%, var(--surface-elevated));
+  font-size: 12.5px;
+}
+
+.update-notify-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 240px;
+}
+
+.update-notify-badge {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #10b981;
+  color: #ffffff;
+}
+
+.update-notify-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mac-btn-update-cta {
+  background: #0b7285;
+  border-color: #0b7285;
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.update-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.update-version-pill {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface-recessed);
+  border: 1px solid var(--border-subtle);
+}
+
+.update-status-box {
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-recessed);
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ink-secondary);
+}
+
+.update-status-box.is-available {
+  border-color: rgba(16, 185, 129, 0.55);
+  background: color-mix(in srgb, #10b981 10%, var(--surface-recessed));
+}
+
+.update-status-box.is-error {
+  border-color: rgba(239, 68, 68, 0.5);
+  color: #ef4444;
+}
+
+.update-progress-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.update-progress-bar {
+  inline-size: 100%;
+  block-size: 8px;
+  border-radius: 999px;
+}
+
+.update-progress-text {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
+.update-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}

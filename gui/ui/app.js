@@ -76,6 +76,24 @@ const volumeValText = document.getElementById("volume-val-text");
 const btnTestSound = document.getElementById("btn-test-sound");
 const settingProtectCuesDefault = document.getElementById("setting-protect-cues-default");
 const settingLanguageChoice = document.getElementById("setting-language-choice");
+const settingAutoUpdateCheck = document.getElementById("setting-auto-update-check");
+const settingCurrentVersionEl = document.getElementById("setting-current-version");
+const updateStatusBox = document.getElementById("update-status-box");
+const updateStatusText = document.getElementById("update-status-text");
+const updateProgressWrap = document.getElementById("update-progress-wrap");
+const updateDownloadProgress = document.getElementById("update-download-progress");
+const updateProgressText = document.getElementById("update-progress-text");
+const btnCheckUpdate = document.getElementById("btn-check-update");
+const btnInstallUpdate = document.getElementById("btn-install-update");
+const btnOpenReleaseUrl = document.getElementById("btn-open-release-url");
+const btnUpdateAvailable = document.getElementById("btn-update-available");
+const btnUpdateAvailableText = document.getElementById("btn-update-available-text");
+const settingsUpdateDot = document.getElementById("settings-update-dot");
+const updateNotifyBanner = document.getElementById("update-notify-banner");
+const updateBannerVersion = document.getElementById("update-banner-version");
+const updateBannerText = document.getElementById("update-banner-text");
+const btnBannerUpdateNow = document.getElementById("btn-banner-update-now");
+const btnBannerDismiss = document.getElementById("btn-banner-dismiss");
 
 // Elementos de Engine DJ
 const btnEngineClean = document.getElementById("btn-engine-clean");
@@ -258,6 +276,12 @@ const i18n = {
     setting_protect_cues_label: "Proteger siempre pistas con Cues/Playlists DJ",
     settings_lang_header: "🌐 Idioma / Language / Langue",
     setting_lang_label: "Idioma de la aplicación:",
+    settings_update_header: "🚀 Actualizaciones de la Aplicación",
+    setting_current_version_label: "Versión instalada:",
+    setting_auto_update_label: "Buscar actualizaciones automáticamente al abrir la app",
+    btn_check_update: "🔍 Buscar actualización",
+    btn_install_update: "⬇️ Actualizar ahora",
+    btn_open_release_notes: "Ver notas en GitHub",
     btn_save_changes: "Guardar Cambios",
     log_settings_saved: "⚙️ Configuración y preferencias guardadas con éxito.",
     // Table badges
@@ -366,6 +390,12 @@ const i18n = {
     setting_protect_cues_label: "Always protect tracks with DJ Cues/Playlists",
     settings_lang_header: "🌐 Language / Idioma / Langue",
     setting_lang_label: "Application language:",
+    settings_update_header: "🚀 Application Updates",
+    setting_current_version_label: "Installed version:",
+    setting_auto_update_label: "Automatically check for updates on startup",
+    btn_check_update: "🔍 Check for Updates",
+    btn_install_update: "⬇️ Update Now",
+    btn_open_release_notes: "View Release Notes",
     btn_save_changes: "Save Changes",
     log_settings_saved: "⚙️ Settings and preferences saved successfully.",
     pill_keep: "KEEP",
@@ -473,6 +503,12 @@ const i18n = {
     setting_protect_cues_label: "Toujours protéger les pistes avec Cues/Playlists DJ",
     settings_lang_header: "🌐 Langue / Language / Idioma",
     setting_lang_label: "Langue de l'application :",
+    settings_update_header: "🚀 Mises à jour de l'application",
+    setting_current_version_label: "Version installée :",
+    setting_auto_update_label: "Rechercher les mises à jour automatiquement au démarrage",
+    btn_check_update: "🔍 Rechercher une mise à jour",
+    btn_install_update: "⬇️ Mettre à jour maintenant",
+    btn_open_release_notes: "Notes de version GitHub",
     btn_save_changes: "Enregistrer les Modifications",
     log_settings_saved: "⚙️ Paramètres et préférences enregistrés avec succès.",
     pill_keep: "CONSERVER",
@@ -677,7 +713,14 @@ function applyAppLanguage(lang) {
     setSecs[0].innerText = t("settings_audio_header");
     setSecs[1].innerText = t("settings_dj_header");
     setSecs[2].innerText = t("settings_lang_header");
+    if (setSecs[3]) setSecs[3].innerText = t("settings_update_header");
   }
+  const curVerLbl = document.getElementById("setting-current-version-label");
+  if (curVerLbl) curVerLbl.innerText = t("setting_current_version_label");
+  const autoUpdLbl = document.querySelector("label[for='setting-auto-update-check'] .setting-label");
+  if (autoUpdLbl) autoUpdLbl.innerText = t("setting_auto_update_label");
+  if (btnCheckUpdate) btnCheckUpdate.innerText = t("btn_check_update");
+  if (btnOpenReleaseUrl) btnOpenReleaseUrl.innerText = t("btn_open_release_notes");
   const sndPlayLbl = document.querySelector("label[for='setting-sound-enabled'] .setting-label");
   if (sndPlayLbl) sndPlayLbl.innerText = t("setting_sound_play");
   const sndChoiceLbl = document.querySelector("label[for='setting-sound-choice']");
@@ -719,6 +762,7 @@ let soundSettings = {
   volume: 0.85,
   protectCuesDefault: true,
   language: "es",
+  autoUpdateCheck: true,
 };
 
 function applySettingsToForm(settings) {
@@ -730,6 +774,7 @@ function applySettingsToForm(settings) {
   }
   if (settingProtectCuesDefault) settingProtectCuesDefault.checked = settings.protectCuesDefault;
   if (settingLanguageChoice) settingLanguageChoice.value = settings.language || "es";
+  if (settingAutoUpdateCheck) settingAutoUpdateCheck.checked = settings.autoUpdateCheck !== false;
 }
 
 function loadSettingsFromStorage() {
@@ -1824,6 +1869,7 @@ function saveAndCloseSettings() {
     volume: settingSoundVolume ? parseFloat(settingSoundVolume.value) / 100 : 0.85,
     protectCuesDefault: settingProtectCuesDefault ? settingProtectCuesDefault.checked : true,
     language: chosenLang,
+    autoUpdateCheck: settingAutoUpdateCheck ? settingAutoUpdateCheck.checked : true,
   };
   if (protectCuesCheckbox) {
     protectCuesCheckbox.checked = soundSettings.protectCuesDefault;
@@ -2409,6 +2455,193 @@ if (btnConfirmPurgeRekordbox) {
   });
 }
 
+// ==========================================================================
+// Auto-Updater Integrado vía GitHub Releases
+// ==========================================================================
+let latestUpdateInfo = null;
+let isCheckingUpdate = false;
+let isInstallingUpdate = false;
+
+async function refreshInstalledAppVersion() {
+  try {
+    const ver = await invoke("get_app_version_cmd");
+    if (ver && settingCurrentVersionEl) {
+      settingCurrentVersionEl.textContent = `v${String(ver).replace(/^v/i, "")}`;
+    }
+  } catch (_) {}
+}
+
+function renderUpdateCheckUi(info, silent = false) {
+  latestUpdateInfo = info || null;
+  if (!info) return;
+
+  if (settingCurrentVersionEl && info.currentVersion) {
+    settingCurrentVersionEl.textContent = `v${info.currentVersion}`;
+  }
+
+  const available = Boolean(info.updateAvailable);
+  if (settingsUpdateDot) settingsUpdateDot.hidden = !available;
+  if (btnUpdateAvailable) {
+    btnUpdateAvailable.hidden = !available;
+    if (btnUpdateAvailableText) {
+      btnUpdateAvailableText.textContent = `v${info.latestVersion}`;
+    }
+  }
+  if (btnOpenReleaseUrl) {
+    btnOpenReleaseUrl.hidden = !info.releaseUrl;
+  }
+
+  if (available) {
+    if (updateStatusBox) {
+      updateStatusBox.classList.remove("is-error");
+      updateStatusBox.classList.add("is-available");
+    }
+    if (updateStatusText) {
+      const sizeMb = info.assetSize > 0 ? ` (${(info.assetSize / (1024 * 1024)).toFixed(1)} MB)` : "";
+      const notesSnippet = info.releaseNotes
+        ? `<br><span class="studio-muted">${escapeHtml(info.releaseNotes.trim().slice(0, 180))}${info.releaseNotes.length > 180 ? "…" : ""}</span>`
+        : "";
+      updateStatusText.innerHTML = `✨ <strong>Nueva versión disponible: v${escapeHtml(info.latestVersion)}</strong>${sizeMb} (instalada: v${escapeHtml(info.currentVersion)})${notesSnippet}`;
+    }
+    if (btnInstallUpdate) {
+      btnInstallUpdate.hidden = false;
+      btnInstallUpdate.disabled = !info.canAutoInstall || isInstallingUpdate;
+      btnInstallUpdate.innerText = `${t("btn_install_update")} (v${info.latestVersion})`;
+    }
+    if (updateNotifyBanner) {
+      if (updateBannerVersion) updateBannerVersion.textContent = `v${info.latestVersion}`;
+      if (updateBannerText) {
+        updateBannerText.textContent = `Nueva versión disponible: Dedupp v${info.latestVersion} (actual: v${info.currentVersion}).`;
+      }
+      updateNotifyBanner.hidden = false;
+    }
+    if (silent) {
+      appendLog(`🚀 Actualización disponible: Dedupp v${info.latestVersion} (pulsa Ajustes para actualizar).`);
+    }
+  } else {
+    if (updateStatusBox) {
+      updateStatusBox.classList.remove("is-available", "is-error");
+    }
+    if (updateStatusText) {
+      updateStatusText.textContent = `✅ Dedupp está actualizado en la última versión (v${info.currentVersion}).`;
+    }
+    if (btnInstallUpdate) btnInstallUpdate.hidden = true;
+    if (updateNotifyBanner) updateNotifyBanner.hidden = true;
+  }
+}
+
+async function checkForAppUpdate(silent = false) {
+  if (isCheckingUpdate || isInstallingUpdate) return;
+  isCheckingUpdate = true;
+  if (btnCheckUpdate) btnCheckUpdate.disabled = true;
+  if (!silent && updateStatusBox && updateStatusText) {
+    updateStatusBox.classList.remove("is-available", "is-error");
+    updateStatusText.textContent = "⏳ Comprobando GitHub Releases…";
+  }
+
+  try {
+    const info = await invoke("check_app_update_cmd");
+    renderUpdateCheckUi(info, silent);
+  } catch (err) {
+    if (!silent) {
+      if (updateStatusBox) {
+        updateStatusBox.classList.remove("is-available");
+        updateStatusBox.classList.add("is-error");
+      }
+      if (updateStatusText) {
+        updateStatusText.textContent = `⚠️ ${String(err || "No se pudo comprobar actualizaciones")}`;
+      }
+    }
+  } finally {
+    isCheckingUpdate = false;
+    if (btnCheckUpdate) btnCheckUpdate.disabled = false;
+  }
+}
+
+function handleAppUpdateProgress(payload) {
+  if (!payload || !updateProgressWrap) return;
+  updateProgressWrap.hidden = false;
+  if (updateDownloadProgress) {
+    if (payload.stage === "checking" || payload.stage === "installing" || payload.stage === "restarting") {
+      updateDownloadProgress.removeAttribute("value");
+    } else {
+      updateDownloadProgress.max = 100;
+      updateDownloadProgress.value = Math.min(100, Math.max(0, Number(payload.pct) || 0));
+    }
+  }
+  if (updateProgressText) {
+    let extra = "";
+    if (payload.stage === "downloading" && payload.totalBytes > 0) {
+      const doneMb = (payload.downloadedBytes / (1024 * 1024)).toFixed(1);
+      const totMb = (payload.totalBytes / (1024 * 1024)).toFixed(1);
+      extra = ` · ${doneMb} / ${totMb} MB`;
+    }
+    updateProgressText.textContent = `${payload.message || ""}${extra}`;
+  }
+}
+
+async function installPendingAppUpdate() {
+  if (isInstallingUpdate) return;
+  if (settingsModal && settingsModal.style.display === "none") {
+    openSettingsModal();
+    document.getElementById("settings-update-section")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+  isInstallingUpdate = true;
+  if (btnInstallUpdate) btnInstallUpdate.disabled = true;
+  if (btnCheckUpdate) btnCheckUpdate.disabled = true;
+  if (btnBannerUpdateNow) btnBannerUpdateNow.disabled = true;
+  if (updateProgressWrap) updateProgressWrap.hidden = false;
+  if (updateDownloadProgress) updateDownloadProgress.removeAttribute("value");
+  if (updateProgressText) updateProgressText.textContent = "Descargando actualización…";
+
+  try {
+    const resMsg = await invoke("install_app_update_cmd");
+    if (updateStatusBox) {
+      updateStatusBox.classList.remove("is-error");
+      updateStatusBox.classList.add("is-available");
+    }
+    if (updateStatusText) updateStatusText.textContent = `✅ ${resMsg}`;
+  } catch (err) {
+    if (updateStatusBox) {
+      updateStatusBox.classList.remove("is-available");
+      updateStatusBox.classList.add("is-error");
+    }
+    if (updateStatusText) updateStatusText.textContent = `❌ ${String(err || "Error instalando actualización")}`;
+    if (updateProgressWrap) updateProgressWrap.hidden = true;
+    isInstallingUpdate = false;
+    if (btnInstallUpdate) btnInstallUpdate.disabled = false;
+    if (btnCheckUpdate) btnCheckUpdate.disabled = false;
+    if (btnBannerUpdateNow) btnBannerUpdateNow.disabled = false;
+  }
+}
+
+if (btnCheckUpdate) {
+  btnCheckUpdate.addEventListener("click", () => checkForAppUpdate(false));
+}
+if (btnInstallUpdate) {
+  btnInstallUpdate.addEventListener("click", installPendingAppUpdate);
+}
+if (btnBannerUpdateNow) {
+  btnBannerUpdateNow.addEventListener("click", installPendingAppUpdate);
+}
+if (btnBannerDismiss) {
+  btnBannerDismiss.addEventListener("click", () => {
+    if (updateNotifyBanner) updateNotifyBanner.hidden = true;
+  });
+}
+if (btnUpdateAvailable) {
+  btnUpdateAvailable.addEventListener("click", () => {
+    openSettingsModal();
+    document.getElementById("settings-update-section")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+}
+if (btnOpenReleaseUrl) {
+  btnOpenReleaseUrl.addEventListener("click", () => {
+    const targetUrl = latestUpdateInfo?.releaseUrl || "https://github.com/dromangdev/dedupp/releases";
+    invoke("open_external_url_cmd", { url: targetUrl }).catch(() => {});
+  });
+}
+
 // Inicialización automática y escucha de eventos de Tauri
 async function initApp() {
   loadSettingsFromStorage();
@@ -2430,13 +2663,23 @@ async function initApp() {
       await window.__TAURI__.event.listen("action-progress", (event) => {
         handleActionProgress(event.payload);
       });
+      await window.__TAURI__.event.listen("app-update-progress", (event) => {
+        handleAppUpdateProgress(event.payload);
+      });
     } catch (e) {
       console.warn("No se pudo registrar listener:", e);
     }
   }
 
+  await refreshInstalledAppVersion();
   await loadDrives();
   initWindowDragging();
+
+  if (soundSettings.autoUpdateCheck !== false) {
+    setTimeout(() => {
+      checkForAppUpdate(true);
+    }, 1800);
+  }
 }
 
 // Soporte de arrastre de ventana nativo y detección de plataforma (macOS / Windows / Linux)

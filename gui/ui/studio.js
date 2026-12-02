@@ -214,6 +214,7 @@ class StudioController {
     this.playlistTracks = [];
     this.selectedFormats = new Set(['rekordbox-pdb', 'enginedj', 'm3u8']);
     this.createBackup = true;
+    this.cuesMode = 'user-only';
 
     this.editingTrackId = null;
     this.tapTimes = [];
@@ -231,6 +232,7 @@ class StudioController {
       destMode: 'keep-source',
       destFormats: new Set(['rekordbox-pdb', 'enginedj', 'm3u8']),
       conflictStrategy: 'rename',
+      cuesMode: 'user-only',
       skipMissing: true,
       createBackup: true,
     };
@@ -614,6 +616,11 @@ class StudioController {
     const backupCheck = document.getElementById('studio-backup-check');
     backupCheck?.addEventListener('change', () => {
       this.createBackup = Boolean(backupCheck.checked);
+    });
+
+    const cuesModeSelect = document.getElementById('studio-export-cues-mode');
+    cuesModeSelect?.addEventListener('change', () => {
+      this.cuesMode = cuesModeSelect.value || 'user-only';
     });
 
     document.getElementById('studio-btn-export')?.addEventListener('click', () => this.startExportReview());
@@ -1356,6 +1363,15 @@ class StudioController {
         t.cuePoints = cuesCopy.map((c) => ({ ...c }));
       }
     }
+    const updRel = (updatedTrack.usbRelativePath || '').toLowerCase();
+    for (const pl of this.usbSummary?.existingPlaylists || []) {
+      for (const r of pl.tracks || []) {
+        const refRel = (r.usbRelativePath || '').toLowerCase();
+        if ((updRel && refRel && updRel === refRel) || (key && r.matchKey === key)) {
+          r.cuePoints = cuesCopy.map((c) => ({ ...c }));
+        }
+      }
+    }
   }
 
   openTrackEditModal(track) {
@@ -1713,6 +1729,7 @@ class StudioController {
         targetFormats: [...this.selectedFormats],
         strategies: strategiesObj,
         createBackup: this.createBackup,
+        cuesMode: this.cuesMode || 'user-only',
       });
 
       const resultHtml = `
@@ -1820,6 +1837,9 @@ class StudioController {
 
     document.getElementById('transfer-conflict-strategy')?.addEventListener('change', (e) => {
       this.transferState.conflictStrategy = e.target.value;
+    });
+    document.getElementById('transfer-cues-mode')?.addEventListener('change', (e) => {
+      this.transferState.cuesMode = e.target.value || 'user-only';
     });
     document.getElementById('transfer-skip-missing')?.addEventListener('change', (e) => {
       this.transferState.skipMissing = Boolean(e.target.checked);
@@ -2195,6 +2215,7 @@ class StudioController {
         conflictStrategy: this.transferState.conflictStrategy,
         skipMissingTracks: this.transferState.skipMissing,
         createBackup: this.transferState.createBackup,
+        cuesMode: this.transferState.cuesMode || 'user-only',
       });
 
       if (res.warnings?.length) {

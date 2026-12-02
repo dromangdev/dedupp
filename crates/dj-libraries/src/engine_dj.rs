@@ -545,7 +545,7 @@ pub struct ParsedEngineDb {
     pub playlists: Vec<EnginePlaylistRecord>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct EngineTrackInsertInput {
     pub usb_path: String,
     pub title: String,
@@ -561,6 +561,7 @@ pub struct EngineTrackInsertInput {
     pub comment: Option<String>,
     pub sample_rate: Option<u32>,
     pub cue_points: Vec<StudioCuePoint>,
+    pub clear_cues_when_empty: bool,
 }
 
 const ENGINE_3_0_2_USER_VERSION: i64 = 4_194_305;
@@ -1726,7 +1727,7 @@ pub fn upsert_engine_playlist_mdb(
             if let Some(yr) = t.year.filter(|y| *y > 0) {
                 add_set("year", (yr as i64).into());
             }
-            if !t.cue_points.is_empty() {
+            if !t.cue_points.is_empty() || t.clear_cues_when_empty {
                 let blob = encode_engine_quick_cues(&t.cue_points, t.sample_rate.unwrap_or(44100));
                 if has_perf_table && perf_cols.contains("quickCues") {
                     let _ = tx.execute(
@@ -2069,6 +2070,7 @@ mod studio_tests {
                         name: "Intro".into(),
                         color: "#e8590c".into(),
                     }],
+                    ..Default::default()
                 },
                 EngineTrackInsertInput {
                     usb_path: "Engine Library/Music/Peak.flac".into(),
@@ -2084,7 +2086,7 @@ mod studio_tests {
                     year: None,
                     comment: None,
                     sample_rate: Some(44100),
-                    cue_points: Vec::new(),
+                    ..Default::default()
                 },
             ],
             "Engine Library/Database2",
@@ -2123,7 +2125,7 @@ mod studio_tests {
                 year: None,
                 comment: None,
                 sample_rate: Some(44100),
-                cue_points: Vec::new(),
+                ..Default::default()
             }],
             "Engine Library/Database2",
         )
@@ -2152,7 +2154,7 @@ mod studio_tests {
                 year: None,
                 comment: None,
                 sample_rate: Some(44100),
-                cue_points: Vec::new(),
+                ..Default::default()
             }],
             "Engine Library/Database2",
         )
@@ -2232,7 +2234,7 @@ mod studio_tests {
                 year: None,
                 comment: None,
                 sample_rate: Some(44100),
-                cue_points: Vec::new(),
+                ..Default::default()
             }],
             "Engine Library/Database2",
         )
@@ -2247,6 +2249,74 @@ mod studio_tests {
         assert_eq!(parsed.schema_major, 3);
         assert!(!sqlite_sidecar_path(&db_path, "-wal").exists());
         assert!(!sqlite_sidecar_path(&db_path, "-shm").exists());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_engine_mdb_clear_cues_when_empty_overwrites_quick_cues() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("dedupp_eng_clear_cues_{nanos}"));
+        let db_path = dir.join("Engine Library/Database2/m.db");
+
+        upsert_engine_playlist_mdb(
+            &db_path,
+            "EnergyTest",
+            crate::types::ConflictStrategy::Update,
+            &[EngineTrackInsertInput {
+                usb_path: "Music/Track.mp3".into(),
+                title: "Track".into(),
+                artist: "DJ".into(),
+                sample_rate: Some(44100),
+                cue_points: vec![
+                    StudioCuePoint {
+                        slot: 0,
+                        position_sec: 12.0,
+                        name: "Energy 6".into(),
+                        color: "#e8590c".into(),
+                    },
+                    StudioCuePoint {
+                        slot: 1,
+                        position_sec: 44.0,
+                        name: "Drop".into(),
+                        color: "#0b7285".into(),
+                    },
+                ],
+                ..Default::default()
+            }],
+            "Engine Library/Database2",
+        )
+        .unwrap();
+
+        let initial = parse_engine_mdb(&db_path, "Engine Library/Database2", None).unwrap();
+        assert_eq!(initial.tracks[0].cue_points.len(), 2);
+
+        upsert_engine_playlist_mdb(
+            &db_path,
+            "EnergyTest",
+            crate::types::ConflictStrategy::Update,
+            &[EngineTrackInsertInput {
+                usb_path: "Music/Track.mp3".into(),
+                title: "Track".into(),
+                artist: "DJ".into(),
+                sample_rate: Some(44100),
+                cue_points: Vec::new(),
+                clear_cues_when_empty: true,
+                ..Default::default()
+            }],
+            "Engine Library/Database2",
+        )
+        .unwrap();
+
+        let cleared = parse_engine_mdb(&db_path, "Engine Library/Database2", None).unwrap();
+        assert!(
+            cleared.tracks[0].cue_points.is_empty(),
+            "Expected empty cues after clear_cues_when_empty=true, found {:?}",
+            cleared.tracks[0].cue_points
+        );
 
         let _ = std::fs::remove_dir_all(&dir);
     }

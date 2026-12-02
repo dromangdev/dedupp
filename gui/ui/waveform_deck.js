@@ -14,6 +14,12 @@ export const HOT_CUE_COLORS = [
   '#e64980',
 ];
 
+export function isEnergyCueName(name) {
+  const trimmed = String(name || '').trim();
+  if (!trimmed) return false;
+  return /^energy(?:\s*:?\s*\d+)?$/i.test(trimmed);
+}
+
 export class WaveformDeckController {
   constructor(invokeFn, options = {}) {
     this.invoke = invokeFn;
@@ -102,6 +108,8 @@ export class WaveformDeckController {
       back15Btn: document.getElementById('vfd-btn-back15'),
       fwd15Btn: document.getElementById('vfd-btn-fwd15'),
       autoMixBtn: document.getElementById('vfd-btn-automix'),
+      clearEnergyBtn: document.getElementById('vfd-btn-clear-energy'),
+      clearCuesBtn: document.getElementById('vfd-btn-clear-cues'),
       addCueBtn: document.getElementById('vfd-btn-add-cue'),
       cuePads: document.getElementById('vfd-cue-pads'),
       cueEditor: document.getElementById('vfd-cue-editor'),
@@ -137,6 +145,8 @@ export class WaveformDeckController {
     this.els.nextBtn?.addEventListener('click', () => this.stepTrack(1));
     this.els.back15Btn?.addEventListener('click', () => this.seekDelta(-15));
     this.els.fwd15Btn?.addEventListener('click', () => this.seekDelta(15));
+    this.els.clearEnergyBtn?.addEventListener('click', () => this.clearEnergyCues());
+    this.els.clearCuesBtn?.addEventListener('click', () => this.clearAllCues());
     this.els.addCueBtn?.addEventListener('click', () => this.addCueAtNextFreeSlot());
 
     this.els.autoMixBtn?.addEventListener('click', () => {
@@ -534,6 +544,27 @@ export class WaveformDeckController {
     }
   }
 
+  clearEnergyCues() {
+    if (!this.currentTrack) return;
+    const cues = this.ensureCueArray();
+    const filtered = cues.filter((c) => !isEnergyCueName(c.name));
+    if (filtered.length === cues.length) return;
+    this.currentTrack.cuePoints = filtered;
+    if (this.editingCueSlot !== null && !this.getCue(this.editingCueSlot)) {
+      this.closeCueEditor();
+    }
+    this.notifyCuesChanged();
+  }
+
+  clearAllCues() {
+    if (!this.currentTrack) return;
+    const cues = this.ensureCueArray();
+    if (!cues.length) return;
+    this.currentTrack.cuePoints = [];
+    this.closeCueEditor();
+    this.notifyCuesChanged();
+  }
+
   setZoom(z) {
     const allowed = [1, 2, 4, 8, 16, 32];
     this.zoom = allowed.includes(z) ? z : 1;
@@ -773,16 +804,26 @@ export class WaveformDeckController {
     const container = this.els.cuePads;
     if (!container) return;
     const hasTrack = Boolean(this.currentTrack);
+    const allCues = hasTrack ? this.ensureCueArray() : [];
+    const hasEnergyCues = allCues.some((c) => isEnergyCueName(c.name));
     if (this.els.addCueBtn) {
       this.els.addCueBtn.disabled = !hasTrack;
+    }
+    if (this.els.clearEnergyBtn) {
+      this.els.clearEnergyBtn.disabled = !hasTrack || !hasEnergyCues;
+    }
+    if (this.els.clearCuesBtn) {
+      this.els.clearCuesBtn.disabled = !hasTrack || allCues.length === 0;
     }
     const pads = container.querySelectorAll('.vfd-cue-pad');
     pads.forEach((pad) => {
       const slot = Number(pad.dataset.slot);
       const cue = hasTrack ? this.getCue(slot) : null;
       const isSet = Boolean(cue);
+      const isEnergy = Boolean(cue && isEnergyCueName(cue.name));
       const color = cue?.color || HOT_CUE_COLORS[slot % HOT_CUE_COLORS.length];
       pad.classList.toggle('is-set', isSet);
+      pad.classList.toggle('is-energy-cue', isEnergy);
       pad.classList.toggle('is-editing', isSet && this.editingCueSlot === slot);
       pad.style.setProperty('--cue-color', color);
 
@@ -791,7 +832,14 @@ export class WaveformDeckController {
       const nameEl = pad.querySelector('.vfd-cue-name');
       if (mainBtn) mainBtn.disabled = !hasTrack;
       if (timeEl) timeEl.textContent = cue ? formatCueTime(cue.positionSec) : '--:--';
-      if (nameEl) nameEl.textContent = cue ? (cue.name || `Cue ${slot + 1}`) : '+ CUE';
+      if (nameEl) {
+        if (!cue) {
+          nameEl.textContent = '+ CUE';
+        } else {
+          const baseName = cue.name || `Cue ${slot + 1}`;
+          nameEl.textContent = isEnergy ? `⚡ ${baseName}` : baseName;
+        }
+      }
     });
     if (this.editingCueSlot !== null) {
       this.syncCueEditor();

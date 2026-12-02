@@ -91,6 +91,51 @@ pub fn rgb_to_hex(r: u8, g: u8, b: u8) -> String {
     format!("#{r:02x}{g:02x}{b:02x}")
 }
 
+/// Returns true if a cue label looks like an auto-generated Energy cue (e.g. "Energy 4", "Energy 6").
+pub fn is_energy_cue_name(name: &str) -> bool {
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if lower == "energy" {
+        return true;
+    }
+    if let Some(rest) = lower.strip_prefix("energy") {
+        let rest = rest.trim_start();
+        if let Some(rest) = rest.strip_prefix(':').or(Some(rest)) {
+            let digits = rest.trim();
+            return !digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit());
+        }
+    }
+    false
+}
+
+/// Policy controlling how hot cues (especially auto-generated Energy cues) are handled during export/transfer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum TransferCuesMode {
+    /// Keep user cues and strip automatic Energy cues (e.g. "Energy 1".."Energy 10").
+    #[default]
+    UserOnly,
+    /// Preserve every cue including Energy cues.
+    IncludeAll,
+    /// Remove all hot cues so pads 1-8 remain free on the player.
+    StripAll,
+}
+
+pub fn filter_cues_by_mode(cues: &[StudioCuePoint], mode: TransferCuesMode) -> Vec<StudioCuePoint> {
+    match mode {
+        TransferCuesMode::IncludeAll => cues.to_vec(),
+        TransferCuesMode::UserOnly => cues
+            .iter()
+            .filter(|c| !is_energy_cue_name(&c.name))
+            .cloned()
+            .collect(),
+        TransferCuesMode::StripAll => Vec::new(),
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StudioTrack {
@@ -134,6 +179,8 @@ pub struct StudioTrackRef {
     pub musical_key: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file_size: Option<u64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cue_points: Vec<StudioCuePoint>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -272,4 +319,42 @@ pub struct UsbTransferResult {
     pub warnings: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backup_folder: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_energy_cue_detection_and_filtering() {
+        assert!(is_energy_cue_name("Energy 4"));
+        assert!(is_energy_cue_name("energy 10"));
+        assert!(is_energy_cue_name("  Energy  "));
+        assert!(is_energy_cue_name("Energy: 7"));
+        assert!(!is_energy_cue_name("Drop"));
+        assert!(!is_energy_cue_name("Energy Intro"));
+        assert!(!is_energy_cue_name(""));
+
+        let sample = vec![
+            StudioCuePoint {
+                slot: 0,
+                position_sec: 5.0,
+                name: "Energy 6".into(),
+                color: "#e8590c".into(),
+            },
+            StudioCuePoint {
+                slot: 1,
+                position_sec: 32.0,
+                name: "Intro Vocal".into(),
+                color: "#0b7285".into(),
+            },
+        ];
+        assert_eq!(filter_cues_by_mode(&sample, TransferCuesMode::UserOnly).len(), 1);
+        assert_eq!(
+            filter_cues_by_mode(&sample, TransferCuesMode::UserOnly)[0].name,
+            "Intro Vocal"
+        );
+        assert_eq!(filter_cues_by_mode(&sample, TransferCuesMode::IncludeAll).len(), 2);
+        assert!(filter_cues_by_mode(&sample, TransferCuesMode::StripAll).is_empty());
+    }
 }
