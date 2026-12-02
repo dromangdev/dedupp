@@ -2,34 +2,34 @@
 
 **Dedupp** es una aplicación de alto rendimiento desarrollada en **Rust** para detectar, clasificar y limpiar canciones duplicadas en unidades USB, discos duros y librerías de música profesional, y preparar setlists multi-formato con **Hot Cues** en el **Playlist Studio & USB** protegiendo la integridad de colecciones DJ (**Engine DJ, Pioneer Rekordbox, Serato DJ, Traktor Pro, VirtualDJ y M3U8**).
 
-Cuenta con una **Interfaz Gráfica de Escritorio (Desktop GUI con Tauri v2)** con diseño retro-futurista diurno *"Solaris Audio Console"* adaptable a cualquier pantalla, un **Deck VFD con onda PCM espectral RGB (`1×–8×`) y 8 Hot Cues**, y una **Línea de Comandos (CLI)** ultrarrápida. Es totalmente multiplataforma (**macOS, Windows y Linux**).
+Cuenta con una **Interfaz Gráfica de Escritorio (Desktop GUI con Tauri v2)** con diseño adaptativo *"Solaris Audio Console"*, un **Deck VFD con onda PCM espectral RGB (`1×–32×`), 8 Hot Cues y audio nativo**, y una **Línea de Comandos (CLI)** ultrarrápida. Es totalmente multiplataforma (**macOS Apple Silicon/Intel, Windows y Linux**).
 
 ---
 
-## 📥 Descarga e Instalación Directa (Sin compilar)
+## 📥 Descarga e Instalación Directa — Última versión: [`v0.4.1`](https://github.com/dromangdev/dedupp/releases/tag/v0.4.1)
 
-No necesitas instalar Rust ni herramientas de desarrollo. Puedes descargar los instaladores oficiales y comenzar a usarlo de inmediato:
+No necesitas instalar Rust ni herramientas de desarrollo. Puedes descargar los instaladores oficiales y comenzar a usarlo de inmediato (y actualizar futuras versiones directamente desde **Ajustes → Actualizaciones**):
 
 | Plataforma | Arquitectura | Paquete / Instalador | Estado |
 | :--- | :--- | :--- | :--- |
-| 🍏 **macOS** (Apple Silicon M1 / M2 / M3 / M4) | `aarch64` | [📦 **Dedupp_0.4.0_aarch64.dmg**](https://github.com/dromangdev/dedupp/releases/download/v0.4.0/Dedupp_0.4.0_aarch64.dmg) | ✅ Estable |
-| 🪟 **Windows** (Windows 10 / 11 de 64 bits) | `x64` | [📦 **Dedupp_0.4.0_x64-setup.exe**](https://github.com/dromangdev/dedupp/releases/download/v0.4.0/Dedupp_0.4.0_x64-setup.exe) / [📦 **MSI (.msi)**](https://github.com/dromangdev/dedupp/releases/download/v0.4.0/Dedupp_0.4.0_x64_en-US.msi) | ✅ Estable |
-| 🐧 **Linux** (Universal para cualquier distribución) | `x64` | [📦 **Dedupp_0.4.0_amd64.AppImage**](https://github.com/dromangdev/dedupp/releases/download/v0.4.0/Dedupp_0.4.0_amd64.AppImage) | ✅ Estable |
-| 🐧 **Linux** (Debian, Ubuntu, Mint) | `x64` | [📦 **Dedupp_0.4.0_amd64.deb**](https://github.com/dromangdev/dedupp/releases/download/v0.4.0/Dedupp_0.4.0_amd64.deb) | ✅ Estable |
-| ⚡ **Linux CLI** (Binario standalone de terminal) | `x64` | [📦 **dedupp_0.4.0_linux_amd64.tar.gz**](https://github.com/dromangdev/dedupp/releases/download/v0.4.0/dedupp_0.4.0_linux_amd64.tar.gz) | ✅ Estable |
-| ⚡ **macOS CLI** (Binario standalone de terminal) | `aarch64` | [📦 **dedupp_0.4.0_macos_aarch64.tar.gz**](https://github.com/dromangdev/dedupp/releases/download/v0.4.0/dedupp_0.4.0_macos_aarch64.tar.gz) | ✅ Estable |
-| ⚡ **Windows CLI** (Binario standalone de terminal) | `x64` | [📦 **dedupp_0.4.0_windows_x64.tar.gz**](https://github.com/dromangdev/dedupp/releases/download/v0.4.0/dedupp_0.4.0_windows_x64.tar.gz) | ✅ Estable |
+| 🍏 **macOS Universal** (Apple Silicon M1–M4 e Intel) | `universal` (`arm64` + `x86_64`) | [📦 **Dedupp_0.4.1_universal.dmg**](https://github.com/dromangdev/dedupp/releases/download/v0.4.1/Dedupp_0.4.1_universal.dmg) | ✅ Estable |
+| 🪟 **Windows** (Windows 10 / 11 de 64 bits) | `x64` | [📦 **Dedupp_0.4.1_x64-setup.exe**](https://github.com/dromangdev/dedupp/releases/download/v0.4.1/Dedupp_0.4.1_x64-setup.exe) / [📦 **MSI (.msi)**](https://github.com/dromangdev/dedupp/releases/download/v0.4.1/Dedupp_0.4.1_x64_en-US.msi) | ✅ Estable |
+| 🐧 **Linux** (Universal para cualquier distribución) | `x64` | [📦 **Dedupp_0.4.1_amd64.AppImage**](https://github.com/dromangdev/dedupp/releases/download/v0.4.1/Dedupp_0.4.1_amd64.AppImage) | ✅ Estable |
+| 🐧 **Linux** (Debian, Ubuntu, Mint) | `x64` | [📦 **Dedupp_0.4.1_amd64.deb**](https://github.com/dromangdev/dedupp/releases/download/v0.4.1/Dedupp_0.4.1_amd64.deb) | ✅ Estable |
+| ⚡ **Linux CLI** (Binario standalone de terminal) | `x64` | [📦 **dedupp_0.4.1_linux_amd64.tar.gz**](https://github.com/dromangdev/dedupp/releases/download/v0.4.1/dedupp_0.4.1_linux_amd64.tar.gz) | ✅ Estable |
+| ⚡ **macOS CLI** (Binario standalone universal) | `universal` (`arm64` + `x86_64`) | [📦 **dedupp_0.4.1_macos_universal.tar.gz**](https://github.com/dromangdev/dedupp/releases/download/v0.4.1/dedupp_0.4.1_macos_universal.tar.gz) | ✅ Estable |
+| ⚡ **Windows CLI** (Binario standalone de terminal) | `x64` | [📦 **dedupp_0.4.1_windows_x64.tar.gz**](https://github.com/dromangdev/dedupp/releases/download/v0.4.1/dedupp_0.4.1_windows_x64.tar.gz) | ✅ Estable |
 
 ---
 
-### 🍏 Cómo instalar en macOS:
-1. Descarga [**Dedupp_0.4.0_aarch64.dmg**](https://github.com/dromangdev/dedupp/releases/download/v0.4.0/Dedupp_0.4.0_aarch64.dmg).
+### 🍏 Cómo instalar en macOS (Apple Silicon e Intel):
+1. Descarga [**Dedupp_0.4.1_universal.dmg**](https://github.com/dromangdev/dedupp/releases/download/v0.4.1/Dedupp_0.4.1_universal.dmg).
 2. Abre el archivo `.dmg` con doble clic.
 3. Arrastra el icono de **Dedupp** a tu carpeta de **Aplicaciones**.
 4. ¡Listo! Ábrelo desde Spotlight (`Cmd + Espacio`), Launchpad o el Dock.
 
 ### 🪟 Cómo instalar en Windows:
-1. Descarga el instalador ejecutable [**`Dedupp_0.4.0_x64-setup.exe`**](https://github.com/dromangdev/dedupp/releases/download/v0.4.0/Dedupp_0.4.0_x64-setup.exe) (NSIS recomendado) o el paquete [**`Dedupp_0.4.0_x64_en-US.msi`**](https://github.com/dromangdev/dedupp/releases/download/v0.4.0/Dedupp_0.4.0_x64_en-US.msi).
+1. Descarga el instalador ejecutable [**`Dedupp_0.4.1_x64-setup.exe`**](https://github.com/dromangdev/dedupp/releases/download/v0.4.1/Dedupp_0.4.1_x64-setup.exe) (NSIS recomendado) o el paquete [**`Dedupp_0.4.1_x64_en-US.msi`**](https://github.com/dromangdev/dedupp/releases/download/v0.4.1/Dedupp_0.4.1_x64_en-US.msi).
 2. Haz doble clic en el instalador y sigue el asistente paso a paso.
 3. No requiere permisos de administrador (`installMode: currentUser`).
 4. Abre **Dedupp** desde el Menú Inicio o el acceso directo de tu Escritorio.
@@ -37,10 +37,10 @@ No necesitas instalar Rust ni herramientas de desarrollo. Puedes descargar los i
 
 ### 🐧 Cómo instalar en Linux:
 - **Binario standalone de terminal CLI (Rápido, universal y sin dependencias gráficas)**:
-  1. Descarga [**`dedupp_0.4.0_linux_amd64.tar.gz`**](https://github.com/dromangdev/dedupp/releases/download/v0.4.0/dedupp_0.4.0_linux_amd64.tar.gz).
+  1. Descarga [**`dedupp_0.4.1_linux_amd64.tar.gz`**](https://github.com/dromangdev/dedupp/releases/download/v0.4.1/dedupp_0.4.1_linux_amd64.tar.gz).
   2. Descomprímelo y ejecútalo directamente:
      ```bash
-     tar -xzvf dedupp_0.4.0_linux_amd64.tar.gz
+     tar -xzvf dedupp_0.4.1_linux_amd64.tar.gz
      ./dedupp /media/$USER/MI_USB_DJ
      ```
   3. *(Opcional)* Instálalo en `/usr/local/bin` para tener el comando `dedupp` global:
@@ -49,17 +49,17 @@ No necesitas instalar Rust ni herramientas de desarrollo. Puedes descargar los i
      ```
 
 - **Formato universal AppImage (Interfaz Gráfica)**:
-  1. Descarga [**`Dedupp_0.4.0_amd64.AppImage`**](https://github.com/dromangdev/dedupp/releases/download/v0.4.0/Dedupp_0.4.0_amd64.AppImage).
+  1. Descarga [**`Dedupp_0.4.1_amd64.AppImage`**](https://github.com/dromangdev/dedupp/releases/download/v0.4.1/Dedupp_0.4.1_amd64.AppImage).
   2. Dale permisos de ejecución y ejecútalo:
      ```bash
-     chmod +x Dedupp_0.4.0_amd64.AppImage
-     ./Dedupp_0.4.0_amd64.AppImage
+     chmod +x Dedupp_0.4.1_amd64.AppImage
+     ./Dedupp_0.4.1_amd64.AppImage
      ```
 - **Paquete Debian / Ubuntu / Mint (`.deb`)**:
-  1. Descarga [**`Dedupp_0.4.0_amd64.deb`**](https://github.com/dromangdev/dedupp/releases/download/v0.4.0/Dedupp_0.4.0_amd64.deb).
+  1. Descarga [**`Dedupp_0.4.1_amd64.deb`**](https://github.com/dromangdev/dedupp/releases/download/v0.4.1/Dedupp_0.4.1_amd64.deb).
   2. Instálalo desde la terminal:
      ```bash
-     sudo dpkg -i Dedupp_0.4.0_amd64.deb || sudo apt-get install -f
+     sudo dpkg -i Dedupp_0.4.1_amd64.deb || sudo apt-get install -f
      ```
 > 💡 *Para requisitos del sistema y permisos en distribuciones como Fedora, Arch o openSUSE, consulta la [Guía de Linux](docs/LINUX.md).*
 
@@ -88,8 +88,9 @@ No necesitas instalar Rust ni herramientas de desarrollo. Puedes descargar los i
    - 📂 **Colecciones Rekordbox XML, Traktor NML y VirtualDJ XML / M3U8**: Parsea y exporta playlists preservando jerarquías, metadatos y puntos cue.
 
 3. **Playlist Studio & USB + Hot Cues (1–8) + Onda Espectral RGB (`symphonia`)**:
-   - **Preescucha VFD con Onda PCM Real**: Decodificación nativa vía `symphonia` (`.flac`, `.mp3`, `.wav`, `.aiff`, `.m4a`/`.aac`, `.ogg`) con visualización simétrica RGB de 3 bandas (bajos/medios/agudos), regla temporal y zoom **`1×–8×`** con rueda o botones.
-   - **8 Hot Cues interactivos**: Marca con teclas `1–8` o clic en pads, arrastra banderas sobre la onda, edita nombre/color/`±50 ms` y sincroniza los cues directamente en **Rekordbox `ANLZ0000.DAT`/`.EXT` + XML**, **Engine DJ `quickCues`**, **Traktor `CUE_V2`**, **VirtualDJ `Poi`** y **Serato `GEOB`** (solo en copias USB).
+   - **Preescucha VFD con Onda PCM Real**: Decodificación nativa vía `symphonia` (`.flac`, `.mp3`, `.wav`, `.aiff`, `.m4a`/`.aac`, `.ogg`) con visualización simétrica RGB de 3 bandas (bajos/medios/agudos), regla temporal y zoom **`1×–32×`** con rueda o botones, además de EQ de 3 bandas, Filtro, Pitch, Key Lock, Loop de 4 beats y Auto-Mix.
+   - **8 Hot Cues interactivos y control de Energy Cues**: Marca con teclas `1–8` o clic en pads, arrastra banderas sobre la onda, distingue automáticamente los **`⚡ Energy cues`** embebidos en etiquetas ID3/Serato y límpialos con **⚡ Quitar Energy** / **Limpiar cues**, o elige al exportar entre *Solo cues propios (sin Energy)*, *Incluir todos* o *8 pads libres* (limpiando también cues antiguos en **Engine DJ `PerformanceData.quickCues`**, **Rekordbox `ANLZ0000.DAT`/`.EXT` + XML**, **Traktor `CUE_V2`**, **VirtualDJ `Poi`** y **Serato `GEOB`**).
+   - **Transferencia Directa USB → USB Selectiva**: Transfiere playlists seleccionadas entre pendrives preservando la estructura original de carpetas y leyendo únicamente las pistas elegidas (con barra de progreso en vivo, registro de eventos y cancelación).
    - **Orden Armónico Camelot y Curva BPM/Energía**: Organiza el flujo energético del set con puntuación armónica automática respecto a la pista en reproducción.
 
 4. **Prevención de Falsos Positivos (Tolerancia de Duración)**:
@@ -100,9 +101,9 @@ No necesitas instalar Rust ni herramientas de desarrollo. Puedes descargar los i
    - **Carpeta de Cuarentena**: Aísla los archivos en `.dedupp_quarantine/` junto con un archivo `manifest.json` para rollback completo.
    - **Exportación a CSV**: Genera informes detallados para auditoría antes o después de la limpieza.
 
-6. **Solaris Audio Console (UX Multiplataforma & Efectos)**:
-   - Interfaz retro-futurista diurna de alto contraste con diseño responsive mediante `@container` queries, transiciones fluidas y soporte multi-idioma (`ES / EN / FR`).
-   - Widget interactivo de almacenamiento de disco y efectos de audio opcionales en acciones de limpieza.
+6. **Solaris Audio Console & Auto-Actualizador Integrado**:
+   - Interfaz retro-futurista adaptable a tema claro/oscuro con soporte multi-idioma (`ES / EN / FR`), widget de almacenamiento y efectos de audio opcionales en acciones de limpieza.
+   - **Actualizaciones directas desde la app**: Comprueba automáticamente al inicio si hay una nueva release en GitHub y permite descargar, verificar (SHA-256) e instalar la actualización en 1 clic desde **Ajustes → Actualizaciones** (macOS, Windows y Linux).
 
 ---
 
@@ -117,7 +118,7 @@ Dedupp/
 │   ├── dj-libraries/           # Conectores nativos para Engine DJ (SQLite), Serato y Rekordbox
 │   └── cli/                    # Herramienta de terminal (clap)
 ├── gui/                        # Interfaz gráfica de escritorio (Tauri v2)
-│   ├── src-tauri/              # Backend Rust con comandos IPC y listeners
+│   ├── src-tauri/              # Backend Rust (audio player, Studio IPC y auto-updater)
 │   └── ui/                     # Frontend moderno (HTML5, CSS3, Vanilla JS)
 ├── run-cli.sh                  # Script rápido para ejecutar la CLI
 └── run-gui.sh                  # Script rápido para lanzar la GUI
