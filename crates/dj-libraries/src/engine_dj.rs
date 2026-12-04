@@ -1,4 +1,6 @@
-use crate::types::{default_cue_color_hex, parse_hex_rgb, rgb_to_hex, StudioCuePoint};
+use crate::types::{
+    default_cue_color_hex, parse_hex_rgb, rgb_to_hex, BeatGridMarker, StudioCuePoint,
+};
 use chrono::Local;
 use flate2::read::ZlibDecoder;
 use flate2::write::ZlibEncoder;
@@ -526,6 +528,7 @@ pub struct EngineTrackRecord {
     pub origin_track_id: Option<i64>,
     pub origin_db_uuid: Option<String>,
     pub cue_points: Vec<StudioCuePoint>,
+    pub beat_grid: Vec<BeatGridMarker>,
 }
 
 #[derive(Debug, Clone)]
@@ -561,6 +564,7 @@ pub struct EngineTrackInsertInput {
     pub comment: Option<String>,
     pub sample_rate: Option<u32>,
     pub cue_points: Vec<StudioCuePoint>,
+    pub beat_grid: Vec<BeatGridMarker>,
     pub clear_cues_when_empty: bool,
 }
 
@@ -1074,6 +1078,215 @@ fn q_compress(raw: &[u8]) -> Vec<u8> {
     out
 }
 
+/// Encodes `BeatGridMarker` anchors into Engine DJ `PerformanceData.beatData` (`qCompress` + Engine OS layout).
+pub fn encode_engine_beat_data(
+    markers: &[BeatGridMarker],
+    sample_rate: u32,
+    bpm: Option<f64>,
+    duration_sec: Option<f64>,
+) -> Option<Vec<u8>> {
+    let mut clean: Vec<BeatGridMarker> = markers
+        .iter()
+        .filter(|m| m.position_sec.is_finite() && m.position_sec >= 0.0)
+        .cloned()
+        .collect();
+    clean.sort_by(|a, b| a.position_sec.partial_cmp(&b.position_sec).unwrap_or(std::cmp::Ordering::Equal));
+    let safe_bpm = clean
+        .iter()
+        .map(|m| m.bpm)
+        .find(|b| (20.0..=300.0).contains(b))
+        .or_else(|| bpm.filter(|b| (20.0..=300.0).contains(b)))?;
+
+    let sr = if sample_rate > 0 { sample_rate as f64 } else { 44_100.0 };
+    let start_sec = clean.first().map(|m| m.position_sec).unwrap_or(0.0);
+    let end_sec = duration_sec
+        .filter(|&d| d > start_sec + 1.0)
+        .or_else(|| clean.last().map(|m| m.position_sec + 8.0))
+        .unwrap_or(start_sec + 180.0);
+    let total_samples = (end_sec * sr).round();
+    let spb = 60.0 / safe_bpm;
+
+    // Preserve bar phase when marker 0 already carries beat_number (e.g. shifted bar 1.1)
+    let first_beat_idx = clean
+        .first()
+        .and_then(|m| (1..=4).contains(&m.beat_number).then_some((m.beat_number - 1) as i64))
+        .unwrap_or(0);
+    let end_beats = ((end_sec - start_sec) / spb).ceil().max(4.0) as i64;
+    let end_pos_samples = (start_sec + end_beats as f64 * spb) * sr;
+
+    let mut raw = Vec::with_capacity(138);
+    raw.extend_from_slice(&sr.to_be_bytes());
+    raw.extend_from_slice(&total_samples.to_be_bytes());
+    raw.push(1u8); // isBeatGridSet
+
+    let write_markers = |buf: &mut Vec<u8>| {
+        buf.extend_from_slice(&2u64.to_be_bytes());
+        // Anchor 0
+        buf.extend_from_slice(&(start_sec * sr).to_le_bytes());
+        buf.extend_from_slice(&first_beat_idx.to_le_bytes());
+        buf.extend_from_slice(&(end_beats as i32).to_le_bytes());
+        buf.extend_from_slice(&0i32.to_le_bytes());
+        // Terminal anchor
+        buf.extend_from_slice(&end_pos_samples.to_le_bytes());
+        buf.extend_from_slice(&(first_beat_idx + end_beats).to_le_bytes());
+        buf.extend_from_slice(&0i32.to_le_bytes());
+        buf.extend_from_slice(&1i32.to_le_bytes());
+    };
+    write_markers(&mut raw);
+    write_markers(&mut raw);
+    // Preserve trailing Engine OS footer bytes observed in hardware DBs
+    raw.extend_from_slice(&[0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+    Some(q_compress(&raw))
+}
+
+#[derive(Debug, Clone, Copy)]
+struct RawEngineBeatMarker {
+    sample_offset: f64,
+    beat_index: i64,
+}
+
+fn read_engine_beat_markers(raw: &[u8], off: usize, count: usize) -> Option<Vec<RawEngineBeatMarker>> {
+    if count > 10_000 {
+        return None;
+    }
+    let needed = off.checked_add(count.checked_mul(24)?)?;
+    if needed > raw.len() {
+        return None;
+    }
+    let mut out = Vec::with_capacity(count);
+    for i in 0..count {
+        let m = &raw[off + i * 24..off + (i + 1) * 24];
+        let sample_offset = f64::from_le_bytes(m[0..8].try_into().ok()?);
+        let beat_index = i64::from_le_bytes(m[8..16].try_into().ok()?);
+        if !sample_offset.is_finite() {
+            return None;
+        }
+        out.push(RawEngineBeatMarker {
+            sample_offset,
+            beat_index,
+        });
+    }
+    Some(out)
+}
+
+/// Decodes Engine DJ `PerformanceData.beatData` BLOB (`qCompress` + Engine OS beat grid).
+/// Prefers user-adjusted beat grid markers over default auto-analyzed markers when present.
+pub fn decode_engine_beat_data(
+    blob: &[u8],
+    fallback_sr: u32,
+    fallback_bpm: Option<f64>,
+) -> Vec<BeatGridMarker> {
+    let Some(raw) = q_decompress(blob) else {
+        return Vec::new();
+    };
+    if raw.len() < 25 {
+        return Vec::new();
+    }
+    let header_sr = f64::from_be_bytes([
+        raw[0], raw[1], raw[2], raw[3], raw[4], raw[5], raw[6], raw[7],
+    ]);
+    let sr = if header_sr.is_finite() && (8_000.0..=384_000.0).contains(&header_sr) {
+        header_sr
+    } else if fallback_sr > 0 {
+        fallback_sr as f64
+    } else {
+        44_100.0
+    };
+
+    let n_default = u64::from_be_bytes([
+        raw[17], raw[18], raw[19], raw[20], raw[21], raw[22], raw[23], raw[24],
+    ]) as usize;
+    let Some(default_markers) = read_engine_beat_markers(&raw, 25, n_default) else {
+        return Vec::new();
+    };
+
+    let off2 = 25 + n_default * 24;
+    let adjusted_markers = if off2 + 8 <= raw.len() {
+        let n_adjusted = u64::from_be_bytes([
+            raw[off2],
+            raw[off2 + 1],
+            raw[off2 + 2],
+            raw[off2 + 3],
+            raw[off2 + 4],
+            raw[off2 + 5],
+            raw[off2 + 6],
+            raw[off2 + 7],
+        ]) as usize;
+        if n_adjusted > 0 {
+            read_engine_beat_markers(&raw, off2 + 8, n_adjusted).unwrap_or_default()
+        } else {
+            Vec::new()
+        }
+    } else {
+        Vec::new()
+    };
+
+    let selected = if !adjusted_markers.is_empty() {
+        adjusted_markers
+    } else {
+        default_markers
+    };
+    if selected.is_empty() {
+        return Vec::new();
+    }
+
+    let mut out = Vec::with_capacity(selected.len());
+    for i in 0..selected.len() {
+        let cur = selected[i];
+        let mut pos_sec = cur.sample_offset / sr;
+        let mut beat_idx = cur.beat_index;
+        let bpm = if i + 1 < selected.len() {
+            let nxt = selected[i + 1];
+            let dt = (nxt.sample_offset - cur.sample_offset) / sr;
+            let db = (nxt.beat_index - cur.beat_index) as f64;
+            if dt > 0.001 && db > 0.0 {
+                let b = 60.0 * db / dt;
+                if (20.0..=300.0).contains(&b) {
+                    (b * 100.0).round() / 100.0
+                } else {
+                    fallback_bpm.filter(|&v| v > 0.0).unwrap_or(0.0)
+                }
+            } else {
+                fallback_bpm.filter(|&v| v > 0.0).unwrap_or(0.0)
+            }
+        } else {
+            out.last()
+                .map(|prev: &BeatGridMarker| prev.bpm)
+                .filter(|&b| b > 0.0)
+                .or_else(|| fallback_bpm.filter(|&v| v > 0.0))
+                .unwrap_or(0.0)
+        };
+
+        // Engine DJ frequently places anchor[0] at a negative pre-roll count-in beat (e.g. -4).
+        // Advance forward to the first beat >= 0.0 s while keeping phase & bar alignment exact.
+        if pos_sec < 0.0 && bpm > 0.0 {
+            let spb = 60.0 / bpm;
+            let k = (-pos_sec / spb).ceil() as i64;
+            let shifted = pos_sec + k as f64 * spb;
+            let next_limit = selected
+                .get(i + 1)
+                .map(|n| n.sample_offset / sr)
+                .unwrap_or(f64::INFINITY);
+            if shifted < next_limit {
+                pos_sec = shifted.max(0.0);
+                beat_idx += k;
+            } else {
+                continue;
+            }
+        }
+        if !pos_sec.is_finite() || pos_sec < 0.0 {
+            continue;
+        }
+        let beat_number = (beat_idx.rem_euclid(4) + 1) as u8;
+        out.push(BeatGridMarker {
+            position_sec: pos_sec,
+            bpm,
+            beat_number,
+        });
+    }
+    out
+}
+
 fn parse_track_data_sample_rate(blob: &[u8]) -> Option<u32> {
     let raw = q_decompress(blob)?;
     if raw.len() < 8 {
@@ -1234,6 +1447,15 @@ pub fn parse_engine_mdb(
         (false, true) => "Track.trackData",
         (false, false) => "NULL",
     };
+    let beat_data_expr = match (
+        has_perf_table && perf_cols.contains("beatData"),
+        track_cols.contains("beatData"),
+    ) {
+        (true, true) => "COALESCE(pd.beatData, Track.beatData)",
+        (true, false) => "pd.beatData",
+        (false, true) => "Track.beatData",
+        (false, false) => "NULL",
+    };
     let join_perf = if has_perf_table {
         "LEFT JOIN PerformanceData pd ON pd.trackId = Track.id"
     } else {
@@ -1241,7 +1463,7 @@ pub fn parse_engine_mdb(
     };
 
     let sql = format!(
-        "SELECT Track.id, Track.path, Track.filename, Track.title, Track.artist, Track.album, Track.genre, Track.bpm, Track.key, Track.length, Track.bitrate, {}, {}, {}, {}, {}, {}, {}, {} FROM Track {}",
+        "SELECT Track.id, Track.path, Track.filename, Track.title, Track.artist, Track.album, Track.genre, Track.bpm, Track.key, Track.length, Track.bitrate, {}, {}, {}, {}, {}, {}, {}, {}, {} FROM Track {}",
         if has_bpm_analyzed { "Track.bpmAnalyzed" } else { "NULL" },
         if has_file_bytes { "Track.fileBytes" } else { "NULL" },
         if has_comment { "Track.comment" } else { "NULL" },
@@ -1254,6 +1476,7 @@ pub fn parse_engine_mdb(
         },
         quick_cues_expr,
         track_data_expr,
+        beat_data_expr,
         join_perf
     );
 
@@ -1314,6 +1537,7 @@ pub fn parse_engine_mdb(
         let origin_track_id: Option<i64> = row.get(17)?;
         let quick_cues_blob: Option<Vec<u8>> = row.get(18)?;
         let track_data_blob: Option<Vec<u8>> = row.get(19)?;
+        let beat_data_blob: Option<Vec<u8>> = row.get(20)?;
         let inferred_sr = track_data_blob
             .as_deref()
             .and_then(parse_track_data_sample_rate)
@@ -1321,6 +1545,10 @@ pub fn parse_engine_mdb(
         let cue_points = quick_cues_blob
             .as_deref()
             .map(|b| decode_engine_quick_cues(b, inferred_sr))
+            .unwrap_or_default();
+        let beat_grid = beat_data_blob
+            .as_deref()
+            .map(|b| decode_engine_beat_data(b, inferred_sr, bpm))
             .unwrap_or_default();
 
         if let (Some(ou), Some(ot)) = (&origin_db_uuid, origin_track_id) {
@@ -1359,6 +1587,7 @@ pub fn parse_engine_mdb(
             origin_track_id,
             origin_db_uuid,
             cue_points,
+            beat_grid,
         });
     }
 
@@ -1742,6 +1971,45 @@ pub fn upsert_engine_playlist_mdb(
                     add_set("quickCues", blob.into());
                 }
             }
+            if !t.beat_grid.is_empty() {
+                if let Some(bg_blob) = encode_engine_beat_data(
+                    &t.beat_grid,
+                    t.sample_rate.unwrap_or(44100),
+                    t.bpm,
+                    t.duration_sec,
+                ) {
+                    if has_perf_table && perf_cols.contains("beatData") {
+                        let _ = tx.execute(
+                            "INSERT OR IGNORE INTO PerformanceData (trackId) VALUES (?1)",
+                            rusqlite::params![tid],
+                        );
+                        let existing_bd_len: usize = tx
+                            .query_row(
+                                "SELECT COALESCE(length(beatData), 0) FROM PerformanceData WHERE trackId = ?1",
+                                rusqlite::params![tid],
+                                |r| r.get::<_, usize>(0),
+                            )
+                            .unwrap_or(0);
+                        if existing_bd_len <= 12 {
+                            let _ = tx.execute(
+                                "UPDATE PerformanceData SET beatData = ?1 WHERE trackId = ?2",
+                                rusqlite::params![bg_blob, tid],
+                            );
+                        }
+                    } else if track_cols.contains("beatData") {
+                        let existing_bd_len: usize = tx
+                            .query_row(
+                                "SELECT COALESCE(length(beatData), 0) FROM Track WHERE id = ?1",
+                                rusqlite::params![tid],
+                                |r| r.get::<_, usize>(0),
+                            )
+                            .unwrap_or(0);
+                        if existing_bd_len <= 12 {
+                            add_set("beatData", bg_blob.into());
+                        }
+                    }
+                }
+            }
             if !set_clauses.is_empty() {
                 let id_param = uvals.len() + 1;
                 uvals.push(tid.into());
@@ -1808,6 +2076,23 @@ pub fn upsert_engine_playlist_mdb(
         } else {
             None
         };
+        let encoded_beat_grid = if !t.beat_grid.is_empty() {
+            if let Some(blob) = encode_engine_beat_data(
+                &t.beat_grid,
+                t.sample_rate.unwrap_or(44100),
+                t.bpm,
+                t.duration_sec,
+            ) {
+                if !has_perf_table {
+                    push_col!("beatData", blob.clone());
+                }
+                Some(blob)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
         push_col!("fileType", file_type);
         push_col!("rating", 0i64);
         push_col!("isAvailable", 1i64);
@@ -1849,6 +2134,14 @@ pub fn upsert_engine_playlist_mdb(
                     let _ = tx.execute(
                         "UPDATE PerformanceData SET quickCues = ?1 WHERE trackId = ?2",
                         rusqlite::params![blob, new_id],
+                    );
+                }
+            }
+            if let Some(bg_blob) = encoded_beat_grid {
+                if perf_cols.contains("beatData") {
+                    let _ = tx.execute(
+                        "UPDATE PerformanceData SET beatData = ?1 WHERE trackId = ?2",
+                        rusqlite::params![bg_blob, new_id],
                     );
                 }
             }
@@ -2070,6 +2363,11 @@ mod studio_tests {
                         name: "Intro".into(),
                         color: "#e8590c".into(),
                     }],
+                    beat_grid: vec![BeatGridMarker {
+                        position_sec: 0.125,
+                        bpm: 122.0,
+                        beat_number: 1,
+                    }],
                     ..Default::default()
                 },
                 EngineTrackInsertInput {
@@ -2103,6 +2401,9 @@ mod studio_tests {
         assert_eq!(parsed.tracks[0].cue_points[0].name, "Intro");
         assert!((parsed.tracks[0].cue_points[0].position_sec - 16.0).abs() < 0.01);
         assert_eq!(parsed.tracks[0].cue_points[0].color, "#e8590c");
+        assert!(!parsed.tracks[0].beat_grid.is_empty());
+        assert!((parsed.tracks[0].beat_grid[0].position_sec - 0.125).abs() < 0.01);
+        assert!((parsed.tracks[0].beat_grid[0].bpm - 122.0).abs() < 0.05);
         assert_eq!(parsed.playlists.len(), 1);
         assert_eq!(parsed.playlists[0].title, "Warmup");
         assert_eq!(parsed.playlists[0].track_ids.len(), 2);
@@ -2443,5 +2744,43 @@ mod tests {
         assert_eq!(count_perf2, 0);
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_decode_engine_beat_data_prefers_adjusted_and_handles_preroll() {
+        let sr = 44_100.0f64;
+        let spb = sr * 60.0 / 125.0;
+        let mut raw = Vec::new();
+        raw.extend_from_slice(&sr.to_be_bytes());
+        raw.extend_from_slice(&(sr * 180.0).to_be_bytes());
+        raw.push(1u8);
+        // default grid: 2 markers starting at 0.0 s (beat 0)
+        raw.extend_from_slice(&2u64.to_be_bytes());
+        raw.extend_from_slice(&0.0f64.to_le_bytes());
+        raw.extend_from_slice(&0i64.to_le_bytes());
+        raw.extend_from_slice(&200i32.to_le_bytes());
+        raw.extend_from_slice(&0i32.to_le_bytes());
+        raw.extend_from_slice(&(200.0 * spb).to_le_bytes());
+        raw.extend_from_slice(&200i64.to_le_bytes());
+        raw.extend_from_slice(&0i32.to_le_bytes());
+        raw.extend_from_slice(&1i32.to_le_bytes());
+        // adjusted grid: shifted +0.080s with -4 count-in anchor (should win!)
+        let offset = 0.080 * sr;
+        raw.extend_from_slice(&2u64.to_be_bytes());
+        raw.extend_from_slice(&(offset - 4.0 * spb).to_le_bytes());
+        raw.extend_from_slice(&(-4i64).to_le_bytes());
+        raw.extend_from_slice(&204i32.to_le_bytes());
+        raw.extend_from_slice(&0i32.to_le_bytes());
+        raw.extend_from_slice(&(offset + 200.0 * spb).to_le_bytes());
+        raw.extend_from_slice(&200i64.to_le_bytes());
+        raw.extend_from_slice(&0i32.to_le_bytes());
+        raw.extend_from_slice(&1i32.to_le_bytes());
+
+        let blob = q_compress(&raw);
+        let grid = decode_engine_beat_data(&blob, 44_100, None);
+        assert_eq!(grid.len(), 2);
+        assert!((grid[0].position_sec - 0.080).abs() < 0.001);
+        assert!((grid[0].bpm - 125.0).abs() < 0.02);
+        assert_eq!(grid[0].beat_number, 1);
     }
 }

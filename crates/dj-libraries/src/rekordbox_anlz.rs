@@ -1,6 +1,8 @@
 //! Rekordbox USBANLZ folder hashing and ANLZ0000.DAT / ANLZ0000.EXT generation & cue parsing.
 
-use crate::types::{default_cue_color_hex, parse_hex_rgb, rgb_to_hex, StudioCuePoint};
+use crate::types::{
+    default_cue_color_hex, parse_hex_rgb, rgb_to_hex, BeatGridMarker, StudioCuePoint,
+};
 
 /// Computes the deterministic `PIONEER/USBANLZ/Pxxx/<8-hex>/` directory path
 /// for a given normalized relative USB path (e.g. `Contents/Track.mp3`).
@@ -176,14 +178,93 @@ pub fn build_rekordbox_anlz_dat_with_cues(
     duration_sec: Option<f64>,
     cues: &[StudioCuePoint],
 ) -> Vec<u8> {
+    build_rekordbox_anlz_dat_with_cues_and_grid(usb_path, bpm, duration_sec, cues, &[])
+}
+
+/// Builds a full `ANLZ0000.DAT` container including hot cues and an optional aligned `PQTZ` BeatGrid.
+pub fn build_rekordbox_anlz_dat_with_cues_and_grid(
+    usb_path: &str,
+    bpm: Option<f64>,
+    duration_sec: Option<f64>,
+    cues: &[StudioCuePoint],
+    beat_grid: &[BeatGridMarker],
+) -> Vec<u8> {
     // 1. PPTH
     let ppth = build_ppth_tag(usb_path);
 
     // 2. PQTZ (Beatgrid tag)
-    let safe_bpm = bpm.filter(|v| *v > 0.0).unwrap_or(120.0);
+    let fallback_bpm = beat_grid
+        .iter()
+        .map(|m| m.bpm)
+        .find(|b| (20.0..=300.0).contains(b))
+        .or_else(|| bpm.filter(|v| *v > 0.0))
+        .unwrap_or(120.0);
     let safe_duration = duration_sec.filter(|v| *v > 0.0).unwrap_or(180.0);
-    let beat_interval_ms = 60_000.0 / safe_bpm;
-    let num_beats = ((safe_duration * 1000.0 / beat_interval_ms).floor() as usize).clamp(1, 10_000);
+
+    let mut entries: Vec<(u16, u16, u32)> = Vec::new();
+    if !beat_grid.is_empty() {
+        let mut sorted = beat_grid.to_vec();
+        sorted.sort_by(|a, b| a.position_sec.partial_cmp(&b.position_sec).unwrap_or(std::cmp::Ordering::Equal));
+        let first = &sorted[0];
+        let first_bpm = if (20.0..=300.0).contains(&first.bpm) { first.bpm } else { fallback_bpm };
+        let first_spb = 60.0 / first_bpm;
+        let mut pre = Vec::new();
+        let mut step = 1i64;
+        loop {
+            let t = first.position_sec - step as f64 * first_spb;
+            if t < 0.0 || step > 500 {
+                break;
+            }
+            let bn = if first.beat_number > 0 {
+                (((first.beat_number as i64 - 1 - step).rem_euclid(4)) + 1) as u16
+            } else {
+                1
+            };
+            pre.push((bn, (first_bpm * 100.0).round() as u16, (t * 1000.0).round() as u32));
+            step += 1;
+        }
+        pre.reverse();
+        entries.extend(pre);
+
+        for (i, cur) in sorted.iter().enumerate() {
+            if entries.len() >= 10_000 {
+                break;
+            }
+            let seg_bpm = if (20.0..=300.0).contains(&cur.bpm) { cur.bpm } else { fallback_bpm };
+            let seg_spb = 60.0 / seg_bpm;
+            let bpm100 = (seg_bpm * 100.0).round() as u16;
+            let next_pos = sorted.get(i + 1).map(|m| m.position_sec).unwrap_or(safe_duration);
+            if i + 1 < sorted.len() && (next_pos - cur.position_sec) <= seg_spb * 1.35 {
+                let bn = if (1..=4).contains(&cur.beat_number) { cur.beat_number as u16 } else { ((entries.len() % 4) + 1) as u16 };
+                entries.push((bn, bpm100, (cur.position_sec.max(0.0) * 1000.0).round() as u32));
+                continue;
+            }
+            let end_lim = if i + 1 < sorted.len() { (next_pos - seg_spb * 0.35).min(safe_duration) } else { safe_duration };
+            let mut s_idx = 0i64;
+            loop {
+                let t = cur.position_sec + s_idx as f64 * seg_spb;
+                if t > end_lim || entries.len() >= 10_000 {
+                    break;
+                }
+                let bn = if cur.beat_number > 0 {
+                    (((cur.beat_number as i64 - 1 + s_idx).rem_euclid(4)) + 1) as u16
+                } else {
+                    ((entries.len() % 4) + 1) as u16
+                };
+                entries.push((bn, bpm100, (t.max(0.0) * 1000.0).round() as u32));
+                s_idx += 1;
+            }
+        }
+    }
+    if entries.is_empty() {
+        let beat_interval_ms = 60_000.0 / fallback_bpm;
+        let num_beats = ((safe_duration * 1000.0 / beat_interval_ms).floor() as usize).clamp(1, 10_000);
+        let bpm100 = (fallback_bpm * 100.0).round() as u16;
+        for i in 0..num_beats {
+            entries.push((((i % 4) + 1) as u16, bpm100, (i as f64 * beat_interval_ms).round() as u32));
+        }
+    }
+    let num_beats = entries.len().clamp(1, 10_000);
     let pqtz_total_len = (24 + num_beats * 8) as u32;
     let mut pqtz = vec![0u8; pqtz_total_len as usize];
     pqtz[0..4].copy_from_slice(b"PQTZ");
@@ -191,11 +272,8 @@ pub fn build_rekordbox_anlz_dat_with_cues(
     pqtz[8..12].copy_from_slice(&pqtz_total_len.to_be_bytes());
     pqtz[16..20].copy_from_slice(&0x0008_0000u32.to_be_bytes());
     pqtz[20..24].copy_from_slice(&(num_beats as u32).to_be_bytes());
-    let bpm100 = (safe_bpm * 100.0).round() as u16;
-    for i in 0..num_beats {
+    for (i, &(beat, bpm100, time_ms)) in entries.iter().take(num_beats).enumerate() {
         let off = 24 + i * 8;
-        let beat = ((i % 4) + 1) as u16;
-        let time_ms = (i as f64 * beat_interval_ms).round() as u32;
         pqtz[off..off + 2].copy_from_slice(&beat.to_be_bytes());
         pqtz[off + 2..off + 4].copy_from_slice(&bpm100.to_be_bytes());
         pqtz[off + 4..off + 8].copy_from_slice(&time_ms.to_be_bytes());
@@ -341,6 +419,57 @@ pub fn parse_rekordbox_anlz_cues(bytes: &[u8]) -> Vec<StudioCuePoint> {
     result
 }
 
+/// Parses the BeatGrid (`PQTZ` tag) from Rekordbox `ANLZ0000.DAT` / `.EXT` bytes.
+pub fn parse_rekordbox_anlz_beatgrid(bytes: &[u8]) -> Vec<BeatGridMarker> {
+    if bytes.len() < 28 || &bytes[0..4] != b"PMAI" {
+        return Vec::new();
+    }
+    let header_len = u32::from_be_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) as usize;
+    let mut off = header_len.max(28);
+    let mut grid = Vec::new();
+
+    while off + 12 <= bytes.len() {
+        let tag = &bytes[off..off + 4];
+        let sec_len =
+            u32::from_be_bytes([bytes[off + 8], bytes[off + 9], bytes[off + 10], bytes[off + 11]])
+                as usize;
+        if sec_len < 12 || off + sec_len > bytes.len() {
+            break;
+        }
+        let sec = &bytes[off..off + sec_len];
+        if tag == b"PQTZ" && sec.len() >= 24 {
+            let num_beats = u32::from_be_bytes([sec[20], sec[21], sec[22], sec[23]]) as usize;
+            let max_entries = (sec.len() - 24) / 8;
+            for i in 0..num_beats.min(max_entries) {
+                let entry = &sec[24 + i * 8..24 + (i + 1) * 8];
+                let beat_raw = u16::from_be_bytes([entry[0], entry[1]]);
+                let bpm100 = u16::from_be_bytes([entry[2], entry[3]]);
+                let time_ms = u32::from_be_bytes([entry[4], entry[5], entry[6], entry[7]]);
+                let beat_number = if (1..=8).contains(&beat_raw) {
+                    beat_raw as u8
+                } else {
+                    0
+                };
+                grid.push(BeatGridMarker {
+                    position_sec: time_ms as f64 / 1000.0,
+                    bpm: if bpm100 > 0 {
+                        bpm100 as f64 / 100.0
+                    } else {
+                        0.0
+                    },
+                    beat_number,
+                });
+            }
+            if !grid.is_empty() {
+                break;
+            }
+        }
+        off += sec_len;
+    }
+
+    grid
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -396,5 +525,14 @@ mod tests {
         assert_eq!(parsed_ext[0].color, "#e8590c");
         assert_eq!(parsed_ext[1].name, "Main Drop");
         assert_eq!(parsed_ext[1].color, "#0b7285");
+
+        let grid = parse_rekordbox_anlz_beatgrid(&dat);
+        assert!(grid.len() > 400);
+        assert!((grid[0].position_sec - 0.0).abs() < 0.002);
+        assert!((grid[0].bpm - 128.0).abs() < 0.02);
+        assert_eq!(grid[0].beat_number, 1);
+        assert_eq!(grid[1].beat_number, 2);
+        assert_eq!(grid[4].beat_number, 1);
+        assert!((grid[4].position_sec - (4.0 * 60.0 / 128.0)).abs() < 0.002);
     }
 }

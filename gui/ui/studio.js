@@ -9,7 +9,7 @@ import {
 import { showToast } from './notifications.js';
 import { attachPlaylistDragReorder } from './drag_reorder.js';
 import { attachSortableHeaders } from './sortable_table.js';
-import { WaveformDeckController, formatTime } from './waveform_deck.js';
+import { AI_SPARKLES_ICON_SVG, WaveformDeckController, formatTime } from './waveform_deck.js';
 
 const FORMAT_DEFS = [
   { id: 'rekordbox-pdb', label: 'Rekordbox USB', sub: 'export.pdb + USBANLZ (CDJ/XDJ)', badge: 'REK PDB' },
@@ -47,6 +47,16 @@ const STUDIO_STRINGS = {
     add_audio: 'Añadir canciones',
     import_list: 'Importar lista',
     sort_harmonic: 'Orden Armónico',
+    ai_cues_pre: 'Auto',
+    ai_cues_post: 'todas',
+    ai_cues_all_title: 'Generar Auto CUE IA (A–H) para TODAS las canciones de la playlist actual conservando tus cues manuales',
+    ai_cues_deck_title: 'Detectar con IA los puntos A–H y transients solo para la pista cargada en el deck (respeta tus cues manuales)',
+    ai_cues_row_title: 'Auto CUE IA para esta pista',
+    edit_track_title: 'Editar metadatos',
+    remove_track_title: 'Quitar de la lista',
+    clear_cues_btn: 'Limpiar cues',
+    add_cue_btn: '+ Cue aquí',
+    filter_setlist_ph: 'Filtrar setlist...',
     dedupe_pl: 'Quitar duplicados',
     clear_pl: 'Vaciar',
     export_usb: 'Analizar y Exportar al USB',
@@ -88,6 +98,16 @@ const STUDIO_STRINGS = {
     add_audio: 'Add audio files',
     import_list: 'Import playlist',
     sort_harmonic: 'Harmonic Sort',
+    ai_cues_pre: 'Auto',
+    ai_cues_post: 'all',
+    ai_cues_all_title: 'Generate AI Auto CUE (A–H) for ALL tracks in the current playlist preserving your manual cues',
+    ai_cues_deck_title: 'AI-detect A–H Hot Cues and transients for the track loaded in the deck (keeps manual cues)',
+    ai_cues_row_title: 'AI Auto CUE for this track',
+    edit_track_title: 'Edit metadata',
+    remove_track_title: 'Remove from playlist',
+    clear_cues_btn: 'Clear cues',
+    add_cue_btn: '+ Cue here',
+    filter_setlist_ph: 'Filter setlist...',
     dedupe_pl: 'Dedupe setlist',
     clear_pl: 'Clear',
     export_usb: 'Analyze & Export to USB',
@@ -129,6 +149,16 @@ const STUDIO_STRINGS = {
     add_audio: 'Ajouter audio',
     import_list: 'Importer liste',
     sort_harmonic: 'Tri Harmonique',
+    ai_cues_pre: 'Auto',
+    ai_cues_post: 'toutes',
+    ai_cues_all_title: "Générer l'Auto CUE IA (A–H) pour TOUTES les pistes de la playlist en conservant vos cues manuels",
+    ai_cues_deck_title: 'Détecter par IA les points A–H et transitoires pour la piste du deck (conserve les cues manuels)',
+    ai_cues_row_title: 'Auto CUE IA pour cette piste',
+    edit_track_title: 'Modifier métadonnées',
+    remove_track_title: 'Retirer de la liste',
+    clear_cues_btn: 'Effacer cues',
+    add_cue_btn: '+ Cue ici',
+    filter_setlist_ph: 'Filtrer setlist...',
     dedupe_pl: 'Dédupliquer',
     clear_pl: 'Vider',
     export_usb: 'Analyser & Exporter vers USB',
@@ -214,7 +244,7 @@ class StudioController {
     this.playlistTracks = [];
     this.selectedFormats = new Set(['rekordbox-pdb', 'enginedj', 'm3u8']);
     this.createBackup = true;
-    this.cuesMode = 'user-only';
+    this.cuesMode = 'include-all';
 
     this.editingTrackId = null;
     this.tapTimes = [];
@@ -232,7 +262,7 @@ class StudioController {
       destMode: 'keep-source',
       destFormats: new Set(['rekordbox-pdb', 'enginedj', 'm3u8']),
       conflictStrategy: 'rename',
-      cuesMode: 'user-only',
+      cuesMode: 'include-all',
       skipMissing: true,
       createBackup: true,
     };
@@ -279,6 +309,16 @@ class StudioController {
       onCuesChange: (updatedTrack) => {
         this.syncTrackCuesAcrossLists(updatedTrack);
         this.renderPlaylistTable();
+      },
+      onAiCuesGenerated: (res, track) => {
+        this.drawCurve();
+        const cnt = res?.generatedCount || 0;
+        const bpmNote = res?.detectedBpm && track?.bpm === res.detectedBpm ? ` · ${res.detectedBpm.toFixed(1)} BPM` : '';
+        if (cnt > 0) {
+          showToast(`IA: ${cnt} Hot Cues detectados${bpmNote}`, 'success');
+        } else {
+          showToast('Los cues existentes se mantienen (sin huecos libres para IA).', 'info');
+        }
       },
       onAudioError: (track) => {
         const ext = (track?.filename || '').split('.').pop()?.toUpperCase() || '';
@@ -601,6 +641,7 @@ class StudioController {
 
     document.getElementById('studio-btn-import-pl')?.addEventListener('click', () => this.pickAndImportPlaylist());
     document.getElementById('studio-btn-harmonic-sort')?.addEventListener('click', () => this.handleHarmonicSort());
+    document.getElementById('studio-btn-ai-cues')?.addEventListener('click', () => this.generatePlaylistAiCues());
     document.getElementById('studio-btn-dedupe-pl')?.addEventListener('click', () => this.dedupePlaylist());
     document.getElementById('studio-btn-clear-pl')?.addEventListener('click', () => {
       this.playlistTracks = [];
@@ -616,11 +657,6 @@ class StudioController {
     const backupCheck = document.getElementById('studio-backup-check');
     backupCheck?.addEventListener('change', () => {
       this.createBackup = Boolean(backupCheck.checked);
-    });
-
-    const cuesModeSelect = document.getElementById('studio-export-cues-mode');
-    cuesModeSelect?.addEventListener('change', () => {
-      this.cuesMode = cuesModeSelect.value || 'user-only';
     });
 
     document.getElementById('studio-btn-export')?.addEventListener('click', () => this.startExportReview());
@@ -1171,6 +1207,149 @@ class StudioController {
     showToast('Setlist optimizado armónicamente (Camelot + BPM)', 'success');
   }
 
+  async generateSingleTrackAiCues(track, btn = null) {
+    if (!track) return;
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = '⏳';
+    }
+    try {
+      const usbRoot = getBridge()?.getCurrentRootPath?.() || null;
+      const cueSuffix = getBridge()?.getAutoCueSuffix?.() ?? 'IA';
+      const res = await this.invoke('generate_track_ai_cues_cmd', {
+        track,
+        usbRoot,
+        replaceAiCues: true,
+        cueSuffix,
+      });
+      if (res && Array.isArray(res.cues)) {
+        track.cuePoints = res.cues;
+        if ((!track.bpm || track.bpm <= 0) && res.detectedBpm > 0) {
+          track.bpm = res.detectedBpm;
+        }
+        if (Array.isArray(res.beatGrid) && res.beatGrid.length && (!Array.isArray(track.beatGrid) || !track.beatGrid.length || res.beatGridSource === 'ia')) {
+          track.beatGrid = res.beatGrid;
+        }
+        if (res.beatGridSource) {
+          track.beatGridSource = res.beatGridSource;
+        }
+        this.syncTrackCuesAcrossLists(track);
+        if (this.deck?.currentTrack?.id === track.id) {
+          this.deck.currentTrack.cuePoints = res.cues.map((c) => ({ ...c }));
+          if (Array.isArray(track.beatGrid)) {
+            this.deck.currentTrack.beatGrid = track.beatGrid;
+          }
+          if (track.beatGridSource) {
+            this.deck.currentTrack.beatGridSource = track.beatGridSource;
+          }
+          if (track.bpm > 0) {
+            this.deck.currentTrack.bpm = track.bpm;
+          }
+          this.deck.updateTrackReadouts();
+          this.deck.syncCuePads();
+          this.deck.drawWaveform();
+        }
+        this.renderPlaylistTable();
+        this.drawCurve();
+        const cnt = res.generatedCount || 0;
+        showToast(
+          cnt > 0
+            ? `IA: ${cnt} Hot Cues generados para "${track.title || track.filename}"`
+            : 'Se conservan tus cues existentes (sin huecos libres).',
+          cnt > 0 ? 'success' : 'info'
+        );
+      }
+    } catch (err) {
+      showToast(`Error generando Auto-Cues: ${err}`, 'error');
+    } finally {
+      if (btn && btn.isConnected) {
+        btn.disabled = false;
+        btn.innerHTML = AI_SPARKLES_ICON_SVG;
+      }
+    }
+  }
+
+  async generatePlaylistAiCues() {
+    if (!this.playlistTracks.length) {
+      showToast('Añade pistas o carga una playlist para detectar Hot Cues con IA.', 'info');
+      return;
+    }
+    const usbRoot = getBridge()?.getCurrentRootPath?.() || null;
+    this.openProgressModal({
+      title: 'Hot Cues estructurales con IA local',
+      msg: 'Analizando sub-graves, breaks, drops y transientes…',
+      initialLog: `Pistas en setlist: ${this.playlistTracks.length} (tus cues manuales se conservan)`,
+    });
+    try {
+      const cueSuffix = getBridge()?.getAutoCueSuffix?.() ?? 'IA';
+      const results = await this.invoke('generate_playlist_ai_cues_cmd', {
+        tracks: this.playlistTracks,
+        usbRoot,
+        skipExistingManual: false,
+        cueSuffix,
+      });
+      const byId = new Map((results || []).map((r) => [r.trackId, r]));
+      let totalAdded = 0;
+      let updatedTracks = 0;
+      for (const tr of this.playlistTracks) {
+        const res = byId.get(tr.id);
+        if (!res) continue;
+        tr.cuePoints = res.cues;
+        if ((!tr.bpm || tr.bpm <= 0) && res.detectedBpm > 0) {
+          tr.bpm = res.detectedBpm;
+        }
+        if (Array.isArray(res.beatGrid) && res.beatGrid.length && (!Array.isArray(tr.beatGrid) || !tr.beatGrid.length || res.beatGridSource === 'ia')) {
+          tr.beatGrid = res.beatGrid;
+        }
+        if (res.beatGridSource) {
+          tr.beatGridSource = res.beatGridSource;
+        }
+        this.syncTrackCuesAcrossLists(tr);
+        if (res.generatedCount > 0) {
+          updatedTracks += 1;
+          totalAdded += res.generatedCount;
+        }
+        if (this.deck?.currentTrack?.id === tr.id) {
+          this.deck.currentTrack.cuePoints = res.cues.map((c) => ({ ...c }));
+          if (Array.isArray(tr.beatGrid)) {
+            this.deck.currentTrack.beatGrid = tr.beatGrid;
+          }
+          if (tr.beatGridSource) {
+            this.deck.currentTrack.beatGridSource = tr.beatGridSource;
+          }
+          if (res.detectedBpm > 0 && (!this.deck.currentTrack.bpm || this.deck.currentTrack.bpm <= 0)) {
+            this.deck.currentTrack.bpm = res.detectedBpm;
+          }
+          this.deck.updateTrackReadouts();
+          this.deck.syncCuePads();
+          this.deck.drawWaveform();
+        }
+      }
+      this.renderPlaylistTable();
+      this.drawCurve();
+      this.finishProgressModal({
+        ok: true,
+        msg: `✨ Análisis IA completado: ${totalAdded} Hot Cues añadidos en ${updatedTracks} pistas.`,
+        level: 'ok',
+        resultHtml: `<p>Detectados <strong>${totalAdded}</strong> Hot Cues adaptados a la estructura real y transients de cada tema (<em>A–H</em>) en <strong>${updatedTracks}</strong> pistas. Tus cues manuales anteriores se han conservado.</p>`,
+      });
+      getBridge()?.appendLog?.(
+        `IA Hot Cues en setlist: ${totalAdded} cues detectados en ${updatedTracks} pistas.`,
+        true
+      );
+      showToast(`IA: ${totalAdded} Hot Cues añadidos en ${updatedTracks} pistas`, 'success');
+    } catch (err) {
+      const msg = String(err || 'Error desconocido');
+      const cancelled = msg.toLowerCase().includes('cancelad');
+      this.finishProgressModal({
+        ok: false,
+        cancelled,
+        msg: cancelled ? '⏹ Análisis cancelado.' : `❌ Error generando Hot Cues: ${msg}`,
+        level: cancelled ? 'cancel' : 'error',
+      });
+    }
+  }
+
   dedupePlaylist() {
     if (!this.playlistTracks.length) return;
     const seen = new Set();
@@ -1314,8 +1493,9 @@ class StudioController {
               <span class="usb-origin-pill ${onUsb ? 'on-usb' : 'to-copy'}">${onUsb ? st('in_usb') : st('copy_local')}</span>
             </td>
             <td class="col-actions">
-              <button type="button" class="mac-btn mac-btn-xs" data-action="edit" title="Editar metadatos">✎</button>
-              <button type="button" class="mac-btn mac-btn-xs" data-action="remove" title="Quitar de la lista">✕</button>
+              <button type="button" class="mac-btn mac-btn-xs" data-action="ai-cues" title="${escapeHtml(st('ai_cues_row_title'))}">${AI_SPARKLES_ICON_SVG}</button>
+              <button type="button" class="mac-btn mac-btn-xs" data-action="edit" title="${escapeHtml(st('edit_track_title'))}">✎</button>
+              <button type="button" class="mac-btn mac-btn-xs" data-action="remove" title="${escapeHtml(st('remove_track_title'))}">✕</button>
             </td>
           </tr>
         `;
@@ -1331,6 +1511,8 @@ class StudioController {
         const action = btn.dataset.action;
         if (action === 'play') {
           this.deck?.loadTrack(this.playlistTracks[trIdx], true);
+        } else if (action === 'ai-cues') {
+          this.generateSingleTrackAiCues(this.playlistTracks[trIdx], btn);
         } else if (action === 'edit') {
           this.openTrackEditModal(this.playlistTracks[trIdx]);
         } else if (action === 'remove') {
@@ -1729,7 +1911,7 @@ class StudioController {
         targetFormats: [...this.selectedFormats],
         strategies: strategiesObj,
         createBackup: this.createBackup,
-        cuesMode: this.cuesMode || 'user-only',
+        cuesMode: 'include-all',
       });
 
       const resultHtml = `
@@ -2291,6 +2473,11 @@ class StudioController {
       ['#studio-btn-add-audio .btn-txt', st('add_audio')],
       ['#studio-btn-import-pl .btn-txt', st('import_list')],
       ['#studio-btn-harmonic-sort .btn-txt', st('sort_harmonic')],
+      ['#studio-btn-ai-cues .btn-txt-pre', st('ai_cues_pre')],
+      ['#studio-btn-ai-cues .btn-txt-post', st('ai_cues_post')],
+      ['#vfd-btn-ai-cues .btn-txt-pre', st('ai_cues_pre')],
+      ['#vfd-btn-clear-cues', st('clear_cues_btn')],
+      ['#vfd-btn-add-cue', st('add_cue_btn')],
       ['#studio-btn-dedupe-pl .btn-txt', st('dedupe_pl')],
       ['#studio-btn-clear-pl .btn-txt', st('clear_pl')],
       ['#studio-btn-export .btn-txt', st('export_usb')],
@@ -2316,6 +2503,12 @@ class StudioController {
     if (trSearch) trSearch.placeholder = st('search_tracks_ph');
     const titleInp = document.getElementById('studio-playlist-title');
     if (titleInp) titleInp.placeholder = st('title_ph');
+    const setFilter = document.getElementById('studio-filter-setlist');
+    if (setFilter) setFilter.placeholder = st('filter_setlist_ph');
+    const allAiBtn = document.getElementById('studio-btn-ai-cues');
+    if (allAiBtn) allAiBtn.title = st('ai_cues_all_title');
+    const deckAiBtn = document.getElementById('vfd-btn-ai-cues');
+    if (deckAiBtn) deckAiBtn.title = st('ai_cues_deck_title');
     this.renderUsbSummary();
     this.renderPlaylistTable();
   }

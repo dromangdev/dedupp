@@ -6,6 +6,36 @@ El formato está basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1
 
 ---
 
+## [0.5.0] - 2026-12-04
+### Añadido
+- **Motor Auto-CUE IA con BeatGrid PCM y Cuantización Estricta (`auto_cues.rs`)**:
+  - Detección estructural automática de hasta 8 Hot Cues cronológicos (`A`–`H`, colores estilo Rekordbox) desde los nuevos botones **Auto CUE** (en pista y deck) y **Auto CUE todas** (en playlist), con icono `CUE` + estrellas rojas, sufijo configurable en Ajustes y traducción completa `ES / EN / FR`.
+  - **BeatGrid PCM de alta precisión (`500 Hz` / `2 ms`)**: filtro sub-grave `< 115 Hz` para aislar el ataque del bombo, desambiguación automática de inversiones de medio pulso (`+0.5 beat`) frecuentes en bases latinas y sincopadas, calibración por residuo mediano del ataque y ajuste modular cerca de `0.0 s`.
+  - **Respeto de BeatGrid DJ existente**: lectura nativa del grid configurado por el DJ en **Engine DJ (`PerformanceData.beatData`)**, **Rekordbox (`ANLZ PQTZ` y XML `<TEMPO>`)** y **Serato (`GEOB:Serato BeatGrid`)**, priorizándolo sobre el análisis PCM y cuantizando los cues sobre el grid exacto.
+  - **Segmentación musical beat-a-beat sin difuminado**: clasificación por energía real en cada pulso, filtrado de micro-fills menores de 8 beats, salto de silencios iniciales hasta el primer pulso activo, avance de 1 beat en huecos breves antes de un verso (`snap_drop_exit`) y sustitución automática de antiguos cues `Energy X` junto a cues IA manteniendo los cues manuales del DJ.
+- **Sincronización y Escritura de BeatGrid en Exportaciones DJ**:
+  - Propaga el BeatGrid detectado en **Engine DJ (`PerformanceData.beatData`)**, **Rekordbox `ANLZ0000.DAT` (`PQTZ`)**, **Rekordbox XML (`<TEMPO>`)** y **Serato ID3 (`GEOB:Serato BeatGrid`)** únicamente cuando la pista no dispone todavía de un grid DJ propio.
+- **Visualización de BeatGrid y Rejilla en el Deck VFD (`waveform_deck.js`)**:
+  - Superposición de compases y pulsos sobre la onda espectral RGB con etiqueta indicadora del origen activo (`GRID DJ`, `GRID IA` o `GRID ~BPM`).
+- **Análisis Acústico Espectral Real con `symphonia` + `rustfft` (`acoustic.rs`)**:
+  - Evaluación espectral automática de duplicados para detectar falsos lossless y transcodes con corte de frecuencias (`<= 16.5–18.8 kHz`), recorte digital (*clipping*) y factor de cresta dinámico, integrándolo en el criterio `HighestQuality` del motor de decisión y añadiendo el flag `--no-acoustic` en CLI.
+- **Iconos Nativos por Plataforma**:
+  - Nuevo icono azul nativo integrado para macOS y aplicación automática del icono naranja en las builds de Linux dentro del workflow CI.
+
+### Corregido & Mejorado
+- Corregido el wrap modular de `first_kick_sec` en `build_exact_pcm_beatgrid` para no restablecer la fase a `0.0 s` cuando el primer bombo aparece después del primer compás.
+- Añadidos tests de *roundtrip* para lectura/escritura de BeatGrid en Engine DJ (`m.db`) y Serato (`GEOB:Serato BeatGrid`), además de pruebas unitarias para cuantización, reemplazo de cues `Energy` y análisis acústico espectral.
+
+---
+
+## [0.4.1] - 2026-12-02
+### Añadido
+- **Auto-Actualizador Integrado (`updater.rs`)**: comprobación automática/manual de releases en GitHub, verificación SHA-256 e instalación en 1 clic desde **Ajustes → Actualizaciones**.
+- **Gestión Avanzada de Energy Cues**: detección de cues `Energy X`, acciones de limpieza (**⚡ Quitar Energy** / **Limpiar cues**) y modos de exportación configurables (*Solo cues propios*, *Incluir todos*, *8 pads libres*).
+- **Builds Universales macOS y Transferencia USB Selectiva**: soporte nativo `universal-apple-darwin` (`arm64` + `x86_64`), lectura/transferencia selectiva USB → USB y barra de progreso con cancelación y registro en vivo.
+
+---
+
 ## [0.4.0] - 2026-12-01
 ### Añadido
 - **Playlist Studio & USB (Edición y Sincronización Multi-formato)**:

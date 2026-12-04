@@ -1,6 +1,7 @@
 use clap::{Parser, ValueEnum};
 use dedupp_core::{
-    group_duplicates, DecisionEngine, DedupeCriterion, SafeActionExecutor, Scanner,
+    analyze_duplicate_groups_acoustics, group_duplicates, DecisionEngine, DedupeCriterion,
+    SafeActionExecutor, Scanner,
 };
 use std::path::PathBuf;
 
@@ -45,6 +46,10 @@ struct Cli {
     /// Exportar informe detallado en formato CSV
     #[arg(long, value_name = "ARCHIVO_CSV")]
     export_csv: Option<PathBuf>,
+
+    /// Omitir el análisis inteligente de calidad real con IA en duplicados (solo lee cabeceras)
+    #[arg(long, default_value_t = false)]
+    no_acoustic: bool,
 }
 
 fn main() {
@@ -91,11 +96,21 @@ fn main() {
 
     // Agrupación de duplicados
     println!("🔄 Agrupando posibles duplicados...");
-    let groups = group_duplicates(tracks, cli.tolerance);
+    let mut groups = group_duplicates(tracks, cli.tolerance);
 
     if groups.is_empty() {
         println!("🎉 ¡No se encontraron canciones duplicadas en la unidad!");
         return;
+    }
+
+    if !cli.no_acoustic {
+        println!("✨ Analizando calidad real del audio con IA sobre duplicados...");
+        analyze_duplicate_groups_acoustics(&mut groups, |done, total, _| {
+            if total > 0 && (done % 10 == 0 || done == total) {
+                print!("\r   Calidad real IA evaluada: {} / {} archivos...", done, total);
+            }
+        });
+        println!();
     }
 
     println!("🔎 Se encontraron {} grupos de canciones duplicadas:\n", groups.len());
@@ -114,20 +129,34 @@ fn main() {
             total_discard_count += decision.discard.len();
 
             println!("🎵 Grupo: \"{}\"", decision.group_key);
+            let keep_ac = decision
+                .keep
+                .acoustic
+                .as_ref()
+                .map(|a| format!(" | {}", a.summary))
+                .unwrap_or_default();
             println!(
-                "   ✅ CONSERVAR: {} [{} | {} kbps | {} Hz] (Modif: {})",
+                "   ✅ CONSERVAR: {} [{} | {} kbps | {} Hz{}] (Modif: {})",
                 decision.keep.filename,
                 decision.keep.extension.to_uppercase(),
                 decision.keep.bitrate_kbps,
                 decision.keep.sample_rate_hz,
+                keep_ac,
                 decision.keep.modified_time.format("%Y-%m-%d")
             );
             for disc in &decision.discard {
+                let disc_ac = disc
+                    .track
+                    .acoustic
+                    .as_ref()
+                    .map(|a| format!(" | {}", a.warning.as_deref().unwrap_or(&a.summary)))
+                    .unwrap_or_default();
                 println!(
-                    "   ❌ DESCARTAR: {} [{} | {} kbps] -> Razón: {}",
+                    "   ❌ DESCARTAR: {} [{} | {} kbps{}] -> Razón: {}",
                     disc.track.filename,
                     disc.track.extension.to_uppercase(),
                     disc.track.bitrate_kbps,
+                    disc_ac,
                     disc.reason
                 );
             }

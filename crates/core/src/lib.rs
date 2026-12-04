@@ -1,4 +1,6 @@
+pub mod acoustic;
 pub mod audio;
+pub mod auto_cues;
 pub mod decision;
 pub mod matching;
 pub mod player;
@@ -6,7 +8,15 @@ pub mod safe_actions;
 pub mod scanner;
 pub mod studio;
 
+pub use acoustic::{
+    analyze_acoustic_quality, analyze_duplicate_groups_acoustics, AcousticQualityReport,
+    AcousticVerdict,
+};
 pub use audio::{AudioFormatTier, AudioMetadata};
+pub use auto_cues::{
+    generate_auto_cues_for_file, generate_auto_cues_for_file_with_beatgrid, is_ai_cue_name,
+    AutoCueAnalysisResult,
+};
 pub use decision::{DecisionEngine, DedupeCriterion, DedupeDecision, DiscardItem};
 pub use matching::{group_duplicates, DuplicateGroup};
 pub use safe_actions::{
@@ -55,6 +65,7 @@ mod tests {
                 AudioFormatTier::LossyLow
             },
             dj_info,
+            acoustic: None,
         }
     }
 
@@ -112,5 +123,39 @@ mod tests {
         let decision = engine.decide(&groups[0]).unwrap();
 
         assert_eq!(decision.keep.filename, "t_dj.mp3");
+    }
+
+    #[test]
+    fn test_fake_lossless_acoustic_loses_to_clean_320_mp3() {
+        let mut fake_flac = mock_track("song_fake.flac", "flac", "Solomun", "Home", 360.0, 1411, true, 1, TrackDjInfo::default());
+        fake_flac.acoustic = Some(AcousticQualityReport {
+            verdict: AcousticVerdict::FakeLossless,
+            acoustic_score: 34,
+            cutoff_hz: 16_000,
+            peak_db: -0.2,
+            dynamic_crest_db: 7.5,
+            clipped_per_million: 0.0,
+            summary: "16.0 kHz · Crest 7.5 dB · Sin clip".into(),
+            warning: Some("⚠️ Posible falso lossless".into()),
+        });
+
+        let mut clean_mp3 = mock_track("song_real.mp3", "mp3", "Solomun", "Home", 360.0, 320, false, 5, TrackDjInfo::default());
+        clean_mp3.acoustic = Some(AcousticQualityReport {
+            verdict: AcousticVerdict::VerifiedClean,
+            acoustic_score: 94,
+            cutoff_hz: 20_500,
+            peak_db: -0.5,
+            dynamic_crest_db: 10.2,
+            clipped_per_million: 0.0,
+            summary: "20.5 kHz · Crest 10.2 dB · Sin clip".into(),
+            warning: None,
+        });
+
+        let groups = group_duplicates(vec![fake_flac, clean_mp3], 3.5);
+        let engine = DecisionEngine::new(DedupeCriterion::HighestQuality, true);
+        let decision = engine.decide(&groups[0]).unwrap();
+
+        assert_eq!(decision.keep.filename, "song_real.mp3");
+        assert!(decision.discard[0].reason.contains("falso lossless"));
     }
 }

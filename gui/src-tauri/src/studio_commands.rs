@@ -7,7 +7,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
 use std::thread;
 
-use dedupp_core::audio::{compute_waveform_data, read_extended_audio_tags, WaveformData};
+use dedupp_core::audio::{
+    compute_waveform_data, preview_waveform_bins, read_extended_audio_tags, WaveformData,
+};
+use dedupp_core::auto_cues::{
+    generate_auto_cues_batch, generate_auto_cues_for_file_with_beatgrid, BatchAutoCueInput,
+    TrackAutoCuesResult,
+};
 use dedupp_core::player::{
     AudioOutputDeviceInfo, NativeAudioPlayer, PlayerParams, PlayerStatus,
 };
@@ -20,9 +26,9 @@ use dedupp_core::studio::{
 use dj_libraries::engine_dj::is_engine_dj_running;
 use dj_libraries::is_rekordbox_running;
 use dj_libraries::types::{
-    ConflictStrategy, DjSoftwareId, FormatConflictReport, StudioExportResult, StudioTrack,
-    TransferCuesMode, UsbStudioSummary, UsbTransferAnalysis, UsbTransferPlaylistInput,
-    UsbTransferResult,
+    ConflictStrategy, DjSoftwareId, FormatConflictReport, StudioExportProgress,
+    StudioExportResult, StudioTrack, TransferCuesMode, UsbStudioSummary, UsbTransferAnalysis,
+    UsbTransferPlaylistInput, UsbTransferResult,
 };
 use dj_libraries::utils::{ensure_usb_relative_path, generate_uuid_v4};
 use serde::{Deserialize, Serialize};
@@ -648,7 +654,7 @@ pub async fn get_track_preview_data_cmd(
     let (waveform, tags) = tauri::async_runtime::spawn_blocking(move || {
         let t = read_extended_audio_tags(&abs_path, true);
         // ~100 bins/sec (up to 20,000 bins) for Rekordbox/Serato-grade zoom & transient accuracy
-        let target_bins = ((t.duration_sec.max(30) as usize) * 100).clamp(4000, 20_000);
+        let target_bins = preview_waveform_bins(t.duration_sec);
         let w = compute_waveform_data(&abs_path, target_bins);
         (w, t)
     })
@@ -714,4 +720,99 @@ pub fn check_studio_running_apps_cmd() -> RunningAppsStatus {
         engine_running: is_engine_dj_running(),
         rekordbox_running: is_rekordbox_running(),
     }
+}
+
+#[tauri::command]
+pub async fn generate_track_ai_cues_cmd(
+    track: StudioTrack,
+    usb_root: Option<String>,
+    replace_ai_cues: Option<bool>,
+    cue_suffix: Option<String>,
+) -> Result<TrackAutoCuesResult, String> {
+    let abs_path = resolve_track_abs_path(track.local_path, usb_root, track.usb_relative_path)
+        .ok_or_else(|| "No se pudo localizar el archivo de audio de esta pista.".to_string())?;
+    let track_id = track.id;
+    let existing = track.cue_points;
+    let dur_hint = if track.duration_sec > 0 {
+        Some(track.duration_sec as f64)
+    } else {
+        None
+    };
+    let bpm_hint = if track.bpm > 0.0 {
+        Some(track.bpm)
+    } else {
+        None
+    };
+    let replace = replace_ai_cues.unwrap_or(true);
+    let user_beat_grid = track.beat_grid;
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let res = generate_auto_cues_for_file_with_beatgrid(
+            &abs_path,
+            dur_hint,
+            bpm_hint,
+            &existing,
+            replace,
+            cue_suffix.as_deref(),
+            (!user_beat_grid.is_empty()).then_some(user_beat_grid.as_slice()),
+        );
+        TrackAutoCuesResult {
+            track_id,
+            cues: res.cues,
+            generated_count: res.generated_count,
+            detected_bpm: res.detected_bpm,
+            beat_grid: res.beat_grid,
+            beat_grid_source: res.beat_grid_source,
+        }
+    })
+    .await
+    .map_err(|e| format!("Error generando Hot Cues con IA: {e}"))
+}
+
+#[tauri::command]
+pub async fn generate_playlist_ai_cues_cmd(
+    app: tauri::AppHandle,
+    tracks: Vec<StudioTrack>,
+    usb_root: Option<String>,
+    skip_existing_manual: Option<bool>,
+    cue_suffix: Option<String>,
+    state: State<'_, StudioState>,
+) -> Result<Vec<TrackAutoCuesResult>, String> {
+    state.operation_cancel.store(false, Ordering::SeqCst);
+    let cancel = Arc::clone(&state.operation_cancel);
+    let skip_manual = skip_existing_manual.unwrap_or(false);
+    let batch: Vec<BatchAutoCueInput> = tracks
+        .into_iter()
+        .map(|tr| BatchAutoCueInput {
+            abs_path: resolve_track_abs_path(tr.local_path, usb_root.clone(), tr.usb_relative_path),
+            track_id: tr.id,
+            title: tr.title,
+            duration_sec: tr.duration_sec,
+            bpm: tr.bpm,
+            existing_cues: tr.cue_points,
+            beat_grid: tr.beat_grid,
+        })
+        .collect();
+
+    tauri::async_runtime::spawn_blocking(move || {
+        generate_auto_cues_batch(
+            &batch,
+            skip_manual,
+            cue_suffix.as_deref(),
+            Some(&cancel),
+            |current, total, title| {
+                let _ = app.emit(
+                    "studio-export-progress",
+                    StudioExportProgress {
+                        phase: "ai-cues".to_string(),
+                        current,
+                        total,
+                        message: format!("Analizando estructura con IA: {title}"),
+                    },
+                );
+            },
+        )
+    })
+    .await
+    .map_err(|e| format!("Error analizando setlist con IA: {e}"))?
 }

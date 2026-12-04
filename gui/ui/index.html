@@ -25,10 +25,13 @@
     <!-- macOS Unified Window Header / Toolbar -->
     <header class="top-header" data-tauri-drag-region="deep">
       <div class="brand">
-        <span class="logo-icon">
-          <svg class="mac-svg-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M3 18v-6a9 9 0 0 1 18 0v6"></path>
-            <path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"></path>
+        <span class="logo-icon" aria-hidden="true">
+          <svg class="brand-logo-svg" width="22" height="22" viewBox="0 0 24 24" fill="none">
+            <path d="M11.2 7.8H14.3C17.4 7.8 19.6 10.0 19.6 13.2C19.6 16.4 17.4 18.6 14.3 18.6H11.2V7.8Z" fill="rgba(255,255,255,0.34)" stroke="rgba(15,23,42,0.48)" stroke-width="0.9" stroke-dasharray="1.6 1.2" />
+            <line x1="8.4" y1="19.6" x2="19.6" y2="8.2" stroke="rgba(255,255,255,0.92)" stroke-width="1.35" stroke-linecap="round" />
+            <path fill-rule="evenodd" clip-rule="evenodd" d="M4.6 4.4H9.8C13.5 4.4 15.9 6.9 15.9 10.7C15.9 14.5 13.5 17.0 9.8 17.0H4.6V4.4ZM7.8 7.1V14.3H9.5C11.5 14.3 12.8 12.9 12.8 10.7C12.8 8.5 11.5 7.1 9.5 7.1H7.8Z" fill="#ffffff" />
+            <rect x="9.55" y="8.2" width="1.15" height="5.0" rx="0.58" fill="rgba(0,0,0,0.28)" />
+            <rect x="8.45" y="10.1" width="3.35" height="1.25" rx="0.62" fill="#ffffff" />
           </svg>
         </span>
         <div class="brand-text">
@@ -202,10 +205,15 @@
           </div>
 
           <div class="options-row">
-            <label class="checkbox-label mac-checkbox">
+            <label class="checkbox-label mac-checkbox" for="protect-cues">
               <input type="checkbox" id="protect-cues" checked />
               <span class="mac-checkbox-custom"></span>
               <span>Proteger pistas con <strong>Hot Cues, Loops o Playlists</strong> de DJ</span>
+            </label>
+            <label class="checkbox-label mac-checkbox" for="analyze-acoustics" title="Analiza con IA la señal real de audio de los duplicados para detectar falsos lossless, transcodificaciones y clipping">
+              <input type="checkbox" id="analyze-acoustics" checked />
+              <span class="mac-checkbox-custom"></span>
+              <span>Análisis inteligente de calidad real con <strong>IA</strong></span>
             </label>
             <div class="info-tip" title="Temas con duraciones distintas se conservan automáticamente">
               Diferentes versiones (Radio vs Extended) se conservan.
@@ -236,17 +244,15 @@
       </div>
     </section>
 
-    <!-- macOS Console / Activity Log Drawer -->
-    <section class="log-console-wrap" id="log-console-wrap" style="display: none;">
+    <!-- Modern Activity Feed Drawer -->
+    <section class="log-console-wrap activity-feed-card" id="log-console-wrap" style="display: none;">
       <div class="log-console-header">
         <span class="log-console-title">
-          <svg class="mac-svg-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <polyline points="4 17 10 11 4 5"></polyline>
-            <line x1="12" y1="19" x2="20" y2="19"></line>
-          </svg>
-          Actividad del Sistema
+          <span class="activity-pulse-dot" aria-hidden="true"></span>
+          <span>Actividad del análisis</span>
+          <span id="log-count-pill" class="activity-count-pill">0</span>
         </span>
-        <button id="btn-clear-log" class="btn-subtle">Limpiar</button>
+        <button type="button" id="btn-clear-log" class="btn-subtle">Limpiar</button>
       </div>
       <div class="log-console-body" id="log-console-body"></div>
     </section>
@@ -274,7 +280,27 @@
     <!-- Results Table Container -->
     <main class="results-container" id="results-container">
       <div class="results-header">
-        <h2>Resultados del Análisis</h2>
+        <div class="results-title-group">
+          <h2>Resultados del Análisis</h2>
+          <div id="results-filter-bar" class="results-filter-bar" role="group" aria-label="Filtrar resultados por criterio" hidden>
+            <button type="button" class="filter-pill is-active" data-filter="all" aria-pressed="true">
+              <span>Todos</span>
+              <span class="filter-count" id="filter-count-all">0</span>
+            </button>
+            <button type="button" class="filter-pill" data-filter="quality" aria-pressed="false">
+              <span>💎 Por calidad</span>
+              <span class="filter-count" id="filter-count-quality">0</span>
+            </button>
+            <button type="button" class="filter-pill" data-filter="recent" aria-pressed="false">
+              <span>🕒 Versión más reciente</span>
+              <span class="filter-count" id="filter-count-recent">0</span>
+            </button>
+            <button type="button" class="filter-pill" data-filter="cues" id="filter-pill-cues" aria-pressed="false" hidden>
+              <span>🎧 Por Cues DJ</span>
+              <span class="filter-count" id="filter-count-cues">0</span>
+            </button>
+          </div>
+        </div>
         <div class="actions-right" id="actions-right" style="display: none;">
           <button id="btn-export-csv" class="btn btn-secondary mac-btn-export">
             <svg class="mac-svg-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -294,6 +320,34 @@
           </button>
         </div>
       </div>
+
+      <!-- Reproductor Comparador A/B (sin controles DJ) -->
+      <section id="dedupe-player-bar" class="dedupe-player-bar" hidden aria-label="Reproductor comparador de duplicados">
+        <div class="dp-left">
+          <button type="button" id="dp-btn-play" class="dp-play-btn" title="Reproducir o pausar" aria-label="Reproducir o pausar">▶</button>
+          <div class="dp-track-info">
+            <div class="dp-title-row">
+              <span id="dp-role-pill" class="status-pill pill-keep">CONSERVAR</span>
+              <strong id="dp-filename" class="dp-filename">-</strong>
+            </div>
+            <div id="dp-meta" class="dp-meta">-</div>
+          </div>
+        </div>
+        <div class="dp-scrubber-wrap">
+          <span id="dp-time-cur" class="dp-time">0:00</span>
+          <div class="dp-wave-slider">
+            <canvas id="dp-wave-canvas" class="dp-wave-canvas" height="28"></canvas>
+            <input type="range" id="dp-seek-slider" class="dp-seek-slider" min="0" max="100" step="0.1" value="0" aria-label="Posición de reproducción" />
+          </div>
+          <span id="dp-time-dur" class="dp-time">0:00</span>
+        </div>
+        <div class="dp-actions">
+          <button type="button" id="dp-btn-switch-ab" class="btn btn-secondary dp-ab-btn" title="Cambiar en el mismo segundo exacto a la otra copia del grupo">
+            ⇄ Comparar otra copia
+          </button>
+          <button type="button" id="dp-btn-close" class="btn-subtle dp-close-btn" title="Cerrar reproductor" aria-label="Cerrar reproductor">✕</button>
+        </div>
+      </section>
 
       <div class="table-wrapper" id="table-wrapper">
         <div class="empty-state" id="empty-state">
@@ -354,6 +408,7 @@
               <div class="vfd-badges-row">
                 <span id="vfd-bpm" class="vfd-badge-pill">--- BPM</span>
                 <span id="vfd-key" class="vfd-badge-pill vfd-badge-key">KEY --</span>
+                <span id="vfd-grid" class="vfd-badge-pill vfd-badge-grid" hidden>GRID --</span>
                 <span class="vfd-time-pill"><span id="vfd-time-elapsed">00:00</span> / <span id="vfd-time-total">00:00</span></span>
               </div>
             </div>
@@ -429,7 +484,17 @@
               <span class="vfd-cues-label">HOT CUES · PADS 1–8</span>
               <span class="vfd-cues-hint">Clic o teclas 1–8 marcar/saltar · Shift+Clic borrar · Arrastra bandera en onda</span>
               <div class="vfd-cues-actions">
-                <button type="button" id="vfd-btn-clear-energy" class="vfd-btn vfd-btn-xs" title="Eliminar los cues automáticos Energy detectados en la pista" disabled>⚡ Quitar Energy</button>
+                <button type="button" id="vfd-btn-ai-cues" class="vfd-btn vfd-btn-xs vfd-btn-ai" title="Detectar con IA los puntos A–H y transients solo para la pista cargada en el deck (respeta tus cues manuales)" disabled>
+                  <span class="btn-txt-pre">Auto</span>
+                  <span class="ai-cue-mark" aria-hidden="true">
+                    <span class="ai-cue-word">CUE</span>
+                    <svg class="ai-cue-stars" width="10" height="10" viewBox="0 0 24 24" fill="currentColor">
+                      <path d="M10 4C10.6 9.4 12.6 11.4 18 12C12.6 12.6 10.6 14.6 10 20C9.4 14.6 7.4 12.6 2 12C7.4 11.4 9.4 9.4 10 4Z"></path>
+                      <path d="M18.5 1.5C18.85 3.65 19.85 4.65 22 5C19.85 5.35 18.85 6.35 18.5 8.5C18.15 6.35 17.15 5.35 15 5C17.15 4.65 18.15 3.65 18.5 1.5Z"></path>
+                      <path d="M17.5 15.5C17.75 17.55 18.45 18.25 20.5 18.5C18.45 18.75 17.75 19.45 17.5 21.5C17.25 19.45 16.55 18.75 14.5 18.5C16.55 18.25 17.25 17.55 17.5 15.5Z"></path>
+                    </svg>
+                  </span>
+                </button>
                 <button type="button" id="vfd-btn-clear-cues" class="vfd-btn vfd-btn-xs vfd-btn-danger" title="Limpiar los 8 Hot Cues de esta pista" disabled>Limpiar cues</button>
                 <button type="button" id="vfd-btn-add-cue" class="vfd-btn vfd-btn-add-cue" title="Añadir Hot Cue en el cursor actual">+ Cue aquí</button>
               </div>
@@ -500,14 +565,6 @@
               </div>
               <div id="studio-format-pads" class="studio-pads-grid"></div>
               <div class="studio-export-footer">
-                <div class="studio-form-field studio-export-cues-field">
-                  <label for="studio-export-cues-mode">Hot Cues / Energy Cues al exportar</label>
-                  <select id="studio-export-cues-mode" name="studioExportCuesMode" class="mac-select">
-                    <option value="user-only" selected>Solo cues propios (sin Energy cues)</option>
-                    <option value="include-all">Incluir todos (incluidos Energy cues)</option>
-                    <option value="strip-all">Limpiar todos (dejar los 8 pads libres)</option>
-                  </select>
-                </div>
                 <label class="mac-checkbox engine-sync-label">
                   <input type="checkbox" id="studio-backup-check" checked />
                   <span class="mac-checkbox-custom"></span>
@@ -550,6 +607,18 @@
               </button>
               <button type="button" id="studio-btn-harmonic-sort" class="mac-btn" title="Ordenar por rueda Camelot + BPM compatible">
                 <span class="btn-txt">Orden Armónico</span>
+              </button>
+              <button type="button" id="studio-btn-ai-cues" class="mac-btn mac-btn-ai" title="Generar Auto CUE IA (A–H) para TODAS las canciones de la playlist actual conservando tus cues manuales">
+                <span class="btn-txt-pre">Auto</span>
+                <span class="ai-cue-mark" aria-hidden="true">
+                  <span class="ai-cue-word">CUE</span>
+                  <svg class="ai-cue-stars" width="10" height="10" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M10 4C10.6 9.4 12.6 11.4 18 12C12.6 12.6 10.6 14.6 10 20C9.4 14.6 7.4 12.6 2 12C7.4 11.4 9.4 9.4 10 4Z"></path>
+                    <path d="M18.5 1.5C18.85 3.65 19.85 4.65 22 5C19.85 5.35 18.85 6.35 18.5 8.5C18.15 6.35 17.15 5.35 15 5C17.15 4.65 18.15 3.65 18.5 1.5Z"></path>
+                    <path d="M17.5 15.5C17.75 17.55 18.45 18.25 20.5 18.5C18.45 18.75 17.75 19.45 17.5 21.5C17.25 19.45 16.55 18.75 14.5 18.5C16.55 18.25 17.25 17.55 17.5 15.5Z"></path>
+                  </svg>
+                </span>
+                <span class="btn-txt-post">todas</span>
               </button>
               <button type="button" id="studio-btn-dedupe-pl" class="mac-btn">
                 <span class="btn-txt">Quitar duplicados</span>
@@ -685,100 +754,126 @@
       <div class="modal-header">
         <div class="modal-header-left">
           <span class="modal-icon">⚙️</span>
-          <h3>Configuración & Efectos de Sonido</h3>
+          <h3>Configuración & Preferencias</h3>
         </div>
         <button id="btn-x-settings" class="modal-close-btn" title="Cerrar sin guardar (Esc)">✕</button>
       </div>
+      <div class="settings-tabs" id="settings-tabs" role="tablist" aria-label="Secciones de configuración">
+        <button type="button" class="settings-tab is-active" id="settings-tab-cleaner" role="tab" aria-selected="true" aria-controls="settings-panel-cleaner" data-settings-tab="cleaner">
+          🧹 Limpiador & General
+        </button>
+        <button type="button" class="settings-tab" id="settings-tab-studio" role="tab" aria-selected="false" aria-controls="settings-panel-studio" data-settings-tab="studio">
+          🎛️ Playlist Studio
+        </button>
+      </div>
       <div class="modal-body settings-body">
-        <!-- Sección Sonidos -->
-        <div class="settings-section">
-          <h4>🔊 Efectos de Audio</h4>
-          <div class="setting-item">
-            <label class="switch-wrap">
-              <input type="checkbox" id="setting-sound-enabled" checked />
-              <span class="switch-slider"></span>
-              <span class="setting-label">Reproducir sonido al eliminar o trasladar archivos</span>
-            </label>
-          </div>
+        <div id="settings-panel-cleaner" class="settings-tab-panel" role="tabpanel" aria-labelledby="settings-tab-cleaner">
+          <!-- Sección Sonidos -->
+          <div class="settings-section">
+            <h4>🔊 Efectos de Audio</h4>
+            <div class="setting-item">
+              <label class="switch-wrap">
+                <input type="checkbox" id="setting-sound-enabled" checked />
+                <span class="switch-slider"></span>
+                <span class="setting-label">Reproducir sonido al eliminar o trasladar archivos</span>
+              </label>
+            </div>
 
-          <div class="setting-item">
-            <label for="setting-sound-choice" class="setting-title-label">Efecto al completar la limpieza:</label>
-            <div class="sound-select-row">
-              <select id="setting-sound-choice" class="sound-dropdown">
-                <option value="trash">🗑️ Papelera Clásica (Sonido original de macOS Finder)</option>
-                <option value="scratch">💽 DJ Vinyl Scratch (Frenazo / Spinback de Vinilo)</option>
-                <option value="airhorn">🎺 DJ Club Airhorn (Bocina de Fiesta DJ)</option>
-                <option value="marimba">🎵 Acorde Armónico (Major 7th Marimba)</option>
-                <option value="pop">🕹️ Arcade Pop / Burbuja</option>
-              </select>
-              <button id="btn-test-sound" class="btn btn-secondary" title="Escuchar muestra del sonido">
-                ▶️ Probar Sonido
-              </button>
+            <div class="setting-item">
+              <label for="setting-sound-choice" class="setting-title-label">Efecto al completar la limpieza:</label>
+              <div class="sound-select-row">
+                <select id="setting-sound-choice" class="sound-dropdown">
+                  <option value="trash">🗑️ Papelera Clásica (Sonido original de macOS Finder)</option>
+                  <option value="scratch">💽 DJ Vinyl Scratch (Frenazo / Spinback de Vinilo)</option>
+                  <option value="airhorn">🎺 DJ Club Airhorn (Bocina de Fiesta DJ)</option>
+                  <option value="marimba">🎵 Acorde Armónico (Major 7th Marimba)</option>
+                  <option value="pop">🕹️ Arcade Pop / Burbuja</option>
+                </select>
+                <button id="btn-test-sound" class="btn btn-secondary" title="Escuchar muestra del sonido">
+                  ▶️ Probar Sonido
+                </button>
+              </div>
+            </div>
+
+            <div class="setting-item">
+              <label for="setting-sound-volume" class="setting-title-label">Volumen del efecto:</label>
+              <div class="volume-slider-row">
+                <span>🔈</span>
+                <input type="range" id="setting-sound-volume" min="0" max="100" value="85" />
+                <span id="volume-val-text">85%</span>
+              </div>
             </div>
           </div>
 
-          <div class="setting-item">
-            <label for="setting-sound-volume" class="setting-title-label">Volumen del efecto:</label>
-            <div class="volume-slider-row">
-              <span>🔈</span>
-              <input type="range" id="setting-sound-volume" min="0" max="100" value="85" />
-              <span id="volume-val-text">85%</span>
+          <!-- Sección Preferencias DJ Limpiador -->
+          <div class="settings-section">
+            <h4>🧹 Preferencias del Limpiador</h4>
+            <div class="setting-item">
+              <label class="switch-wrap">
+                <input type="checkbox" id="setting-protect-cues-default" checked />
+                <span class="switch-slider"></span>
+                <span class="setting-label">Proteger siempre pistas con Cues/Playlists DJ</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Sección Idioma / Language -->
+          <div class="settings-section">
+            <h4>🌐 Idioma / Language / Langue</h4>
+            <div class="setting-item">
+              <label for="setting-language-choice" class="setting-title-label">Idioma de la aplicación:</label>
+              <div class="sound-select-row">
+                <select id="setting-language-choice" class="sound-dropdown">
+                  <option value="es">🇪🇸 Español</option>
+                  <option value="en">🇬🇧 English</option>
+                  <option value="fr">🇫🇷 Français</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <!-- Sección Actualizaciones -->
+          <div class="settings-section" id="settings-update-section">
+            <h4>🚀 Actualizaciones de la Aplicación</h4>
+            <div class="update-meta-row">
+              <span class="setting-title-label" id="setting-current-version-label">Versión instalada:</span>
+              <code id="setting-current-version" class="update-version-pill">v0.5.0</code>
+            </div>
+            <div class="setting-item">
+              <label class="switch-wrap" for="setting-auto-update-check">
+                <input type="checkbox" id="setting-auto-update-check" checked />
+                <span class="switch-slider"></span>
+                <span class="setting-label">Buscar actualizaciones automáticamente al abrir la app</span>
+              </label>
+            </div>
+            <div id="update-status-box" class="update-status-box" aria-live="polite">
+              <span id="update-status-text">Pulsa “Buscar actualización” para comprobar GitHub Releases.</span>
+            </div>
+            <div id="update-progress-wrap" class="update-progress-wrap" hidden>
+              <progress id="update-download-progress" class="update-progress-bar" max="100" value="0"></progress>
+              <span id="update-progress-text" class="update-progress-text">Preparando descarga…</span>
+            </div>
+            <div class="update-actions-row">
+              <button type="button" id="btn-check-update" class="btn btn-secondary">🔍 Buscar actualización</button>
+              <button type="button" id="btn-install-update" class="btn btn-primary" hidden>⬇️ Actualizar ahora</button>
+              <button type="button" id="btn-open-release-url" class="btn btn-secondary" hidden>Ver notas en GitHub</button>
             </div>
           </div>
         </div>
 
-        <!-- Sección Preferencias DJ -->
-        <div class="settings-section">
-          <h4>🎛️ Preferencias de Análisis DJ</h4>
-          <div class="setting-item">
-            <label class="switch-wrap">
-              <input type="checkbox" id="setting-protect-cues-default" checked />
-              <span class="switch-slider"></span>
-              <span class="setting-label">Proteger siempre pistas con Cues/Playlists DJ</span>
-            </label>
-          </div>
-        </div>
-
-        <!-- Sección Idioma / Language -->
-        <div class="settings-section">
-          <h4>🌐 Idioma / Language / Langue</h4>
-          <div class="setting-item">
-            <label for="setting-language-choice" class="setting-title-label">Idioma de la aplicación:</label>
-            <div class="sound-select-row">
-              <select id="setting-language-choice" class="sound-dropdown">
-                <option value="es">🇪🇸 Español</option>
-                <option value="en">🇬🇧 English</option>
-                <option value="fr">🇫🇷 Français</option>
-              </select>
+        <div id="settings-panel-studio" class="settings-tab-panel" role="tabpanel" aria-labelledby="settings-tab-studio" hidden>
+          <!-- Sección Auto-Hot-Cues IA -->
+          <div class="settings-section">
+            <h4>✨ Nomenclatura de Auto-Cues IA</h4>
+            <div class="setting-item">
+              <label for="setting-auto-cue-suffix" class="setting-title-label">Sufijo tras la letra (sustituye a “IA”):</label>
+              <div class="sound-select-row">
+                <input type="text" id="setting-auto-cue-suffix" class="sound-dropdown setting-text-input" maxlength="12" value="IA" placeholder="IA (o déjalo vacío)" />
+                <button type="button" id="btn-reset-cue-suffix" class="btn btn-secondary" title="Restaurar sufijo predeterminado IA">Usar “IA”</button>
+              </div>
+              <div class="cue-preview-box" id="setting-cue-preview" aria-live="polite"></div>
+              <p class="setting-legend">Estilo Rekordbox (<code>A</code>–<code>H</code>): se colocan dinámicamente según los cambios reales y transients de cada canción.</p>
             </div>
-          </div>
-        </div>
-
-        <!-- Sección Actualizaciones -->
-        <div class="settings-section" id="settings-update-section">
-          <h4>🚀 Actualizaciones de la Aplicación</h4>
-          <div class="update-meta-row">
-            <span class="setting-title-label" id="setting-current-version-label">Versión instalada:</span>
-            <code id="setting-current-version" class="update-version-pill">v0.4.1</code>
-          </div>
-          <div class="setting-item">
-            <label class="switch-wrap" for="setting-auto-update-check">
-              <input type="checkbox" id="setting-auto-update-check" checked />
-              <span class="switch-slider"></span>
-              <span class="setting-label">Buscar actualizaciones automáticamente al abrir la app</span>
-            </label>
-          </div>
-          <div id="update-status-box" class="update-status-box" aria-live="polite">
-            <span id="update-status-text">Pulsa “Buscar actualización” para comprobar GitHub Releases.</span>
-          </div>
-          <div id="update-progress-wrap" class="update-progress-wrap" hidden>
-            <progress id="update-download-progress" class="update-progress-bar" max="100" value="0"></progress>
-            <span id="update-progress-text" class="update-progress-text">Preparando descarga…</span>
-          </div>
-          <div class="update-actions-row">
-            <button type="button" id="btn-check-update" class="btn btn-secondary">🔍 Buscar actualización</button>
-            <button type="button" id="btn-install-update" class="btn btn-primary" hidden>⬇️ Actualizar ahora</button>
-            <button type="button" id="btn-open-release-url" class="btn btn-secondary" hidden>Ver notas en GitHub</button>
           </div>
         </div>
       </div>
@@ -1169,11 +1264,10 @@
           </select>
         </div>
         <div class="studio-form-field transfer-conflict-field">
-          <label for="transfer-cues-mode">Hot Cues / Energy Cues</label>
+          <label for="transfer-cues-mode">Hot Cues al transferir</label>
           <select id="transfer-cues-mode" name="transferCuesMode" class="mac-select">
-            <option value="user-only" selected>Solo cues propios (sin Energy cues)</option>
-            <option value="include-all">Incluir todos (con Energy cues)</option>
-            <option value="strip-all">Limpiar todos (8 pads libres)</option>
+            <option value="include-all" selected>Conservar todos los Hot Cues</option>
+            <option value="strip-all">Limpiar cues en destino (8 pads libres)</option>
           </select>
         </div>
         <div class="transfer-checks-col">

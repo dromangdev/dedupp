@@ -48,6 +48,21 @@ pub enum AudioSourceKind {
     UsbFile,
 }
 
+/// BeatGrid marker / anchor extracted from DJ software (Rekordbox, Engine DJ, Serato)
+/// or edited manually by the DJ.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BeatGridMarker {
+    /// Position in seconds from the start of the track.
+    pub position_sec: f64,
+    /// Instantaneous tempo in BPM at this marker (`0.0` if derived from beat intervals).
+    #[serde(default)]
+    pub bpm: f64,
+    /// 1-based beat index within the bar (`1` = downbeat / 1.1, `2..4` = other beats, `0` = unknown).
+    #[serde(default)]
+    pub beat_number: u8,
+}
+
 /// A hot cue / memory marker associated with a track in the Studio deck or DJ database.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -162,6 +177,8 @@ pub struct StudioTrack {
     pub artwork_data_url: Option<String>,
     #[serde(default)]
     pub cue_points: Vec<StudioCuePoint>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub beat_grid: Vec<BeatGridMarker>,
     pub source_kind: AudioSourceKind,
     pub present_in_formats: Vec<DjSoftwareId>,
 }
@@ -181,6 +198,8 @@ pub struct StudioTrackRef {
     pub file_size: Option<u64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cue_points: Vec<StudioCuePoint>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub beat_grid: Vec<BeatGridMarker>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -24,7 +24,9 @@ use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use walkdir::WalkDir;
 
-use crate::audio::{read_extended_audio_tags, write_serato_cues_to_audio, ExtendedAudioTags};
+use crate::audio::{
+    read_extended_audio_tags, write_serato_metadata_to_audio, ExtendedAudioTags,
+};
 use dj_libraries::engine_dj::{
     is_engine_dj_running, parse_engine_mdb, upsert_engine_playlist_mdb, EngineTrackInsertInput,
 };
@@ -34,8 +36,8 @@ use dj_libraries::m3u8::{
     parse_virtualdj_database_xml, M3u8Track, VirtualDjTrack,
 };
 use dj_libraries::rekordbox_anlz::{
-    build_rekordbox_anlz_dat_with_cues, build_rekordbox_anlz_ext_with_cues,
-    compute_rekordbox_anlz_dir, parse_rekordbox_anlz_cues,
+    build_rekordbox_anlz_dat_with_cues_and_grid, build_rekordbox_anlz_ext_with_cues,
+    compute_rekordbox_anlz_dir, parse_rekordbox_anlz_beatgrid, parse_rekordbox_anlz_cues,
 };
 use dj_libraries::rekordbox_pdb_codec::{
     build_rekordbox_pdb, parse_rekordbox_pdb, RekordboxBuildTrack,
@@ -49,7 +51,7 @@ use dj_libraries::serato::{
 };
 use dj_libraries::traktor::{build_traktor_nml, parse_traktor_nml, TraktorBuildTrack};
 use dj_libraries::types::{
-    filter_cues_by_mode, AudioSourceKind, CodecStat, ConflictStrategy, DjSoftwareId,
+    filter_cues_by_mode, AudioSourceKind, BeatGridMarker, CodecStat, ConflictStrategy, DjSoftwareId,
     FormatConflictReport, PlaylistDiffSummary, StudioCuePoint, StudioExportProgress,
     StudioExportResult, StudioPlaylist, StudioTrack, StudioTrackRef, TransferCuesMode,
     UsbFolderStat, UsbStudioSummary, UsbTransferAnalysis, UsbTransferPlaylistInput,
@@ -259,6 +261,7 @@ fn to_track_ref(
         musical_key: musical_key.trim().to_string(),
         file_size,
         cue_points: Vec::new(),
+        beat_grid: Vec::new(),
     }
 }
 
@@ -294,6 +297,26 @@ fn attach_usb_track_cues(
     let k = clean.to_ascii_lowercase();
     if let Some(tr) = tracks_map.get_mut(&k) {
         merge_cues_into_track(&mut tr.cue_points, cues);
+    }
+}
+
+fn attach_usb_track_beat_grid(
+    tracks_map: &mut HashMap<String, StudioTrack>,
+    usb_rel: &str,
+    grid: &[BeatGridMarker],
+) {
+    if grid.is_empty() {
+        return;
+    }
+    let clean = ensure_usb_relative_path(usb_rel);
+    if clean.is_empty() {
+        return;
+    }
+    let k = clean.to_ascii_lowercase();
+    if let Some(tr) = tracks_map.get_mut(&k) {
+        if tr.beat_grid.is_empty() {
+            tr.beat_grid = grid.to_vec();
+        }
     }
 }
 
@@ -368,6 +391,7 @@ fn ensure_usb_track_entry(
             rating: 0,
             artwork_data_url: None,
             cue_points: Vec::new(),
+            beat_grid: Vec::new(),
             source_kind: AudioSourceKind::UsbFile,
             present_in_formats: Vec::new(),
         };
@@ -517,6 +541,7 @@ where
                 rating: 0,
                 artwork_data_url: None,
                 cue_points: Vec::new(),
+                beat_grid: Vec::new(),
                 source_kind: AudioSourceKind::UsbFile,
                 present_in_formats: Vec::new(),
             },
@@ -569,6 +594,9 @@ where
                 );
                 if !t.cue_points.is_empty() {
                     attach_usb_track_cues(&mut tracks_map, &t.usb_path, &t.cue_points);
+                }
+                if !t.beat_grid.is_empty() {
+                    attach_usb_track_beat_grid(&mut tracks_map, &t.usb_path, &t.beat_grid);
                 }
             }
             for pl in parsed.playlists {
@@ -630,6 +658,7 @@ where
                     );
                     let anlz_dir = compute_rekordbox_anlz_dir(&t.usb_path);
                     let mut anlz_cues = Vec::new();
+                    let mut anlz_grid = Vec::new();
                     let ext_cand = t
                         .analyze_path
                         .as_deref()
@@ -647,9 +676,19 @@ where
                     for cand in [&ext_cand, &dat_cand] {
                         if cand.is_file() {
                             if let Ok(raw) = fs::read(cand) {
-                                let parsed_cues = parse_rekordbox_anlz_cues(&raw);
-                                if !parsed_cues.is_empty() {
-                                    anlz_cues = parsed_cues;
+                                if anlz_cues.is_empty() {
+                                    let parsed_cues = parse_rekordbox_anlz_cues(&raw);
+                                    if !parsed_cues.is_empty() {
+                                        anlz_cues = parsed_cues;
+                                    }
+                                }
+                                if anlz_grid.is_empty() {
+                                    let parsed_grid = parse_rekordbox_anlz_beatgrid(&raw);
+                                    if !parsed_grid.is_empty() {
+                                        anlz_grid = parsed_grid;
+                                    }
+                                }
+                                if !anlz_cues.is_empty() && !anlz_grid.is_empty() {
                                     break;
                                 }
                             }
@@ -657,6 +696,9 @@ where
                     }
                     if !anlz_cues.is_empty() {
                         attach_usb_track_cues(&mut tracks_map, &t.usb_path, &anlz_cues);
+                    }
+                    if !anlz_grid.is_empty() {
+                        attach_usb_track_beat_grid(&mut tracks_map, &t.usb_path, &anlz_grid);
                     }
                 }
                 for pl in parsed.playlists {
@@ -723,6 +765,9 @@ where
                 );
                 if !t.cue_points.is_empty() {
                     attach_usb_track_cues(&mut tracks_map, &t.usb_path, &t.cue_points);
+                }
+                if !t.beat_grid.is_empty() {
+                    attach_usb_track_beat_grid(&mut tracks_map, &t.usb_path, &t.beat_grid);
                 }
             }
             for (idx, pl) in parsed.playlists.iter().enumerate() {
@@ -1041,16 +1086,18 @@ where
         }
     }
 
-    // Propagate hydrated cues/sizes back into scanned playlist track refs so selective transfers retain cues.
+    // Propagate hydrated cues/grids/sizes back into scanned playlist track refs so selective transfers retain them.
     if !existing_playlists.is_empty() {
         let mut ref_cues_by_rel: HashMap<String, Vec<StudioCuePoint>> = HashMap::new();
+        let mut ref_grids_by_rel: HashMap<String, Vec<BeatGridMarker>> = HashMap::new();
         for t in tracks_map.values() {
             if let Some(rel) = t.usb_relative_path.as_deref() {
+                let key_rel = ensure_usb_relative_path(rel).to_ascii_lowercase();
                 if !t.cue_points.is_empty() {
-                    ref_cues_by_rel.insert(
-                        ensure_usb_relative_path(rel).to_ascii_lowercase(),
-                        t.cue_points.clone(),
-                    );
+                    ref_cues_by_rel.insert(key_rel.clone(), t.cue_points.clone());
+                }
+                if !t.beat_grid.is_empty() {
+                    ref_grids_by_rel.insert(key_rel, t.beat_grid.clone());
                 }
             }
         }
@@ -1059,6 +1106,9 @@ where
                 let rel_key = ensure_usb_relative_path(&r.usb_relative_path).to_ascii_lowercase();
                 if let Some(cues) = ref_cues_by_rel.get(&rel_key) {
                     r.cue_points = cues.clone();
+                }
+                if let Some(grid) = ref_grids_by_rel.get(&rel_key) {
+                    r.beat_grid = grid.clone();
                 }
             }
         }
@@ -1183,6 +1233,7 @@ pub fn inspect_local_audio_files(paths: &[PathBuf]) -> Vec<StudioTrack> {
                 rating: 0,
                 artwork_data_url: None,
                 cue_points: tags.cue_points,
+                beat_grid: tags.beat_grid,
                 source_kind: AudioSourceKind::LocalFile,
                 present_in_formats: Vec::new(),
             }
@@ -1230,8 +1281,18 @@ where
         message: format!("Leyendo archivo de playlist '{stem}.{ext}'…"),
     });
 
-    let mut raw_items: Vec<(String, String, String, Option<f64>, Option<String>, Option<u32>, Vec<StudioCuePoint>)> =
-        Vec::new();
+    struct RawImportItem {
+        rel_path: String,
+        title: String,
+        artist: String,
+        bpm: Option<f64>,
+        key: Option<String>,
+        dur: Option<u32>,
+        cues: Vec<StudioCuePoint>,
+        beat_grid: Vec<BeatGridMarker>,
+    }
+
+    let mut raw_items: Vec<RawImportItem> = Vec::new();
     let mut title_out = stem.replace("%%", " / ");
 
     match ext.as_str() {
@@ -1239,15 +1300,16 @@ where
             let txt = fs::read_to_string(playlist_path).map_err(|e| e.to_string())?;
             let parsed = parse_m3u8_raw_paths(&txt);
             for t in parsed.tracks {
-                raw_items.push((
-                    t.path,
-                    t.title,
-                    t.artist,
-                    None,
-                    None,
-                    t.duration_sec.map(|d| d.round() as u32),
-                    Vec::new(),
-                ));
+                raw_items.push(RawImportItem {
+                    rel_path: t.path,
+                    title: t.title,
+                    artist: t.artist,
+                    bpm: None,
+                    key: None,
+                    dur: t.duration_sec.map(|d| d.round() as u32),
+                    cues: Vec::new(),
+                    beat_grid: Vec::new(),
+                });
             }
         }
         "xml" => {
@@ -1264,51 +1326,54 @@ where
                     for tid in &pl.track_ids {
                         if let Some(t) = by_id.get(tid.as_str()) {
                             let fs_cand = location_to_fs_path(&t.location);
-                            raw_items.push((
-                                if fs_cand.is_empty() {
+                            raw_items.push(RawImportItem {
+                                rel_path: if fs_cand.is_empty() {
                                     t.usb_path.clone()
                                 } else {
                                     fs_cand
                                 },
-                                t.title.clone(),
-                                t.artist.clone(),
-                                t.bpm,
-                                t.musical_key.clone(),
-                                t.duration_sec.map(|d| d.round() as u32),
-                                t.cue_points.clone(),
-                            ));
+                                title: t.title.clone(),
+                                artist: t.artist.clone(),
+                                bpm: t.bpm,
+                                key: t.musical_key.clone(),
+                                dur: t.duration_sec.map(|d| d.round() as u32),
+                                cues: t.cue_points.clone(),
+                                beat_grid: t.beat_grid.clone(),
+                            });
                         }
                     }
                 } else {
                     for t in parsed.tracks {
                         let fs_cand = location_to_fs_path(&t.location);
-                        raw_items.push((
-                            if fs_cand.is_empty() {
+                        raw_items.push(RawImportItem {
+                            rel_path: if fs_cand.is_empty() {
                                 t.usb_path
                             } else {
                                 fs_cand
                             },
-                            t.title,
-                            t.artist,
-                            t.bpm,
-                            t.musical_key,
-                            t.duration_sec.map(|d| d.round() as u32),
-                            t.cue_points,
-                        ));
+                            title: t.title,
+                            artist: t.artist,
+                            bpm: t.bpm,
+                            key: t.musical_key,
+                            dur: t.duration_sec.map(|d| d.round() as u32),
+                            cues: t.cue_points,
+                            beat_grid: t.beat_grid,
+                        });
                     }
                 }
             } else {
                 let parsed = parse_virtualdj_database_xml(&txt);
                 for t in parsed.songs {
-                    raw_items.push((
-                        t.usb_path,
-                        t.title,
-                        t.artist,
-                        t.bpm,
-                        t.musical_key,
-                        t.duration_sec.map(|d| d.round() as u32),
-                        t.cue_points,
-                    ));
+                    raw_items.push(RawImportItem {
+                        rel_path: t.usb_path,
+                        title: t.title,
+                        artist: t.artist,
+                        bpm: t.bpm,
+                        key: t.musical_key,
+                        dur: t.duration_sec.map(|d| d.round() as u32),
+                        cues: t.cue_points,
+                        beat_grid: Vec::new(),
+                    });
                 }
             }
         }
@@ -1324,28 +1389,30 @@ where
                 title_out = pl.name.clone();
                 for pk in &pl.track_keys {
                     if let Some(e) = by_pk.get(&pk.to_ascii_lowercase()) {
-                        raw_items.push((
-                            e.usb_path.clone(),
-                            e.title.clone(),
-                            e.artist.clone(),
-                            e.bpm,
-                            e.musical_key.clone(),
-                            e.duration_sec.map(|d| d.round() as u32),
-                            e.cue_points.clone(),
-                        ));
+                        raw_items.push(RawImportItem {
+                            rel_path: e.usb_path.clone(),
+                            title: e.title.clone(),
+                            artist: e.artist.clone(),
+                            bpm: e.bpm,
+                            key: e.musical_key.clone(),
+                            dur: e.duration_sec.map(|d| d.round() as u32),
+                            cues: e.cue_points.clone(),
+                            beat_grid: Vec::new(),
+                        });
                     }
                 }
             } else {
                 for e in parsed.entries {
-                    raw_items.push((
-                        e.usb_path,
-                        e.title,
-                        e.artist,
-                        e.bpm,
-                        e.musical_key,
-                        e.duration_sec.map(|d| d.round() as u32),
-                        e.cue_points,
-                    ));
+                    raw_items.push(RawImportItem {
+                        rel_path: e.usb_path,
+                        title: e.title,
+                        artist: e.artist,
+                        bpm: e.bpm,
+                        key: e.musical_key,
+                        dur: e.duration_sec.map(|d| d.round() as u32),
+                        cues: e.cue_points,
+                        beat_grid: Vec::new(),
+                    });
                 }
             }
         }
@@ -1354,7 +1421,16 @@ where
             for p in paths {
                 let filename = get_basename(&p);
                 let (a, t) = parse_artist_title_from_filename(&filename);
-                raw_items.push((p, t, a, None, None, None, Vec::new()));
+                raw_items.push(RawImportItem {
+                    rel_path: p,
+                    title: t,
+                    artist: a,
+                    bpm: None,
+                    key: None,
+                    dur: None,
+                    cues: Vec::new(),
+                    beat_grid: Vec::new(),
+                });
             }
         }
         _ => {
@@ -1364,8 +1440,19 @@ where
 
     let raw_total = raw_items.len();
     let mut tracks = Vec::with_capacity(raw_total);
-    for (idx, (rel_path, title, artist, bpm, key, dur, parsed_cues)) in
-        raw_items.into_iter().enumerate()
+    for (
+        idx,
+        RawImportItem {
+            rel_path,
+            title,
+            artist,
+            bpm,
+            key,
+            dur,
+            cues: parsed_cues,
+            beat_grid: parsed_beat_grid,
+        },
+    ) in raw_items.into_iter().enumerate()
     {
         check_cancelled(cancel)?;
         let filename = get_basename(&rel_path);
@@ -1437,6 +1524,7 @@ where
             rating: 0,
             artwork_data_url: None,
             cue_points: parsed_cues,
+            beat_grid: parsed_beat_grid,
             source_kind: if is_usb {
                 AudioSourceKind::UsbFile
             } else {
@@ -1447,6 +1535,9 @@ where
         if let Some(tags) = final_tags {
             if st.cue_points.is_empty() && !tags.cue_points.is_empty() {
                 merge_cues_into_track(&mut st.cue_points, &tags.cue_points);
+            }
+            if st.beat_grid.is_empty() && !tags.beat_grid.is_empty() {
+                st.beat_grid = tags.beat_grid.clone();
             }
             if let Some(t) = tags.title {
                 st.title = t;
@@ -1997,7 +2088,7 @@ fn write_exported_playlist_to_format(
                     if let Some(parent) = anlz_abs.parent() {
                         let _ = fs::create_dir_all(parent);
                     }
-                    let dat = build_rekordbox_anlz_dat_with_cues(
+                    let dat = build_rekordbox_anlz_dat_with_cues_and_grid(
                         rel,
                         if tr.bpm > 0.0 { Some(tr.bpm) } else { None },
                         if tr.duration_sec > 0 {
@@ -2006,6 +2097,7 @@ fn write_exported_playlist_to_format(
                             None
                         },
                         &tr.cue_points,
+                        &tr.beat_grid,
                     );
                     let _ = fs::write(&anlz_abs, &dat);
                     if !tr.cue_points.is_empty() {
@@ -2071,6 +2163,7 @@ fn write_exported_playlist_to_format(
                     year: (tr.year > 0).then_some(tr.year),
                     comment: (!tr.comment.is_empty()).then(|| tr.comment.clone()),
                     cue_points: tr.cue_points.clone(),
+                    beat_grid: tr.beat_grid.clone(),
                 })
                 .collect();
             let xml_out = build_rekordbox_xml(
@@ -2110,6 +2203,7 @@ fn write_exported_playlist_to_format(
                     comment: (!tr.comment.is_empty()).then(|| tr.comment.clone()),
                     sample_rate: (tr.sample_rate > 0).then_some(tr.sample_rate),
                     cue_points: tr.cue_points.clone(),
+                    beat_grid: tr.beat_grid.clone(),
                     clear_cues_when_empty,
                 })
                 .collect();
@@ -2174,14 +2268,19 @@ fn write_exported_playlist_to_format(
             fs::write(&crate_abs, crate_bytes).map_err(|e| e.to_string())?;
             push_written(crate_rel);
 
-            // Tag Serato Markers2 & Markers_ ID3v2 GEOB frames ONLY on copied USB audio files
+            // Tag Serato Markers2/Markers_ and Serato BeatGrid ID3v2 GEOB frames ONLY on copied USB audio files
             for (tr, rel) in exported_tracks {
-                if tr.cue_points.is_empty() {
+                if tr.cue_points.is_empty() && tr.beat_grid.is_empty() {
                     continue;
                 }
                 let dst_audio = usb_root.join(rel);
                 if dst_audio.starts_with(usb_root) && dst_audio.is_file() {
-                    let _ = write_serato_cues_to_audio(&dst_audio, &tr.cue_points);
+                    let _ = write_serato_metadata_to_audio(
+                        &dst_audio,
+                        &tr.cue_points,
+                        &tr.beat_grid,
+                        (tr.bpm > 0.0).then_some(tr.bpm),
+                    );
                 }
             }
         }
@@ -2529,6 +2628,9 @@ fn merge_extended_tags_into_track(track: &mut StudioTrack, tags: &ExtendedAudioT
     if track.cue_points.is_empty() && !tags.cue_points.is_empty() {
         merge_cues_into_track(&mut track.cue_points, &tags.cue_points);
     }
+    if track.beat_grid.is_empty() && !tags.beat_grid.is_empty() {
+        track.beat_grid = tags.beat_grid.clone();
+    }
 }
 
 /// Resolves only tracks referenced by selected playlists directly on `source_usb_root`,
@@ -2682,6 +2784,7 @@ impl<'a> SourceTrackResolutionContext<'a> {
                 rating: 0,
                 artwork_data_url: None,
                 cue_points: r.cue_points.clone(),
+                beat_grid: r.beat_grid.clone(),
                 source_kind: AudioSourceKind::UsbFile,
                 present_in_formats: Vec::new(),
             };
@@ -3133,6 +3236,7 @@ pub fn export_standalone_playlist(
                     year: (tr.year > 0).then_some(tr.year),
                     comment: (!tr.comment.is_empty()).then(|| tr.comment.clone()),
                     cue_points: tr.cue_points.clone(),
+                    beat_grid: tr.beat_grid.clone(),
                 })
                 .collect();
             let xml = build_rekordbox_xml(playlist_title, &items, None, ConflictStrategy::Update);
@@ -3205,6 +3309,7 @@ mod tests {
             rating: 0,
             artwork_data_url: None,
             cue_points: Vec::new(),
+            beat_grid: Vec::new(),
             source_kind: AudioSourceKind::LocalFile,
             present_in_formats: Vec::new(),
         }
@@ -3673,6 +3778,7 @@ mod tests {
                     color: "#0b7285".into(),
                 },
             ],
+            beat_grid: Vec::new(),
         };
 
         let batch = vec![UsbTransferPlaylistInput {

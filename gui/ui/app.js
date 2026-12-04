@@ -22,6 +22,7 @@ const currentPathText = document.getElementById("current-path-text");
 const criterionSelect = document.getElementById("criterion-select");
 const toleranceInput = document.getElementById("tolerance-input");
 const protectCuesCheckbox = document.getElementById("protect-cues");
+const analyzeAcousticsCheckbox = document.getElementById("analyze-acoustics");
 const btnScan = document.getElementById("btn-scan");
 const scanText = document.getElementById("scan-text");
 const scanIcon = document.getElementById("scan-icon");
@@ -77,6 +78,13 @@ const btnTestSound = document.getElementById("btn-test-sound");
 const settingProtectCuesDefault = document.getElementById("setting-protect-cues-default");
 const settingLanguageChoice = document.getElementById("setting-language-choice");
 const settingAutoUpdateCheck = document.getElementById("setting-auto-update-check");
+const settingAutoCueSuffix = document.getElementById("setting-auto-cue-suffix");
+const btnResetCueSuffix = document.getElementById("btn-reset-cue-suffix");
+const settingCuePreview = document.getElementById("setting-cue-preview");
+const settingsTabCleaner = document.getElementById("settings-tab-cleaner");
+const settingsTabStudio = document.getElementById("settings-tab-studio");
+const settingsPanelCleaner = document.getElementById("settings-panel-cleaner");
+const settingsPanelStudio = document.getElementById("settings-panel-studio");
 const settingCurrentVersionEl = document.getElementById("setting-current-version");
 const updateStatusBox = document.getElementById("update-status-box");
 const updateStatusText = document.getElementById("update-status-text");
@@ -284,6 +292,17 @@ const i18n = {
     btn_open_release_notes: "Ver notas en GitHub",
     btn_save_changes: "Guardar Cambios",
     log_settings_saved: "⚙️ Configuración y preferencias guardadas con éxito.",
+    settings_tab_cleaner: "Limpiador & General",
+    settings_tab_studio: "Playlist Studio",
+    settings_studio_cues_header: "✨ Nomenclatura de Auto-Cues IA",
+    setting_auto_cue_suffix_label: "Sufijo tras la letra (sustituye a “IA”):",
+    setting_auto_cue_suffix_ph: "IA (o déjalo vacío)",
+    btn_reset_cue_suffix: "Usar “IA”",
+    setting_auto_cue_legend: "Estilo Rekordbox (<code>A</code>–<code>H</code>): se colocan dinámicamente según los cambios reales y transients de cada canción.",
+    filter_all: "Todos",
+    filter_quality: "💎 Por calidad",
+    filter_recent: "🕒 Versión más reciente",
+    filter_cues: "🎧 Por Cues DJ",
     // Table badges
     pill_keep: "CONSERVAR",
     pill_discard: "ELIMINAR",
@@ -398,6 +417,17 @@ const i18n = {
     btn_open_release_notes: "View Release Notes",
     btn_save_changes: "Save Changes",
     log_settings_saved: "⚙️ Settings and preferences saved successfully.",
+    settings_tab_cleaner: "Cleaner & General",
+    settings_tab_studio: "Playlist Studio",
+    settings_studio_cues_header: "✨ AI Auto-Cue Naming",
+    setting_auto_cue_suffix_label: "Suffix after letter (replaces “IA”):",
+    setting_auto_cue_suffix_ph: "IA (or leave empty)",
+    btn_reset_cue_suffix: "Use “IA”",
+    setting_auto_cue_legend: "Rekordbox style (<code>A</code>–<code>H</code>): placed dynamically from each song's structure and transients.",
+    filter_all: "All",
+    filter_quality: "💎 Best quality",
+    filter_recent: "🕒 Latest version",
+    filter_cues: "🎧 By DJ Cues",
     pill_keep: "KEEP",
     pill_discard: "REMOVE",
     reason_prefix: "Reason: ",
@@ -511,6 +541,17 @@ const i18n = {
     btn_open_release_notes: "Notes de version GitHub",
     btn_save_changes: "Enregistrer les Modifications",
     log_settings_saved: "⚙️ Paramètres et préférences enregistrés avec succès.",
+    settings_tab_cleaner: "Nettoyage & Général",
+    settings_tab_studio: "Playlist Studio",
+    settings_studio_cues_header: "✨ Nommage des Auto-Cues IA",
+    setting_auto_cue_suffix_label: "Suffixe après la lettre (remplace « IA ») :",
+    setting_auto_cue_suffix_ph: "IA (ou laisser vide)",
+    btn_reset_cue_suffix: "Utiliser « IA »",
+    setting_auto_cue_legend: "Style Rekordbox (<code>A</code>–<code>H</code>) : placés dynamiquement selon la structure et les transitoires du morceau.",
+    filter_all: "Tous",
+    filter_quality: "💎 Meilleure qualité",
+    filter_recent: "🕒 Version récente",
+    filter_cues: "🎧 Par Cues DJ",
     pill_keep: "CONSERVER",
     pill_discard: "SUPPRIMER",
     reason_prefix: "Raison : ",
@@ -585,10 +626,11 @@ function applyAppLanguage(lang) {
   if (versionsTip) versionsTip.innerText = t("versions_hint");
 
   // Progress Panel
-  if (btnToggleLog) btnToggleLog.innerText = t("progress_log_toggle");
+  if (btnToggleLog) btnToggleLog.innerText = isLogVisible ? "Ocultar actividad" : t("progress_log_toggle");
   const logTitleEl = document.querySelector(".log-console-title");
   if (logTitleEl) {
-    logTitleEl.innerHTML = `<svg class="mac-svg-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"></polyline><line x1="12" y1="19" x2="20" y2="19"></line></svg> ${t("log_title")}`;
+    const existingCount = document.getElementById("log-count-pill")?.textContent || "0";
+    logTitleEl.innerHTML = `<span class="activity-pulse-dot" aria-hidden="true"></span><span>${t("log_title")}</span><span id="log-count-pill" class="activity-count-pill">${existingCount}</span>`;
   }
   if (btnClearLog) btnClearLog.innerText = t("log_clear");
 
@@ -714,7 +756,24 @@ function applyAppLanguage(lang) {
     setSecs[1].innerText = t("settings_dj_header");
     setSecs[2].innerText = t("settings_lang_header");
     if (setSecs[3]) setSecs[3].innerText = t("settings_update_header");
+    if (setSecs[4]) setSecs[4].innerText = t("settings_studio_cues_header");
   }
+  if (settingsTabCleaner) settingsTabCleaner.innerText = t("settings_tab_cleaner");
+  if (settingsTabStudio) settingsTabStudio.innerText = t("settings_tab_studio");
+  const suffixLbl = document.querySelector("label[for='setting-auto-cue-suffix']");
+  if (suffixLbl) suffixLbl.innerText = t("setting_auto_cue_suffix_label");
+  if (settingAutoCueSuffix) settingAutoCueSuffix.placeholder = t("setting_auto_cue_suffix_ph");
+  if (btnResetCueSuffix) btnResetCueSuffix.innerText = t("btn_reset_cue_suffix");
+  const cueLegend = document.querySelector("#settings-panel-studio .setting-legend");
+  if (cueLegend) cueLegend.innerHTML = t("setting_auto_cue_legend");
+  const fAll = document.querySelector("#results-filter-bar [data-filter='all'] span:first-child");
+  if (fAll) fAll.innerText = t("filter_all");
+  const fQual = document.querySelector("#results-filter-bar [data-filter='quality'] span:first-child");
+  if (fQual) fQual.innerText = t("filter_quality");
+  const fRec = document.querySelector("#results-filter-bar [data-filter='recent'] span:first-child");
+  if (fRec) fRec.innerText = t("filter_recent");
+  const fCues = document.querySelector("#results-filter-bar [data-filter='cues'] span:first-child");
+  if (fCues) fCues.innerText = t("filter_cues");
   const curVerLbl = document.getElementById("setting-current-version-label");
   if (curVerLbl) curVerLbl.innerText = t("setting_current_version_label");
   const autoUpdLbl = document.querySelector("label[for='setting-auto-update-check'] .setting-label");
@@ -763,7 +822,42 @@ let soundSettings = {
   protectCuesDefault: true,
   language: "es",
   autoUpdateCheck: true,
+  autoCueSuffix: "IA",
 };
+
+const AUTO_CUE_PREVIEW_DEFS = [
+  { code: "A", color: "#e8590c" },
+  { code: "B", color: "#0b7285" },
+  { code: "C", color: "#2b8a3e" },
+  { code: "D", color: "#d97706" },
+  { code: "E", color: "#c92a2a" },
+  { code: "F", color: "#6741d9" },
+  { code: "G", color: "#0c8599" },
+  { code: "H", color: "#e64980" },
+];
+
+function renderCueSuffixPreview(rawSuffix) {
+  if (!settingCuePreview) return;
+  const trimmed = String(rawSuffix ?? "").trim();
+  settingCuePreview.innerHTML = AUTO_CUE_PREVIEW_DEFS.map((item, idx) => {
+    const label = trimmed ? `${item.code} ${trimmed}` : item.code;
+    return `<span class="cue-preview-chip" style="background: ${item.color};" title="Pad ${idx + 1}">${escapeHtml(label)}</span>`;
+  }).join("");
+}
+
+function switchSettingsTab(tabName) {
+  const isStudio = tabName === "studio";
+  if (settingsTabCleaner) {
+    settingsTabCleaner.classList.toggle("is-active", !isStudio);
+    settingsTabCleaner.setAttribute("aria-selected", String(!isStudio));
+  }
+  if (settingsTabStudio) {
+    settingsTabStudio.classList.toggle("is-active", isStudio);
+    settingsTabStudio.setAttribute("aria-selected", String(isStudio));
+  }
+  if (settingsPanelCleaner) settingsPanelCleaner.hidden = isStudio;
+  if (settingsPanelStudio) settingsPanelStudio.hidden = !isStudio;
+}
 
 function applySettingsToForm(settings) {
   if (settingSoundEnabled) settingSoundEnabled.checked = settings.enabled;
@@ -775,6 +869,9 @@ function applySettingsToForm(settings) {
   if (settingProtectCuesDefault) settingProtectCuesDefault.checked = settings.protectCuesDefault;
   if (settingLanguageChoice) settingLanguageChoice.value = settings.language || "es";
   if (settingAutoUpdateCheck) settingAutoUpdateCheck.checked = settings.autoUpdateCheck !== false;
+  const suffixVal = settings.autoCueSuffix !== undefined ? settings.autoCueSuffix : "IA";
+  if (settingAutoCueSuffix) settingAutoCueSuffix.value = suffixVal;
+  renderCueSuffixPreview(suffixVal);
 }
 
 function loadSettingsFromStorage() {
@@ -1020,6 +1117,12 @@ const btnApplyQuarantine = document.getElementById("btn-apply-quarantine");
 
 const emptyState = document.getElementById("empty-state");
 const resultsList = document.getElementById("results-list");
+const resultsFilterBar = document.getElementById("results-filter-bar");
+const filterCountAll = document.getElementById("filter-count-all");
+const filterCountQuality = document.getElementById("filter-count-quality");
+const filterCountRecent = document.getElementById("filter-count-recent");
+const filterPillCues = document.getElementById("filter-pill-cues");
+const filterCountCues = document.getElementById("filter-count-cues");
 const statusMsg = document.getElementById("status-msg");
 
 // Modal interactivo
@@ -1048,6 +1151,7 @@ const modalBtnOpenTrash = document.getElementById("modal-btn-open-trash");
 
 let currentDuplicateGroups = [];
 let currentDecisions = [];
+let activeDecisionFilter = "all";
 let currentRootPath = "";
 let isLogVisible = true;
 
@@ -1138,13 +1242,16 @@ function showNoticeModal({ title, icon, text, detail1, detail2, showOpenTrash = 
 
 // Añadir entrada a la terminal de logs en tiempo real
 function appendLog(message, isHighlight = false) {
-  if (!message) return;
-  const timeStr = new Date().toLocaleTimeString();
+  if (!message || !logConsoleBody) return;
+  const timeStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  const isError = String(message).includes("❌") || String(message).toLowerCase().includes("error");
   const entry = document.createElement("div");
-  entry.className = "log-entry";
-  entry.innerHTML = `<span class="log-time">[${timeStr}]</span> <span class="${isHighlight ? 'log-highlight' : ''}">${escapeHtml(message)}</span>`;
+  entry.className = `log-entry${isHighlight ? " is-highlight" : ""}${isError ? " is-error" : ""}`;
+  entry.innerHTML = `<span class="activity-dot" aria-hidden="true"></span><span class="log-time">${timeStr}</span><span class="log-msg ${isHighlight ? "log-highlight" : ""}">${escapeHtml(message)}</span>`;
   logConsoleBody.appendChild(entry);
   logConsoleBody.scrollTop = logConsoleBody.scrollHeight;
+  const pill = document.getElementById("log-count-pill");
+  if (pill) pill.textContent = String(logConsoleBody.children.length);
 }
 
 // Actualizar barra de progreso con el evento emitido por Rust
@@ -1193,16 +1300,18 @@ function handleActionProgress(payload) {
   }
 }
 
-// Alternar visibilidad de la consola de logs
+// Alternar visibilidad del registro de actividad
 btnToggleLog.addEventListener("click", () => {
   isLogVisible = !isLogVisible;
   logConsoleWrap.style.display = isLogVisible ? "flex" : "none";
-  btnToggleLog.innerText = isLogVisible ? "📋 Ocultar Registro en Vivo" : "📋 Ver Registro en Vivo";
+  btnToggleLog.innerText = isLogVisible ? "Ocultar actividad" : t("progress_log_toggle");
 });
 
-// Limpiar consola de logs
+// Limpiar registro de actividad
 btnClearLog.addEventListener("click", () => {
   logConsoleBody.innerHTML = "";
+  const pill = document.getElementById("log-count-pill");
+  if (pill) pill.textContent = "0";
 });
 
 // Carga y detecta automáticamente las unidades USB y discos
@@ -1329,10 +1438,67 @@ function updateDjBadges(libs) {
   else badgeRekordbox.classList.remove("active");
 }
 
+function getDecisionFilterKind(dec) {
+  const reason = (dec?.summary_reason || "").toLowerCase();
+  if (
+    reason.includes("versión más reciente") ||
+    reason.includes("version más reciente") ||
+    reason.includes("fecha más reciente")
+  ) {
+    return "recent";
+  }
+  if (reason.includes("integración dj") || reason.includes("cues/playlists")) {
+    return "cues";
+  }
+  return "quality";
+}
+
+function updateResultsFilterBar(decisions) {
+  if (!resultsFilterBar) return;
+  if (!decisions || decisions.length === 0) {
+    resultsFilterBar.hidden = true;
+    return;
+  }
+
+  const counts = { all: decisions.length, quality: 0, recent: 0, cues: 0 };
+  decisions.forEach((d) => {
+    counts[getDecisionFilterKind(d)]++;
+  });
+
+  if (activeDecisionFilter === "cues" && counts.cues === 0) {
+    activeDecisionFilter = "all";
+  }
+
+  resultsFilterBar.hidden = false;
+  if (filterCountAll) filterCountAll.textContent = counts.all.toLocaleString();
+  if (filterCountQuality) filterCountQuality.textContent = counts.quality.toLocaleString();
+  if (filterCountRecent) filterCountRecent.textContent = counts.recent.toLocaleString();
+  if (filterCountCues) filterCountCues.textContent = counts.cues.toLocaleString();
+  if (filterPillCues) filterPillCues.hidden = counts.cues === 0;
+
+  resultsFilterBar.querySelectorAll(".filter-pill[data-filter]").forEach((btn) => {
+    const isActive = btn.dataset.filter === activeDecisionFilter;
+    btn.classList.toggle("is-active", isActive);
+    btn.setAttribute("aria-pressed", isActive ? "true" : "false");
+  });
+}
+
+if (resultsFilterBar) {
+  resultsFilterBar.addEventListener("click", (ev) => {
+    const btn = ev.target.closest(".filter-pill[data-filter]");
+    if (!btn) return;
+    const nextFilter = btn.dataset.filter || "all";
+    if (nextFilter === activeDecisionFilter) return;
+    activeDecisionFilter = nextFilter;
+    renderDecisions(currentDecisions);
+  });
+}
+
 // Renderiza las tarjetas de duplicados
 function renderDecisions(decisions) {
   resultsList.innerHTML = "";
   if (decisions.length === 0) {
+    if (resultsFilterBar) resultsFilterBar.hidden = true;
     emptyState.style.display = "flex";
     emptyState.querySelector("h3").innerText = "¡Colección impecable!";
     emptyState.querySelector("p").innerText = "No se encontraron canciones duplicadas en la unidad seleccionada.";
@@ -1341,11 +1507,32 @@ function renderDecisions(decisions) {
     return;
   }
 
+  updateResultsFilterBar(decisions);
+  const filteredDecisions =
+    activeDecisionFilter === "all"
+      ? decisions
+      : decisions.filter((d) => getDecisionFilterKind(d) === activeDecisionFilter);
+
   emptyState.style.display = "none";
   resultsList.style.display = "flex";
   actionsRight.style.display = "flex";
 
-  decisions.forEach((dec) => {
+  if (filteredDecisions.length === 0) {
+    const emptyFilter = document.createElement("div");
+    emptyFilter.className = "filter-empty-state";
+    emptyFilter.innerHTML = `
+      <p>No hay grupos decididos por este criterio en los resultados actuales.</p>
+      <button type="button" class="btn btn-secondary" id="btn-reset-criterion-filter">Ver todos (${decisions.length})</button>
+    `;
+    emptyFilter.querySelector("#btn-reset-criterion-filter")?.addEventListener("click", () => {
+      activeDecisionFilter = "all";
+      renderDecisions(currentDecisions);
+    });
+    resultsList.appendChild(emptyFilter);
+    return;
+  }
+
+  filteredDecisions.forEach((dec) => {
     const card = document.createElement("div");
     card.className = "group-card";
 
@@ -1373,9 +1560,15 @@ function renderDecisions(decisions) {
 
     const trKeep = document.createElement("tr");
     trKeep.className = "tr-keep";
+    trKeep.dataset.trackPath = k.path;
+    const isKeepPlaying = dedupeComparator.isTrackPlaying(k.path);
+    if (dedupeComparator.currentTrack?.path === k.path) trKeep.classList.add("is-playing");
     trKeep.innerHTML = `
-      <td style="width: 120px;">
-        <span class="status-pill pill-keep">CONSERVAR</span>
+      <td style="width: 150px;">
+        <div class="status-cell-wrap">
+          <button type="button" class="row-play-btn ${isKeepPlaying ? "is-playing" : ""}" data-play-role="keep" title="Reproducir y comparar esta copia" aria-label="Reproducir ${escapeHtml(k.filename)}">${isKeepPlaying ? "⏸" : "▶"}</button>
+          <span class="status-pill pill-keep">CONSERVAR</span>
+        </div>
       </td>
       <td>
         <strong class="track-keep-name">${escapeHtml(k.filename)}</strong>
@@ -1383,9 +1576,10 @@ function renderDecisions(decisions) {
           ${escapeHtml(k.path)}
         </div>
       </td>
-      <td style="width: 110px;">
+      <td style="width: 138px;">
         <span class="format-tag ${isLossless ? 'lossless' : ''}">${k.extension.toUpperCase()}</span>
         <span style="font-size: 11.5px; margin-left: 4px; color: var(--text-secondary);">${k.bitrate_kbps > 0 ? k.bitrate_kbps + 'k' : 'Lossless'}</span>
+        ${formatAcousticBadge(k.acoustic)}
       </td>
       <td style="width: 90px; font-size: 11.5px; color: var(--text-tertiary);">
         ${k.sample_rate_hz} Hz
@@ -1397,6 +1591,9 @@ function renderDecisions(decisions) {
         ${djBadgesKeep}
       </td>
     `;
+    trKeep.querySelector(".row-play-btn")?.addEventListener("click", () => {
+      dedupeComparator.playFromDecision(dec, k, "CONSERVAR");
+    });
     table.appendChild(trKeep);
 
     dec.discard.forEach(disc => {
@@ -1406,9 +1603,15 @@ function renderDecisions(decisions) {
 
       const trDisc = document.createElement("tr");
       trDisc.className = "tr-discard";
+      trDisc.dataset.trackPath = d.path;
+      const isDiscPlaying = dedupeComparator.isTrackPlaying(d.path);
+      if (dedupeComparator.currentTrack?.path === d.path) trDisc.classList.add("is-playing");
       trDisc.innerHTML = `
-        <td style="width: 120px;">
-          <span class="status-pill pill-discard">ELIMINAR</span>
+        <td style="width: 150px;">
+          <div class="status-cell-wrap">
+            <button type="button" class="row-play-btn ${isDiscPlaying ? "is-playing" : ""}" data-play-role="discard" title="Reproducir y comparar esta copia" aria-label="Reproducir ${escapeHtml(d.filename)}">${isDiscPlaying ? "⏸" : "▶"}</button>
+            <span class="status-pill pill-discard">ELIMINAR</span>
+          </div>
         </td>
         <td>
           <strong class="track-discard-name">${escapeHtml(d.filename)}</strong>
@@ -1419,9 +1622,10 @@ function renderDecisions(decisions) {
             ${escapeHtml(d.path)}
           </div>
         </td>
-        <td style="width: 110px;">
+        <td style="width: 138px;">
           <span class="format-tag ${dLossless ? 'lossless' : ''}">${d.extension.toUpperCase()}</span>
           <span style="font-size: 11.5px; margin-left: 4px; color: var(--text-secondary);">${d.bitrate_kbps > 0 ? d.bitrate_kbps + 'k' : 'Lossless'}</span>
+          ${formatAcousticBadge(d.acoustic)}
         </td>
         <td style="width: 90px; font-size: 11.5px; color: var(--text-tertiary);">
           ${d.sample_rate_hz} Hz
@@ -1433,6 +1637,9 @@ function renderDecisions(decisions) {
           ${djBadgesDiscard}
         </td>
       `;
+      trDisc.querySelector(".row-play-btn")?.addEventListener("click", () => {
+        dedupeComparator.playFromDecision(dec, d, "ELIMINAR");
+      });
       table.appendChild(trDisc);
     });
 
@@ -1443,6 +1650,274 @@ function renderDecisions(decisions) {
     resultsList.appendChild(card);
   });
 }
+
+function formatAcousticBadge(ac) {
+  if (!ac) return "";
+  const khz = ac.cutoff_hz > 0 ? `${(ac.cutoff_hz / 1000).toFixed(1)} kHz` : "--";
+  const isClean = ac.verdict === "VerifiedClean";
+  const cls = isClean ? "is-clean" : "is-warn";
+  const label = isClean
+    ? `✨ IA · ${khz} ✓`
+    : ac.verdict === "FakeLossless"
+      ? `⚠ IA · Falso Lossless (${khz})`
+      : ac.verdict === "TranscodedLossless"
+        ? `⚠ IA · Transcode (${khz})`
+        : ac.verdict === "FakeHighBitrate"
+          ? `⚠ IA · Falso 320k (${khz})`
+          : ac.verdict === "MinorClipping"
+            ? `⚠ IA · Clipping`
+            : `⚠ IA · Corrupto`;
+  const titleText = ac.warning ? `${ac.warning} · ${ac.summary}` : ac.summary;
+  return `<div class="acoustic-pill ${cls}" title="${escapeHtml(titleText || "")}">${escapeHtml(label)}</div>`;
+}
+
+// Reproductor comparador A/B ligero para pistas analizadas (sin reproductor DJ)
+const dedupeComparator = (() => {
+  const bar = document.getElementById("dedupe-player-bar");
+  const btnPlay = document.getElementById("dp-btn-play");
+  const btnSwitchAb = document.getElementById("dp-btn-switch-ab");
+  const btnClose = document.getElementById("dp-btn-close");
+  const rolePill = document.getElementById("dp-role-pill");
+  const filenameEl = document.getElementById("dp-filename");
+  const metaEl = document.getElementById("dp-meta");
+  const curTimeEl = document.getElementById("dp-time-cur");
+  const durTimeEl = document.getElementById("dp-time-dur");
+  const slider = document.getElementById("dp-seek-slider");
+  const waveCanvas = document.getElementById("dp-wave-canvas");
+
+  const audio = new Audio();
+  audio.preload = "metadata";
+  const previewCache = new Map();
+
+  let currentDecision = null;
+  let currentTrack = null;
+  let currentRole = "CONSERVAR";
+  let currentPeaks = null;
+  let isScrubbing = false;
+  let loadSeq = 0;
+
+  function fmtSec(sec) {
+    const s = Math.max(0, Math.floor(sec || 0));
+    const m = Math.floor(s / 60);
+    const rem = s % 60;
+    return `${m}:${String(rem).padStart(2, "0")}`;
+  }
+
+  function syncSliderCss() {
+    if (!slider) return;
+    slider.style.setProperty("--attr-min", slider.min || 0);
+    slider.style.setProperty("--attr-max", slider.max || 100);
+    slider.style.setProperty("--control-value", slider.value || 0);
+  }
+
+  function drawWaveform() {
+    if (!waveCanvas) return;
+    const dpr = window.devicePixelRatio || 1;
+    const wCss = Math.max(120, waveCanvas.clientWidth || 320);
+    const hCss = 28;
+    if (waveCanvas.width !== Math.round(wCss * dpr) || waveCanvas.height !== Math.round(hCss * dpr)) {
+      waveCanvas.width = Math.round(wCss * dpr);
+      waveCanvas.height = Math.round(hCss * dpr);
+    }
+    const ctx = waveCanvas.getContext("2d");
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, wCss, hCss);
+
+    const peaks = Array.isArray(currentPeaks) && currentPeaks.length > 0 ? currentPeaks : null;
+    if (!peaks) return;
+
+    const dur = audio.duration && Number.isFinite(audio.duration) ? audio.duration : Number(slider?.max || 1);
+    const ratio = dur > 0 ? Math.min(1, Math.max(0, audio.currentTime / dur)) : 0;
+    const bars = Math.min(140, Math.max(40, Math.floor(wCss / 3)));
+    const barW = wCss / bars;
+    const midY = hCss / 2;
+
+    for (let i = 0; i < bars; i++) {
+      const idx = Math.min(peaks.length - 1, Math.floor((i / bars) * peaks.length));
+      const amp = Math.max(0.08, Math.min(1.0, Number(peaks[idx]) || 0.15));
+      const barH = Math.max(2, amp * (hCss - 4));
+      const played = i / bars <= ratio;
+      ctx.fillStyle = played ? "rgba(11, 110, 117, 0.85)" : "rgba(120, 130, 145, 0.35)";
+      ctx.fillRect(i * barW + 0.5, midY - barH / 2, Math.max(1.2, barW - 1.2), barH);
+    }
+  }
+
+  function syncRowIndicators() {
+    if (!resultsList) return;
+    const playingPath = currentTrack && !audio.paused ? currentTrack.path : null;
+    resultsList.querySelectorAll("tr[data-track-path]").forEach((tr) => {
+      const p = tr.dataset.trackPath;
+      const isActive = Boolean(currentTrack && p === currentTrack.path);
+      const isPlay = Boolean(playingPath && p === playingPath);
+      tr.classList.toggle("is-playing", isActive);
+      const btn = tr.querySelector(".row-play-btn");
+      if (btn) {
+        btn.classList.toggle("is-playing", isPlay);
+        btn.textContent = isPlay ? "⏸" : "▶";
+      }
+    });
+    if (btnPlay) btnPlay.textContent = !audio.paused && currentTrack ? "⏸" : "▶";
+  }
+
+  async function loadAndPlayTrack(dec, track, role, resumeAtSec = 0) {
+    if (!track || !track.path) return;
+    if (currentTrack && currentTrack.path === track.path && resumeAtSec === 0) {
+      if (audio.paused) {
+        await audio.play().catch(() => {});
+      } else {
+        audio.pause();
+      }
+      syncRowIndicators();
+      return;
+    }
+
+    const mySeq = ++loadSeq;
+    currentDecision = dec;
+    currentTrack = track;
+    currentRole = role;
+
+    if (bar) bar.hidden = false;
+    if (rolePill) {
+      rolePill.className = `status-pill ${role === "CONSERVAR" ? "pill-keep" : "pill-discard"}`;
+      rolePill.textContent = role;
+    }
+    if (filenameEl) filenameEl.textContent = track.filename || "-";
+    if (metaEl) {
+      const ac = track.acoustic ? ` · ${track.acoustic.summary}` : "";
+      metaEl.textContent = `${(track.extension || "").toUpperCase()} · ${track.bitrate_kbps > 0 ? track.bitrate_kbps + " kbps" : "Lossless"} · ${track.sample_rate_hz || 44100} Hz${ac}`;
+    }
+    if (btnSwitchAb) {
+      btnSwitchAb.disabled = !dec || !dec.keep || !dec.discard || dec.discard.length === 0;
+    }
+
+    syncRowIndicators();
+
+    try {
+      let cached = previewCache.get(track.path);
+      if (!cached) {
+        cached = await invoke("get_track_preview_data_cmd", {
+          trackId: `cmp:${track.path}`,
+          localPath: track.path,
+          usbRoot: null,
+          usbRelativePath: null,
+        });
+        if (cached && cached.streamUrl) {
+          previewCache.set(track.path, cached);
+        }
+      }
+      if (mySeq !== loadSeq || !cached || !cached.streamUrl) return;
+
+      currentPeaks = cached.waveform?.peaks || cached.peaks || null;
+      const fallbackDur = Number(cached.durationSec || track.duration_seconds || 100);
+      if (slider) {
+        slider.max = String(Math.max(1, fallbackDur));
+        slider.value = String(resumeAtSec);
+        syncSliderCss();
+      }
+      if (durTimeEl) durTimeEl.textContent = fmtSec(fallbackDur);
+
+      audio.pause();
+      audio.src = cached.streamUrl;
+      audio.load();
+      await new Promise((resolve) => {
+        const onReady = () => {
+          audio.removeEventListener("loadedmetadata", onReady);
+          audio.removeEventListener("error", onReady);
+          resolve();
+        };
+        audio.addEventListener("loadedmetadata", onReady, { once: true });
+        audio.addEventListener("error", onReady, { once: true });
+      });
+      if (mySeq !== loadSeq) return;
+      if (audio.duration && Number.isFinite(audio.duration) && slider) {
+        slider.max = String(audio.duration);
+        if (durTimeEl) durTimeEl.textContent = fmtSec(audio.duration);
+      }
+      if (resumeAtSec > 0 && audio.duration && resumeAtSec < audio.duration - 0.5) {
+        audio.currentTime = resumeAtSec;
+      }
+      await audio.play().catch(() => {});
+      drawWaveform();
+      syncRowIndicators();
+    } catch (err) {
+      appendLog(`⚠️ No se pudo preescuchar '${track.filename}': ${err}`);
+    }
+  }
+
+  function switchAlternativeAB() {
+    if (!currentDecision || !currentTrack) return;
+    const candidates = [
+      { track: currentDecision.keep, role: "CONSERVAR" },
+      ...(currentDecision.discard || []).map((d) => ({ track: d.track, role: "ELIMINAR" })),
+    ];
+    if (candidates.length < 2) return;
+    const idx = candidates.findIndex((c) => c.track.path === currentTrack.path);
+    const next = candidates[(idx + 1) % candidates.length];
+    const atSec = audio.currentTime || 0;
+    loadAndPlayTrack(currentDecision, next.track, next.role, atSec);
+  }
+
+  function stopAndClose() {
+    audio.pause();
+    audio.removeAttribute("src");
+    currentDecision = null;
+    currentTrack = null;
+    currentPeaks = null;
+    if (bar) bar.hidden = true;
+    syncRowIndicators();
+  }
+
+  btnPlay?.addEventListener("click", () => {
+    if (!currentTrack) return;
+    if (audio.paused) {
+      audio.play().catch(() => {});
+    } else {
+      audio.pause();
+    }
+    syncRowIndicators();
+  });
+  btnSwitchAb?.addEventListener("click", switchAlternativeAB);
+  btnClose?.addEventListener("click", stopAndClose);
+
+  slider?.addEventListener("input", () => {
+    isScrubbing = true;
+    syncSliderCss();
+    if (curTimeEl) curTimeEl.textContent = fmtSec(Number(slider.value));
+  });
+  slider?.addEventListener("change", () => {
+    if (audio.duration && Number.isFinite(audio.duration)) {
+      audio.currentTime = Number(slider.value || 0);
+    }
+    isScrubbing = false;
+    drawWaveform();
+  });
+
+  audio.addEventListener("timeupdate", () => {
+    if (!isScrubbing && slider) {
+      slider.value = String(audio.currentTime || 0);
+      syncSliderCss();
+    }
+    if (curTimeEl) curTimeEl.textContent = fmtSec(audio.currentTime || 0);
+    drawWaveform();
+  });
+  audio.addEventListener("play", syncRowIndicators);
+  audio.addEventListener("pause", syncRowIndicators);
+  audio.addEventListener("ended", syncRowIndicators);
+
+  return {
+    get currentTrack() {
+      return currentTrack;
+    },
+    isTrackPlaying(path) {
+      return Boolean(currentTrack && currentTrack.path === path && !audio.paused);
+    },
+    playFromDecision(dec, track, role) {
+      return loadAndPlayTrack(dec, track, role, 0);
+    },
+    stopAndClose,
+  };
+})();
 
 function formatDjBadges(dj) {
   let html = "";
@@ -1489,6 +1964,11 @@ btnScan.addEventListener("click", async () => {
   const criterion = criterionSelect ? criterionSelect.value : "quality";
   const protectCues = protectCuesCheckbox.checked;
 
+  if (typeof dedupeComparator !== "undefined") {
+    dedupeComparator.stopAndClose();
+  }
+  activeDecisionFilter = "all";
+
   btnScan.disabled = true;
   scanIcon.innerText = "⏳";
   scanText.innerText = t("btn_scanning");
@@ -1506,7 +1986,12 @@ btnScan.addEventListener("click", async () => {
   statusMsg.innerText = `Escaneando archivos en ${path}...`;
 
   try {
-    const scanRes = await invoke("scan_directory", { path, toleranceSecs: tolerance });
+    const analyzeAcoustics = analyzeAcousticsCheckbox ? analyzeAcousticsCheckbox.checked : true;
+    const scanRes = await invoke("scan_directory", {
+      path,
+      toleranceSecs: tolerance,
+      analyzeAcoustics,
+    });
     currentDuplicateGroups = scanRes.duplicate_groups;
 
     updateDjBadges(scanRes.detected_libraries);
@@ -1567,20 +2052,22 @@ btnScan.addEventListener("click", async () => {
   }
 });
 
-// Re-computar decisiones cuando cambia la protección de Hot Cues
-protectCuesCheckbox.addEventListener("change", async () => {
+// Re-computar decisiones cuando cambia el criterio o la protección de Hot Cues
+async function recomputeDecisionsFromCurrentGroups(statusMessageText) {
   if (currentDuplicateGroups.length === 0) return;
   try {
-    statusMsg.innerText = "Re-evaluando decisiones con los ajustes de Hot Cues...";
+    statusMsg.innerText = statusMessageText;
     const criterion = criterionSelect ? criterionSelect.value : "quality";
     const decisions = await invoke("compute_decisions", {
       groups: currentDuplicateGroups,
-      criterion: criterion,
+      criterion,
       protectCues: protectCuesCheckbox.checked,
     });
     currentDecisions = decisions;
     let redundantFiles = 0;
-    decisions.forEach(d => { redundantFiles += d.discard.length; });
+    decisions.forEach((d) => {
+      redundantFiles += d.discard.length;
+    });
     statRedundant.innerText = redundantFiles.toLocaleString();
     updateReclaimableMetrics();
     renderDecisions(decisions);
@@ -1588,7 +2075,17 @@ protectCuesCheckbox.addEventListener("change", async () => {
   } catch (err) {
     console.error(err);
   }
+}
+
+protectCuesCheckbox.addEventListener("change", () => {
+  recomputeDecisionsFromCurrentGroups("Re-evaluando decisiones con los ajustes de Hot Cues...");
 });
+
+if (criterionSelect) {
+  criterionSelect.addEventListener("change", () => {
+    recomputeDecisionsFromCurrentGroups("Re-evaluando decisiones según el nuevo criterio...");
+  });
+}
 
 // Exportar CSV
 btnExportCsv.addEventListener("click", async () => {
@@ -1844,6 +2341,8 @@ function openSettingsModal() {
   loadSettingsFromStorage();
   savedSettingsSnapshot = { ...soundSettings };
   applySettingsToForm(soundSettings);
+  const onStudioTab = document.getElementById("tab-studio")?.getAttribute("aria-selected") === "true";
+  switchSettingsTab(onStudioTab ? "studio" : "cleaner");
   settingsModal.style.display = "flex";
 }
 
@@ -1863,6 +2362,7 @@ function closeSettingsWithoutSaving() {
 // Guardar los cambios confirmados y cerrar
 function saveAndCloseSettings() {
   const chosenLang = settingLanguageChoice ? settingLanguageChoice.value : (soundSettings.language || "es");
+  const chosenSuffix = settingAutoCueSuffix ? settingAutoCueSuffix.value.trim() : (soundSettings.autoCueSuffix ?? "IA");
   soundSettings = {
     enabled: settingSoundEnabled ? settingSoundEnabled.checked : true,
     sound: settingSoundChoice ? settingSoundChoice.value : "trash",
@@ -1870,6 +2370,7 @@ function saveAndCloseSettings() {
     protectCuesDefault: settingProtectCuesDefault ? settingProtectCuesDefault.checked : true,
     language: chosenLang,
     autoUpdateCheck: settingAutoUpdateCheck ? settingAutoUpdateCheck.checked : true,
+    autoCueSuffix: chosenSuffix,
   };
   if (protectCuesCheckbox) {
     protectCuesCheckbox.checked = soundSettings.protectCuesDefault;
@@ -1879,6 +2380,24 @@ function saveAndCloseSettings() {
   settingsModal.style.display = "none";
   savedSettingsSnapshot = null;
   appendLog(t("log_settings_saved") || "⚙️ Configuración y preferencias guardadas con éxito.", true);
+}
+
+if (settingsTabCleaner) {
+  settingsTabCleaner.addEventListener("click", () => switchSettingsTab("cleaner"));
+}
+if (settingsTabStudio) {
+  settingsTabStudio.addEventListener("click", () => switchSettingsTab("studio"));
+}
+if (settingAutoCueSuffix) {
+  settingAutoCueSuffix.addEventListener("input", (e) => {
+    renderCueSuffixPreview(e.target.value);
+  });
+}
+if (btnResetCueSuffix) {
+  btnResetCueSuffix.addEventListener("click", () => {
+    if (settingAutoCueSuffix) settingAutoCueSuffix.value = "IA";
+    renderCueSuffixPreview("IA");
+  });
 }
 
 if (settingLanguageChoice) {
@@ -2745,6 +3264,10 @@ window.DeduppBridge = {
     checkRekordboxStatus(nextPath);
   },
   getCurrentLang: () => (soundSettings && soundSettings.language) || "es",
+  getAutoCueSuffix: () =>
+    soundSettings && soundSettings.autoCueSuffix !== undefined
+      ? String(soundSettings.autoCueSuffix).trim()
+      : "IA",
   t,
   appendLog,
   playDedupeSound,

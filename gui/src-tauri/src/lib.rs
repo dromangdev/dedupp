@@ -2,8 +2,8 @@ mod studio_commands;
 mod updater;
 
 use dedupp_core::{
-    group_duplicates, DecisionEngine, DedupeCriterion, DedupeDecision, DiskSpaceInfo,
-    DuplicateGroup, SafeActionExecutor, Scanner,
+    analyze_duplicate_groups_acoustics, group_duplicates, DecisionEngine, DedupeCriterion,
+    DedupeDecision, DiskSpaceInfo, DuplicateGroup, SafeActionExecutor, Scanner,
 };
 use dj_libraries::engine_dj::{
     is_engine_dj_running, EngineCleanupResult, EngineDjDatabase, MissingEngineTrack,
@@ -20,11 +20,11 @@ use std::path::PathBuf;
 use studio_commands::{
     analyze_studio_export_cmd, analyze_usb_to_usb_transfer_cmd, cancel_studio_operation_cmd,
     check_studio_running_apps_cmd, execute_studio_export_cmd, execute_usb_to_usb_transfer_cmd,
-    export_standalone_playlist_cmd, get_track_preview_data_cmd, import_studio_playlist_cmd,
-    inspect_local_audio_files_cmd, pick_audio_files_cmd, pick_playlist_file_cmd,
-    pick_usb_directory_cmd, player_get_status_cmd, player_list_outputs_cmd, player_load_track_cmd,
-    player_seek_cmd, player_set_output_device_cmd, player_set_params_cmd, player_set_playing_cmd,
-    scan_usb_studio_cmd, StudioState,
+    export_standalone_playlist_cmd, generate_playlist_ai_cues_cmd, generate_track_ai_cues_cmd,
+    get_track_preview_data_cmd, import_studio_playlist_cmd, inspect_local_audio_files_cmd,
+    pick_audio_files_cmd, pick_playlist_file_cmd, pick_usb_directory_cmd, player_get_status_cmd,
+    player_list_outputs_cmd, player_load_track_cmd, player_seek_cmd, player_set_output_device_cmd,
+    player_set_params_cmd, player_set_playing_cmd, scan_usb_studio_cmd, StudioState,
 };
 use tauri::{DragDropEvent, Emitter, WindowEvent};
 
@@ -327,6 +327,7 @@ async fn scan_directory(
     app: tauri::AppHandle,
     path: String,
     tolerance_secs: f64,
+    analyze_acoustics: Option<bool>,
 ) -> Result<ScanResultPayload, String> {
     // Ejecutar en hilo de fondo para no bloquear la interfaz gráfica
     tauri::async_runtime::spawn_blocking(move || {
@@ -357,7 +358,31 @@ async fn scan_directory(
         });
 
         let total_tracks_found = tracks.len();
-        let duplicate_groups = group_duplicates(tracks, tolerance_secs);
+        let mut duplicate_groups = group_duplicates(tracks, tolerance_secs);
+
+        if analyze_acoustics.unwrap_or(true) && !duplicate_groups.is_empty() {
+            let app_ac = app.clone();
+            analyze_duplicate_groups_acoustics(&mut duplicate_groups, |done, total, file_name| {
+                let pct = if total > 0 {
+                    (done as f32 / total as f32) * 100.0
+                } else {
+                    0.0
+                };
+                let log_msg = if done == 0 {
+                    Some(format!("✨ Evaluando calidad real con IA en {} archivos duplicados…", total))
+                } else {
+                    None
+                };
+                let payload = ScanProgressPayload {
+                    current: done,
+                    total,
+                    current_file: format!("IA Calidad Real: {file_name}"),
+                    percentage: pct,
+                    log_message: log_msg,
+                };
+                let _ = app_ac.emit("scan-progress", &payload);
+            });
+        }
 
         Ok(ScanResultPayload {
             total_tracks_found,
@@ -813,6 +838,8 @@ pub fn run() {
             player_set_params_cmd,
             player_get_status_cmd,
             get_track_preview_data_cmd,
+            generate_track_ai_cues_cmd,
+            generate_playlist_ai_cues_cmd,
             export_standalone_playlist_cmd,
             check_studio_running_apps_cmd,
             updater::get_app_version_cmd,

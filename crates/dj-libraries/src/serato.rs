@@ -1,4 +1,6 @@
-use crate::types::{default_cue_color_hex, parse_hex_rgb, rgb_to_hex, StudioCuePoint};
+use crate::types::{
+    default_cue_color_hex, parse_hex_rgb, rgb_to_hex, BeatGridMarker, StudioCuePoint,
+};
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::Read;
@@ -763,5 +765,184 @@ mod tests {
         assert_eq!(parsed_m1.len(), 1);
         assert_eq!(parsed_m1[0].slot, 0);
         assert!((parsed_m1[0].position_sec - 15.25).abs() < 0.002);
+
+        // Serato BeatGrid GEOB payload test (header 0x01 0x00, count=2, non-terminal + terminal, footer 0x00)
+        let mut bg = Vec::new();
+        bg.extend_from_slice(&[0x01, 0x00]);
+        bg.extend_from_slice(&2u32.to_be_bytes());
+        // Marker 0: 0.250s, 32 beats until marker 1 (at 128 BPM => 15.000s => marker 1 at 15.250s)
+        bg.extend_from_slice(&0.250f32.to_be_bytes());
+        bg.extend_from_slice(&32u32.to_be_bytes());
+        // Marker 1 (terminal): 15.250s, BPM 126.0
+        bg.extend_from_slice(&15.250f32.to_be_bytes());
+        bg.extend_from_slice(&126.0f32.to_be_bytes());
+        bg.push(0x00);
+
+        let parsed_bg = parse_serato_beatgrid_payload(&bg);
+        assert_eq!(parsed_bg.len(), 2);
+        assert!((parsed_bg[0].position_sec - 0.250).abs() < 1e-4);
+        assert!((parsed_bg[0].bpm - 128.0).abs() < 0.02);
+        assert_eq!(parsed_bg[0].beat_number, 1);
+        assert!((parsed_bg[1].position_sec - 15.250).abs() < 1e-4);
+        assert!((parsed_bg[1].bpm - 126.0).abs() < 0.02);
+        assert_eq!(parsed_bg[1].beat_number, 1);
+
+        let rebuilt_bg = build_serato_beatgrid_payload(&parsed_bg, Some(128.0));
+        let roundtrip_bg = parse_serato_beatgrid_payload(&rebuilt_bg);
+        assert_eq!(roundtrip_bg.len(), 2);
+        assert!((roundtrip_bg[0].position_sec - 0.250).abs() < 1e-4);
+        assert!((roundtrip_bg[0].bpm - 128.0).abs() < 0.02);
+        assert!((roundtrip_bg[1].position_sec - 15.250).abs() < 1e-4);
+        assert!((roundtrip_bg[1].bpm - 126.0).abs() < 0.02);
     }
+}
+
+/// Encodes `BeatGridMarker` anchors into a Serato `GEOB` (`Serato BeatGrid`) binary payload.
+pub fn build_serato_beatgrid_payload(
+    markers: &[BeatGridMarker],
+    fallback_bpm: Option<f64>,
+) -> Vec<u8> {
+    if markers.is_empty() {
+        return Vec::new();
+    }
+    let mut clean: Vec<BeatGridMarker> = markers
+        .iter()
+        .filter(|m| m.position_sec.is_finite() && m.position_sec >= 0.0)
+        .cloned()
+        .collect();
+    if clean.is_empty() {
+        return Vec::new();
+    }
+    clean.sort_by(|a, b| a.position_sec.partial_cmp(&b.position_sec).unwrap_or(std::cmp::Ordering::Equal));
+    clean.dedup_by(|a, b| (a.position_sec - b.position_sec).abs() < 0.002);
+
+    let default_bpm = clean
+        .iter()
+        .map(|m| m.bpm)
+        .find(|b| (20.0..=300.0).contains(b))
+        .or_else(|| fallback_bpm.filter(|b| (20.0..=300.0).contains(b)))
+        .unwrap_or(120.0);
+
+    // Build sparse anchor list (keep tempo changes or first+last anchor so GEOB stays compact)
+    let mut anchors: Vec<(f32, f64)> = Vec::new();
+    anchors.push((
+        clean[0].position_sec as f32,
+        if (20.0..=300.0).contains(&clean[0].bpm) { clean[0].bpm } else { default_bpm },
+    ));
+    for m in clean.iter().skip(1) {
+        let mbpm = if (20.0..=300.0).contains(&m.bpm) { m.bpm } else { default_bpm };
+        let prev_bpm = anchors.last().map(|x| x.1).unwrap_or(default_bpm);
+        if (mbpm - prev_bpm).abs() > 0.05 && m.position_sec as f32 > anchors.last().unwrap().0 + 0.2 {
+            anchors.push((m.position_sec as f32, mbpm));
+        }
+    }
+
+    let num_markers = anchors.len() as u32;
+    let mut out = Vec::with_capacity(7 + anchors.len() * 8);
+    out.extend_from_slice(&[0x01, 0x00]);
+    out.extend_from_slice(&num_markers.to_be_bytes());
+    for i in 0..anchors.len() {
+        let (pos, bpm) = anchors[i];
+        out.extend_from_slice(&pos.to_be_bytes());
+        if i + 1 < anchors.len() {
+            let next_pos = anchors[i + 1].0;
+            let beats = (((next_pos - pos) as f64) * bpm / 60.0).round().max(1.0) as u32;
+            out.extend_from_slice(&beats.to_be_bytes());
+        } else {
+            out.extend_from_slice(&(bpm as f32).to_be_bytes());
+        }
+    }
+    out.push(0x00);
+    out
+}
+
+/// Parses Serato `GEOB` (`Serato BeatGrid`) binary payload into `BeatGridMarker` anchors.
+pub fn parse_serato_beatgrid_payload(data: &[u8]) -> Vec<BeatGridMarker> {
+    if data.len() < 6 || data[0] != 0x01 || data[1] != 0x00 {
+        return Vec::new();
+    }
+    let num_markers = u32::from_be_bytes([data[2], data[3], data[4], data[5]]) as usize;
+    if num_markers == 0 || num_markers > 10_000 || 6 + num_markers * 8 > data.len() {
+        return Vec::new();
+    }
+
+    let mut markers = Vec::with_capacity(num_markers);
+    let mut cumulative_beats: u64 = 0;
+
+    for i in 0..num_markers {
+        let off = 6 + i * 8;
+        let mut pos_sec = f32::from_be_bytes([data[off], data[off + 1], data[off + 2], data[off + 3]])
+            as f64;
+        if !pos_sec.is_finite() {
+            return Vec::new();
+        }
+        let (bpm, delta_beats) = if i + 1 < num_markers {
+            let beats_till_next =
+                u32::from_be_bytes([data[off + 4], data[off + 5], data[off + 6], data[off + 7]]);
+            let next_off = off + 8;
+            let next_pos = f32::from_be_bytes([
+                data[next_off],
+                data[next_off + 1],
+                data[next_off + 2],
+                data[next_off + 3],
+            ]) as f64;
+            let dt = next_pos - pos_sec;
+            let b = if beats_till_next > 0 && next_pos.is_finite() && dt > 0.001 {
+                let raw_bpm = 60.0 * beats_till_next as f64 / dt;
+                if (20.0..=300.0).contains(&raw_bpm) {
+                    (raw_bpm * 100.0).round() / 100.0
+                } else {
+                    0.0
+                }
+            } else {
+                0.0
+            };
+            (b, beats_till_next as u64)
+        } else {
+            let raw_bpm =
+                f32::from_be_bytes([data[off + 4], data[off + 5], data[off + 6], data[off + 7]])
+                    as f64;
+            let b = if raw_bpm.is_finite() && (20.0..=300.0).contains(&raw_bpm) {
+                (raw_bpm * 100.0).round() / 100.0
+            } else {
+                0.0
+            };
+            (b, 0)
+        };
+
+        let mut beat_idx = cumulative_beats;
+        if pos_sec < 0.0 && bpm > 0.0 {
+            let spb = 60.0 / bpm;
+            let k = (-pos_sec / spb).ceil() as u64;
+            let shifted = pos_sec + k as f64 * spb;
+            let next_limit = if i + 1 < num_markers {
+                let next_off = off + 8;
+                f32::from_be_bytes([
+                    data[next_off],
+                    data[next_off + 1],
+                    data[next_off + 2],
+                    data[next_off + 3],
+                ]) as f64
+            } else {
+                f64::INFINITY
+            };
+            if shifted < next_limit {
+                pos_sec = shifted.max(0.0);
+                beat_idx += k;
+            } else {
+                cumulative_beats = cumulative_beats.saturating_add(delta_beats);
+                continue;
+            }
+        }
+        if pos_sec >= 0.0 {
+            markers.push(BeatGridMarker {
+                position_sec: pos_sec,
+                bpm,
+                beat_number: ((beat_idx % 4) + 1) as u8,
+            });
+        }
+        cumulative_beats = cumulative_beats.saturating_add(delta_beats);
+    }
+
+    markers
 }

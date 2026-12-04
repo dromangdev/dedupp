@@ -20,11 +20,14 @@ export function isEnergyCueName(name) {
   return /^energy(?:\s*:?\s*\d+)?$/i.test(trimmed);
 }
 
+export const AI_SPARKLES_ICON_SVG = `<span class="ai-cue-mark" aria-hidden="true"><span class="ai-cue-word">CUE</span><svg class="ai-cue-stars" width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><path d="M10 4C10.6 9.4 12.6 11.4 18 12C12.6 12.6 10.6 14.6 10 20C9.4 14.6 7.4 12.6 2 12C7.4 11.4 9.4 9.4 10 4Z"></path><path d="M18.5 1.5C18.85 3.65 19.85 4.65 22 5C19.85 5.35 18.85 6.35 18.5 8.5C18.15 6.35 17.15 5.35 15 5C17.15 4.65 18.15 3.65 18.5 1.5Z"></path><path d="M17.5 15.5C17.75 17.55 18.45 18.25 20.5 18.5C18.45 18.75 17.75 19.45 17.5 21.5C17.25 19.45 16.55 18.75 14.5 18.5C16.55 18.25 17.25 17.55 17.5 15.5Z"></path></svg></span>`;
+
 export class WaveformDeckController {
   constructor(invokeFn, options = {}) {
     this.invoke = invokeFn;
     this.onTrackChange = options.onTrackChange || (() => {});
     this.onCuesChange = options.onCuesChange || options.onTrackChange || (() => {});
+    this.onAiCuesGenerated = options.onAiCuesGenerated || (() => {});
     this.onAudioError = options.onAudioError || (() => {});
     this.getPlaylist = options.getPlaylist || (() => []);
     this.getUsbRoot = options.getUsbRoot || (() => null);
@@ -88,6 +91,7 @@ export class WaveformDeckController {
       artist: document.getElementById('vfd-track-artist'),
       bpm: document.getElementById('vfd-bpm'),
       key: document.getElementById('vfd-key'),
+      grid: document.getElementById('vfd-grid'),
       elapsed: document.getElementById('vfd-time-elapsed'),
       total: document.getElementById('vfd-time-total'),
       pitchReadout: document.getElementById('vfd-pitch-val'),
@@ -108,7 +112,7 @@ export class WaveformDeckController {
       back15Btn: document.getElementById('vfd-btn-back15'),
       fwd15Btn: document.getElementById('vfd-btn-fwd15'),
       autoMixBtn: document.getElementById('vfd-btn-automix'),
-      clearEnergyBtn: document.getElementById('vfd-btn-clear-energy'),
+      aiCuesBtn: document.getElementById('vfd-btn-ai-cues'),
       clearCuesBtn: document.getElementById('vfd-btn-clear-cues'),
       addCueBtn: document.getElementById('vfd-btn-add-cue'),
       cuePads: document.getElementById('vfd-cue-pads'),
@@ -145,7 +149,7 @@ export class WaveformDeckController {
     this.els.nextBtn?.addEventListener('click', () => this.stepTrack(1));
     this.els.back15Btn?.addEventListener('click', () => this.seekDelta(-15));
     this.els.fwd15Btn?.addEventListener('click', () => this.seekDelta(15));
-    this.els.clearEnergyBtn?.addEventListener('click', () => this.clearEnergyCues());
+    this.els.aiCuesBtn?.addEventListener('click', () => this.generateAiCues());
     this.els.clearCuesBtn?.addEventListener('click', () => this.clearAllCues());
     this.els.addCueBtn?.addEventListener('click', () => this.addCueAtNextFreeSlot());
 
@@ -363,6 +367,9 @@ export class WaveformDeckController {
     if (Number.isFinite(this.audio.duration) && this.audio.duration > 0) {
       return this.audio.duration;
     }
+    if (this.waveform?.durationSecExact > 0) {
+      return this.waveform.durationSecExact;
+    }
     return this.currentTrack?.durationSec || 0;
   }
 
@@ -544,18 +551,6 @@ export class WaveformDeckController {
     }
   }
 
-  clearEnergyCues() {
-    if (!this.currentTrack) return;
-    const cues = this.ensureCueArray();
-    const filtered = cues.filter((c) => !isEnergyCueName(c.name));
-    if (filtered.length === cues.length) return;
-    this.currentTrack.cuePoints = filtered;
-    if (this.editingCueSlot !== null && !this.getCue(this.editingCueSlot)) {
-      this.closeCueEditor();
-    }
-    this.notifyCuesChanged();
-  }
-
   clearAllCues() {
     if (!this.currentTrack) return;
     const cues = this.ensureCueArray();
@@ -563,6 +558,52 @@ export class WaveformDeckController {
     this.currentTrack.cuePoints = [];
     this.closeCueEditor();
     this.notifyCuesChanged();
+  }
+
+  async generateAiCues() {
+    if (!this.currentTrack || this._aiCuesBusy) return;
+    const track = this.currentTrack;
+    const lang = (document.documentElement.lang || 'es').slice(0, 2);
+    const busyText = lang === 'en' ? '⏳ Analyzing AI…' : lang === 'fr' ? '⏳ Analyse IA…' : '⏳ Analizando IA…';
+    const preWord = 'Auto';
+    this._aiCuesBusy = true;
+    if (this.els.aiCuesBtn) {
+      this.els.aiCuesBtn.disabled = true;
+      this.els.aiCuesBtn.textContent = busyText;
+    }
+    try {
+      const cueSuffix = window.DeduppBridge?.getAutoCueSuffix?.() ?? 'IA';
+      const res = await this.invoke('generate_track_ai_cues_cmd', {
+        track,
+        usbRoot: this.getUsbRoot() || null,
+        replaceAiCues: true,
+        cueSuffix,
+      });
+      if (res && Array.isArray(res.cues)) {
+        track.cuePoints = res.cues;
+        if ((!track.bpm || track.bpm <= 0) && res.detectedBpm > 0) {
+          track.bpm = res.detectedBpm;
+        }
+        if (Array.isArray(res.beatGrid) && res.beatGrid.length && (!Array.isArray(track.beatGrid) || !track.beatGrid.length || res.beatGridSource === 'ia')) {
+          track.beatGrid = res.beatGrid;
+        }
+        if (res.beatGridSource) {
+          track.beatGridSource = res.beatGridSource;
+        }
+        this.updateTrackReadouts();
+        this.notifyCuesChanged();
+        this.onAiCuesGenerated(res, track);
+        this.drawWaveform();
+      }
+    } catch (err) {
+      console.error('AI cues error:', err);
+    } finally {
+      this._aiCuesBusy = false;
+      if (this.els.aiCuesBtn) {
+        this.els.aiCuesBtn.innerHTML = `<span class="btn-txt-pre">${preWord}</span>${AI_SPARKLES_ICON_SVG}`;
+      }
+      this.syncCuePads();
+    }
   }
 
   setZoom(z) {
@@ -805,12 +846,11 @@ export class WaveformDeckController {
     if (!container) return;
     const hasTrack = Boolean(this.currentTrack);
     const allCues = hasTrack ? this.ensureCueArray() : [];
-    const hasEnergyCues = allCues.some((c) => isEnergyCueName(c.name));
     if (this.els.addCueBtn) {
       this.els.addCueBtn.disabled = !hasTrack;
     }
-    if (this.els.clearEnergyBtn) {
-      this.els.clearEnergyBtn.disabled = !hasTrack || !hasEnergyCues;
+    if (this.els.aiCuesBtn) {
+      this.els.aiCuesBtn.disabled = !hasTrack || Boolean(this._aiCuesBusy);
     }
     if (this.els.clearCuesBtn) {
       this.els.clearCuesBtn.disabled = !hasTrack || allCues.length === 0;
@@ -1042,6 +1082,7 @@ export class WaveformDeckController {
       if (this.els.artist) this.els.artist.textContent = 'Haz clic en ▶ en cualquier fila o arrastra archivos';
       if (this.els.bpm) this.els.bpm.textContent = '--- BPM';
       if (this.els.key) this.els.key.textContent = 'KEY --';
+      if (this.els.grid) this.els.grid.hidden = true;
       return;
     }
     if (this.els.title) this.els.title.textContent = t.title || t.filename;
@@ -1049,8 +1090,92 @@ export class WaveformDeckController {
     const effBpm = t.bpm > 0 ? (t.bpm * (1 + this.pitchPct / 100)).toFixed(1) : '---';
     if (this.els.bpm) this.els.bpm.textContent = `${effBpm} BPM`;
     if (this.els.key) this.els.key.textContent = t.musicalKey ? `KEY ${t.musicalKey}` : 'KEY --';
+    if (this.els.grid) {
+      const hasGrid = Array.isArray(t.beatGrid) && t.beatGrid.length > 0;
+      const src = hasGrid ? (t.beatGridSource || 'dj') : (t.bpm >= 55 && t.bpm <= 210 ? 'est' : '');
+      if (!src) {
+        this.els.grid.hidden = true;
+      } else {
+        this.els.grid.hidden = false;
+        this.els.grid.classList.remove('is-dj', 'is-ia', 'is-est');
+        if (src === 'dj') {
+          this.els.grid.classList.add('is-dj');
+          this.els.grid.textContent = 'GRID DJ';
+          this.els.grid.title = 'BeatGrid importado de Rekordbox / Engine DJ / Serato (usa Zoom ≥2× para verlo sobre la onda)';
+        } else if (src === 'ia') {
+          this.els.grid.classList.add('is-ia');
+          this.els.grid.textContent = 'GRID IA';
+          this.els.grid.title = 'BeatGrid alineado al kick por Auto CUE IA (usa Zoom ≥2× para verlo sobre la onda)';
+        } else {
+          this.els.grid.classList.add('is-est');
+          this.els.grid.textContent = 'GRID ~BPM';
+          this.els.grid.title = 'Rejilla estimada por BPM (pulsa Auto CUE para fijarla al kick real)';
+        }
+      }
+    }
     this.updateArtwork();
     this.updateTimeLabels();
+  }
+
+  getBeatGridVisibleTicks(startSec, endSec, dur, fallbackBpm) {
+    const t = this.currentTrack;
+    const markers = Array.isArray(t?.beatGrid) ? t.beatGrid : [];
+    const beats = [];
+    const spbFallback = fallbackBpm >= 55 && fallbackBpm <= 210 ? 60 / fallbackBpm : 0;
+
+    if (markers.length > 0) {
+      // Expand markers (supports both dense per-beat PQTZ arrays & sparse anchor arrays)
+      const first = markers[0];
+      const firstSpb = first.bpm >= 20 && first.bpm <= 300 ? 60 / first.bpm : spbFallback;
+      if (firstSpb > 0 && first.positionSec > startSec) {
+        let step = 1;
+        while (step <= 2000) {
+          const bt = first.positionSec - step * firstSpb;
+          if (bt < 0) break;
+          if (bt >= startSec && bt <= endSec) {
+            const bn = first.beatNumber > 0 ? ((((first.beatNumber - 1 - step) % 4) + 4) % 4) + 1 : 0;
+            beats.push({ sec: bt, isBar: bn === 1 || step % 4 === 0 });
+          }
+          if (bt < startSec) break;
+          step++;
+        }
+      }
+
+      for (let i = 0; i < markers.length; i++) {
+        const cur = markers[i];
+        const segBpm = cur.bpm >= 20 && cur.bpm <= 300 ? cur.bpm : fallbackBpm;
+        const segSpb = segBpm >= 20 && segBpm <= 300 ? 60 / segBpm : spbFallback;
+        const nextPos = i + 1 < markers.length ? markers[i + 1].positionSec : dur;
+
+        if (i + 1 < markers.length && segSpb > 0 && nextPos - cur.positionSec <= segSpb * 1.35) {
+          if (cur.positionSec >= startSec && cur.positionSec <= endSec) {
+            beats.push({ sec: cur.positionSec, isBar: cur.beatNumber === 1 });
+          }
+          continue;
+        }
+        if (segSpb <= 0) continue;
+        const endLim = i + 1 < markers.length ? Math.min(dur, nextPos - segSpb * 0.35) : Math.min(dur, endSec);
+        if (cur.positionSec > endLim) continue;
+        const startStep = Math.max(0, Math.floor((startSec - cur.positionSec) / segSpb));
+        for (let s = startStep; s < 10000; s++) {
+          const bt = cur.positionSec + s * segSpb;
+          if (bt > endLim || bt > endSec) break;
+          if (bt >= startSec) {
+            const bn = cur.beatNumber > 0 ? ((cur.beatNumber - 1 + s) % 4) + 1 : (s % 4) + 1;
+            beats.push({ sec: bt, isBar: bn === 1 });
+          }
+        }
+      }
+      return beats;
+    }
+
+    if (spbFallback > 0) {
+      const firstBi = Math.max(0, Math.ceil(startSec / spbFallback));
+      for (let bi = firstBi; bi * spbFallback <= endSec && beats.length < 160; bi++) {
+        beats.push({ sec: bi * spbFallback, isBar: bi % 4 === 0 });
+      }
+    }
+    return beats;
   }
 
   updateArtwork() {
@@ -1298,25 +1423,8 @@ export class WaveformDeckController {
     ctx.fillStyle = isDark ? 'rgba(148, 163, 184, 0.22)' : 'rgba(18, 24, 38, 0.14)';
     ctx.fillRect(0, midY, w, 1);
 
-    // Beatgrid & zoomed time markers
+    // Zoomed time markers (rendered underneath wave; crisp BeatGrid rendered over wave below)
     if (dur > 0 && this.zoom > 1) {
-      const trackBpm = this.currentTrack?.bpm || 0;
-      if (trackBpm >= 60 && trackBpm <= 210) {
-        const beatSec = 60 / trackBpm;
-        const beatSpan = spanSec / beatSec;
-        if (beatSpan <= 96) {
-          const firstBeatIdx = Math.ceil(startSec / beatSec);
-          for (let bi = firstBeatIdx; bi * beatSec <= endSec; bi++) {
-            const bx = ((bi * beatSec - startSec) / spanSec) * w;
-            const isBar = bi % 4 === 0;
-            ctx.fillStyle = isBar
-              ? (isDark ? 'rgba(255, 255, 255, 0.22)' : 'rgba(18, 24, 38, 0.22)')
-              : (isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(18, 24, 38, 0.08)');
-            ctx.fillRect(bx, waveTop, 1, waveH);
-          }
-        }
-      }
-
       const secStep = this.zoom >= 16 ? 1 : this.zoom >= 8 ? 2 : this.zoom >= 4 ? 5 : 10;
       const firstTick = Math.ceil(startSec / secStep) * secStep;
       ctx.font = '600 9px ui-monospace, monospace';
@@ -1374,6 +1482,32 @@ export class WaveformDeckController {
           ? `rgba(186, 238, 255, ${isPlayed ? 0.52 : 0.38})`
           : `rgba(10, 110, 224, ${isPlayed ? 0.45 : 0.35})`;
         ctx.fillRect(x, midY - hiH / 2, drawW, hiH);
+      }
+    }
+
+    // 2b. Crisp BeatGrid overlay (visible downbeat 1.1 bars + beat ticks on top of waveform when zoomed)
+    if (dur > 0 && this.zoom > 1) {
+      const trackBpm = this.currentTrack?.bpm || 0;
+      const ticks = this.getBeatGridVisibleTicks(startSec, endSec, dur, trackBpm);
+      if (ticks.length > 0 && ticks.length <= 120) {
+        const hasRealGrid = Array.isArray(this.currentTrack?.beatGrid) && this.currentTrack.beatGrid.length > 0;
+        for (const tick of ticks) {
+          const bx = ((tick.sec - startSec) / spanSec) * w;
+          if (tick.isBar) {
+            ctx.fillStyle = hasRealGrid
+              ? (isDark ? 'rgba(248, 250, 252, 0.52)' : 'rgba(15, 23, 42, 0.48)')
+              : (isDark ? 'rgba(248, 250, 252, 0.30)' : 'rgba(15, 23, 42, 0.28)');
+            ctx.fillRect(bx, waveTop, 1.25, waveH);
+            // Red downbeat marker at top edge of bar 1.1 (Rekordbox / Engine / Serato convention)
+            ctx.fillStyle = hasRealGrid ? '#ef4444' : 'rgba(239, 68, 68, 0.55)';
+            ctx.fillRect(bx - 1.5, waveTop, 4, 5);
+          } else {
+            ctx.fillStyle = hasRealGrid
+              ? (isDark ? 'rgba(255, 255, 255, 0.22)' : 'rgba(15, 23, 42, 0.18)')
+              : (isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(15, 23, 42, 0.10)');
+            ctx.fillRect(bx, waveTop, 1, waveH);
+          }
+        }
       }
     }
 

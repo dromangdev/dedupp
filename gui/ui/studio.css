@@ -629,6 +629,100 @@
   background: var(--signal-btn);
 }
 
+.vfd-btn-ai,
+.mac-btn-ai {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.vfd-btn-ai .btn-txt-pre,
+.mac-btn-ai .btn-txt-pre,
+.mac-btn-ai .btn-txt-post {
+  line-height: 1;
+}
+
+.vfd-badge-grid {
+  font-weight: 700;
+}
+
+.vfd-badge-grid.is-dj {
+  background: color-mix(in srgb, #10b981 14%, transparent);
+  border-color: color-mix(in srgb, #10b981 42%, var(--border-subtle));
+  color: #059669;
+}
+
+.vfd-badge-grid.is-ia {
+  background: var(--teal-soft);
+  border-color: var(--teal-border);
+  color: var(--teal);
+}
+
+.vfd-badge-grid.is-est {
+  opacity: 0.72;
+}
+
+.ai-cue-mark {
+  position: relative;
+  display: inline-flex;
+  align-items: baseline;
+  padding-inline-end: 8px;
+  padding-block-start: 2px;
+  line-height: 1;
+}
+
+.ai-cue-word {
+  font-weight: 800;
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  line-height: 1;
+}
+
+.ai-cue-stars {
+  position: absolute;
+  top: -3px;
+  right: -1px;
+  color: #e03131;
+  pointer-events: none;
+  filter: drop-shadow(0 0 1px rgba(255, 255, 255, 0.7));
+}
+
+.vfd-btn-ai:hover:not(:disabled) .ai-cue-stars,
+.mac-btn-ai:hover:not(:disabled) .ai-cue-stars {
+  color: #ff6b6b;
+  filter: drop-shadow(0 0 1.5px rgba(0, 0, 0, 0.45));
+}
+
+[data-action="ai-cues"] {
+  padding-inline: 6px;
+}
+
+.vfd-btn-ai {
+  background: var(--teal-soft);
+  border-color: var(--teal-border);
+  color: var(--teal);
+  font-weight: 700;
+}
+
+.vfd-btn-ai:hover:not(:disabled) {
+  background: var(--teal);
+  border-color: var(--teal);
+  color: #ffffff;
+}
+
+.mac-btn-ai {
+  border-color: var(--teal-border);
+  background: var(--teal-soft);
+  color: var(--teal);
+  font-weight: 700;
+}
+
+.mac-btn-ai:hover:not(:disabled) {
+  background: var(--teal);
+  border-color: var(--teal);
+  color: #ffffff;
+}
+
 .vfd-btn-xs {
   min-block-size: 24px;
   min-inline-size: 28px;
@@ -1451,6 +1545,10 @@ tr.studio-row {
   position: relative;
   border-bottom: 1px solid var(--border-subtle);
   transition: background-color 120ms ease;
+}
+
+.col-actions {
+  white-space: nowrap;
 }
 
 tr.studio-row:hover {

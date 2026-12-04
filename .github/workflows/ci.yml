@@ -17,7 +17,7 @@ on:
       tag_name:
         description: 'Target GitHub Release tag to attach installers (use -linux, -windows or -macos suffix for single-OS release)'
         required: false
-        default: 'v0.4.1'
+        default: 'v0.5.0'
 
 permissions:
   contents: write
@@ -59,7 +59,7 @@ jobs:
           elif [[ "${{ github.ref }}" == refs/tags/v* ]]; then
             echo "release_tag=${{ github.ref_name }}" >> "$GITHUB_OUTPUT"
           else
-            echo "release_tag=v0.4.1" >> "$GITHUB_OUTPUT"
+            echo "release_tag=v0.5.0" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Ensure GitHub Release Exists
@@ -120,6 +120,12 @@ jobs:
           cd gui
           npx -y @tauri-apps/cli@2.12.5 build --target universal-apple-darwin
 
+      - name: Apply Linux Orange Icon
+        if: startsWith(matrix.os, 'ubuntu')
+        run: |
+          cd gui
+          npx -y @tauri-apps/cli@2.12.5 icon src-tauri/icons/source-linux-orange.png
+
       - name: Build Tauri Desktop App
         if: "!startsWith(matrix.os, 'macos')"
         run: |
@@ -143,20 +149,20 @@ jobs:
         if: startsWith(matrix.os, 'ubuntu')
         run: |
           mkdir -p target/release/cli-dist
-          tar -czvf target/release/cli-dist/dedupp_0.4.1_linux_amd64.tar.gz -C target/release dedupp
+          tar -czvf target/release/cli-dist/dedupp_0.5.0_linux_amd64.tar.gz -C target/release dedupp
 
       - name: Package CLI (macOS Universal)
         if: startsWith(matrix.os, 'macos')
         run: |
           mkdir -p target/release/cli-dist
-          tar -czvf target/release/cli-dist/dedupp_0.4.1_macos_universal.tar.gz -C target/universal-apple-darwin/release dedupp
+          tar -czvf target/release/cli-dist/dedupp_0.5.0_macos_universal.tar.gz -C target/universal-apple-darwin/release dedupp
 
       - name: Package CLI (Windows)
         if: startsWith(matrix.os, 'windows')
         shell: bash
         run: |
           mkdir -p target/release/cli-dist
-          tar -czvf target/release/cli-dist/dedupp_0.4.1_windows_x64.tar.gz -C target/release dedupp.exe
+          tar -czvf target/release/cli-dist/dedupp_0.5.0_windows_x64.tar.gz -C target/release dedupp.exe
 
       - name: Upload Artifacts (macOS Universal DMG & CLI)
         if: startsWith(matrix.os, 'macos')

@@ -7,7 +7,8 @@ use quick_xml::events::Event;
 use quick_xml::Reader;
 
 use crate::types::{
-    default_cue_color_hex, parse_hex_rgb, rgb_to_hex, ConflictStrategy, StudioCuePoint,
+    default_cue_color_hex, parse_hex_rgb, rgb_to_hex, BeatGridMarker, ConflictStrategy,
+    StudioCuePoint,
 };
 use crate::utils::{ensure_usb_relative_path, normalize_path_separators};
 
@@ -29,6 +30,7 @@ pub struct RekordboxXmlTrack {
     pub year: Option<u16>,
     pub comment: Option<String>,
     pub cue_points: Vec<StudioCuePoint>,
+    pub beat_grid: Vec<BeatGridMarker>,
 }
 
 #[derive(Debug, Clone)]
@@ -62,6 +64,7 @@ pub struct RekordboxXmlBuildTrack {
     pub year: Option<u16>,
     pub comment: Option<String>,
     pub cue_points: Vec<StudioCuePoint>,
+    pub beat_grid: Vec<BeatGridMarker>,
 }
 
 fn percent_decode_utf8(input: &str) -> String {
@@ -215,18 +218,12 @@ pub fn parse_rekordbox_xml(xml_content: &str) -> ParsedRekordboxXml {
                         tracks.push(tr);
                     }
                     _ if in_collection && current_track_id.is_some() => {
-                        if tag == "POSITION_MARK" {
-                            if let Some(cue) = parse_rb_hotcue(&attrs) {
-                                if let Some(tr) = tracks.last_mut() {
-                                    upsert_rb_cue(&mut tr.cue_points, cue);
-                                }
-                                // Handled via structured cue_points so build_rekordbox_xml won't duplicate it
-                            } else {
-                                current_track_children.push(format_empty_rb_child(&tag, &attrs));
-                            }
-                        } else {
-                            current_track_children.push(format_empty_rb_child(&tag, &attrs));
-                        }
+                        handle_rb_track_child(
+                            &tag,
+                            &attrs,
+                            tracks.last_mut(),
+                            &mut current_track_children,
+                        );
                     }
                     "NODE" if in_playlists => {
                         let node_type = attrs.get("Type").map(|s| s.as_str()).unwrap_or("0");
@@ -264,17 +261,12 @@ pub fn parse_rekordbox_xml(xml_content: &str) -> ParsedRekordboxXml {
                 if tag == "TRACK" && in_collection {
                     tracks.push(track_from_attrs(&attrs));
                 } else if in_collection && current_track_id.is_some() {
-                    if tag == "POSITION_MARK" {
-                        if let Some(cue) = parse_rb_hotcue(&attrs) {
-                            if let Some(tr) = tracks.last_mut() {
-                                upsert_rb_cue(&mut tr.cue_points, cue);
-                            }
-                        } else {
-                            current_track_children.push(format_empty_rb_child(&tag, &attrs));
-                        }
-                    } else {
-                        current_track_children.push(format_empty_rb_child(&tag, &attrs));
-                    }
+                    handle_rb_track_child(
+                        &tag,
+                        &attrs,
+                        tracks.last_mut(),
+                        &mut current_track_children,
+                    );
                 } else if tag == "TRACK" && in_playlists {
                     if let Some(key) = attrs.get("Key").filter(|s| !s.is_empty()) {
                         if let Some(NodeFrame::Playlist { keys, .. }) = stack.last_mut() {
@@ -378,6 +370,51 @@ pub fn parse_rekordbox_xml(xml_content: &str) -> ParsedRekordboxXml {
     }
 }
 
+fn handle_rb_track_child(
+    tag: &str,
+    attrs: &HashMap<String, String>,
+    current_track: Option<&mut RekordboxXmlTrack>,
+    current_track_children: &mut Vec<String>,
+) {
+    if tag == "POSITION_MARK" {
+        if let Some(cue) = parse_rb_hotcue(attrs) {
+            if let Some(tr) = current_track {
+                upsert_rb_cue(&mut tr.cue_points, cue);
+            }
+            // Handled via structured cue_points so build_rekordbox_xml won't duplicate it
+            return;
+        }
+    } else if tag == "TEMPO" {
+        if let Some(marker) = parse_rb_tempo(attrs) {
+            if let Some(tr) = current_track {
+                tr.beat_grid.push(marker);
+            }
+        }
+    }
+    current_track_children.push(format_empty_rb_child(tag, attrs));
+}
+
+fn parse_rb_tempo(attrs: &HashMap<String, String>) -> Option<BeatGridMarker> {
+    let position_sec: f64 = attrs.get("Inizio")?.parse().ok()?;
+    if !position_sec.is_finite() || position_sec < 0.0 {
+        return None;
+    }
+    let bpm: f64 = attrs.get("Bpm")?.parse().ok()?;
+    if !bpm.is_finite() || !(20.0..=300.0).contains(&bpm) {
+        return None;
+    }
+    let beat_number = attrs
+        .get("Battito")
+        .and_then(|s| s.parse::<u8>().ok())
+        .filter(|&b| (1..=8).contains(&b))
+        .unwrap_or(1);
+    Some(BeatGridMarker {
+        position_sec,
+        bpm,
+        beat_number,
+    })
+}
+
 fn parse_rb_hotcue(attrs: &HashMap<String, String>) -> Option<StudioCuePoint> {
     let cue_type = attrs.get("Type").map(|s| s.as_str()).unwrap_or("0");
     if cue_type != "0" {
@@ -469,6 +506,7 @@ fn track_from_attrs(attrs: &HashMap<String, String>) -> RekordboxXmlTrack {
         year: attrs.get("Year").and_then(|s| s.parse::<u16>().ok()),
         comment: attrs.get("Comments").filter(|s| !s.is_empty()).cloned(),
         cue_points: Vec::new(),
+        beat_grid: Vec::new(),
     }
 }
 
@@ -554,6 +592,9 @@ pub fn build_rekordbox_xml(
             if !t.cue_points.is_empty() {
                 slot.cue_points = t.cue_points.clone();
             }
+            if slot.beat_grid.is_empty() && !t.beat_grid.is_empty() {
+                slot.beat_grid = t.beat_grid.clone();
+            }
             slot.track_id.clone()
         } else {
             let id = next_id.to_string();
@@ -577,6 +618,7 @@ pub fn build_rekordbox_xml(
                 year: t.year,
                 comment: t.comment.clone(),
                 cue_points: t.cue_points.clone(),
+                beat_grid: t.beat_grid.clone(),
             });
             id
         };
@@ -671,6 +713,30 @@ pub fn build_rekordbox_xml(
         if let Some(kids) = children {
             for kid in kids {
                 inner_children.push_str(kid);
+            }
+        }
+        if !inner_children.contains("<TEMPO") && !t.beat_grid.is_empty() {
+            let fallback_bpm = t.bpm.filter(|b| *b > 0.0).unwrap_or(120.0);
+            for (idx_m, m) in t.beat_grid.iter().enumerate() {
+                if idx_m > 0 && idx_m % 16 != 0 && m.bpm <= 0.0 {
+                    continue;
+                }
+                let mbpm = if (20.0..=300.0).contains(&m.bpm) {
+                    m.bpm
+                } else {
+                    fallback_bpm
+                };
+                let battito = if (1..=8).contains(&m.beat_number) {
+                    m.beat_number
+                } else {
+                    1
+                };
+                inner_children.push_str(&format!(
+                    "      <TEMPO Inizio=\"{:.3}\" Bpm=\"{:.2}\" Metro=\"4/4\" Battito=\"{}\"/>\n",
+                    m.position_sec.max(0.0),
+                    mbpm,
+                    battito
+                ));
             }
         }
         let mut sorted_cues = t.cue_points.clone();
@@ -833,6 +899,7 @@ mod tests {
                     name: "Intro".into(),
                     color: "#e8590c".into(),
                 }],
+                beat_grid: Vec::new(),
             }],
             None,
             ConflictStrategy::Update,
@@ -871,6 +938,10 @@ mod tests {
   </PLAYLISTS>
 </DJ_PLAYLISTS>"#;
         let ex = parse_rekordbox_xml(nested_xml);
+        assert_eq!(ex.tracks[0].beat_grid.len(), 1);
+        assert!((ex.tracks[0].beat_grid[0].position_sec - 0.1).abs() < 1e-4);
+        assert!((ex.tracks[0].beat_grid[0].bpm - 132.0).abs() < 1e-4);
+        assert_eq!(ex.tracks[0].beat_grid[0].beat_number, 1);
         let rebuilt = build_rekordbox_xml("New Root Set", &[], Some(&ex), ConflictStrategy::Update);
         let re_parsed = parse_rekordbox_xml(&rebuilt);
         let warmup = re_parsed.playlists.iter().find(|p| p.name == "Warmup").unwrap();

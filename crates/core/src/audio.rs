@@ -1,9 +1,9 @@
 use chrono::{DateTime, Utc};
 use dj_libraries::serato::{
-    build_serato_markers2_payload, build_serato_markers_v1_payload, parse_serato_markers2_payload,
-    parse_serato_markers_v1_payload,
+    build_serato_beatgrid_payload, build_serato_markers2_payload, build_serato_markers_v1_payload,
+    parse_serato_markers2_payload, parse_serato_markers_v1_payload,
 };
-use dj_libraries::types::StudioCuePoint;
+use dj_libraries::types::{BeatGridMarker, StudioCuePoint};
 use dj_libraries::TrackDjInfo;
 use lofty::config::{ParseOptions, WriteOptions};
 use lofty::file::{AudioFile, TaggedFileExt};
@@ -56,6 +56,8 @@ pub struct AudioMetadata {
     pub album: Option<String>,
     pub quality_tier: AudioFormatTier,
     pub dj_info: TrackDjInfo,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acoustic: Option<crate::acoustic::AcousticQualityReport>,
 }
 
 impl AudioMetadata {
@@ -113,7 +115,18 @@ impl AudioMetadata {
             album,
             quality_tier,
             dj_info: TrackDjInfo::default(),
+            acoustic: None,
         })
+    }
+
+    /// Puntuación combinada: metadatos técnicos + ajuste por análisis acústico espectral real
+    pub fn effective_quality_score(&self) -> i64 {
+        let base = self.quality_score() as i64;
+        if let Some(ref ac) = self.acoustic {
+            base + ac.score_adjustment()
+        } else {
+            base
+        }
     }
 
     /// Puntuación técnica de calidad de 0 a 10000 para ordenar con precisión
@@ -185,6 +198,7 @@ pub struct ExtendedAudioTags {
     pub file_size: u64,
     pub artwork_data_url: Option<String>,
     pub cue_points: Vec<StudioCuePoint>,
+    pub beat_grid: Vec<dj_libraries::types::BeatGridMarker>,
 }
 
 fn encode_base64(input: &[u8]) -> String {
@@ -286,7 +300,7 @@ pub fn read_extended_audio_tags(path: &Path, include_artwork: bool) -> ExtendedA
         None
     };
 
-    let cue_points = read_serato_cues_from_audio(path);
+    let (cue_points, beat_grid) = read_serato_metadata_from_audio(path);
 
     ExtendedAudioTags {
         title,
@@ -303,6 +317,7 @@ pub fn read_extended_audio_tags(path: &Path, include_artwork: bool) -> ExtendedA
         file_size,
         artwork_data_url,
         cue_points,
+        beat_grid,
     }
 }
 
@@ -330,13 +345,16 @@ fn extract_id3v2_tag(path: &Path) -> Option<Id3v2Tag> {
     }
 }
 
-/// Reads Serato `GEOB` (`Serato Markers2` or legacy `Serato Markers_`) hot cues from MP3/AIFF/WAV.
-pub fn read_serato_cues_from_audio(path: &Path) -> Vec<StudioCuePoint> {
+/// Reads Serato `GEOB` hot cues (`Serato Markers2`/`Serato Markers_`) and BeatGrid (`Serato BeatGrid`) from MP3/AIFF/WAV.
+pub fn read_serato_metadata_from_audio(
+    path: &Path,
+) -> (Vec<StudioCuePoint>, Vec<dj_libraries::types::BeatGridMarker>) {
     let Some(tag) = extract_id3v2_tag(path) else {
-        return Vec::new();
+        return (Vec::new(), Vec::new());
     };
     let mut markers2_cues = Vec::new();
     let mut markers1_cues = Vec::new();
+    let mut beat_grid = Vec::new();
 
     for frame in &tag {
         if let Frame::Binary(bf) = frame {
@@ -355,6 +373,12 @@ pub fn read_serato_cues_from_audio(path: &Path) -> Vec<StudioCuePoint> {
                                 markers1_cues = parsed;
                             }
                         }
+                        Some("Serato BeatGrid") => {
+                            let parsed = dj_libraries::serato::parse_serato_beatgrid_payload(&geob.data);
+                            if !parsed.is_empty() {
+                                beat_grid = parsed;
+                            }
+                        }
                         _ => {}
                     }
                 }
@@ -362,11 +386,17 @@ pub fn read_serato_cues_from_audio(path: &Path) -> Vec<StudioCuePoint> {
         }
     }
 
-    if !markers2_cues.is_empty() {
+    let cues = if !markers2_cues.is_empty() {
         markers2_cues
     } else {
         markers1_cues
-    }
+    };
+    (cues, beat_grid)
+}
+
+/// Reads Serato `GEOB` (`Serato Markers2` or legacy `Serato Markers_`) hot cues from MP3/AIFF/WAV.
+pub fn read_serato_cues_from_audio(path: &Path) -> Vec<StudioCuePoint> {
+    read_serato_metadata_from_audio(path).0
 }
 
 /// Writes `Serato Markers2` & `Serato Markers_` ID3v2 `GEOB` frames to MP3/AIFF/WAV files.
@@ -375,7 +405,18 @@ pub fn write_serato_cues_to_audio(
     path: &Path,
     cues: &[StudioCuePoint],
 ) -> Result<(), AudioReadError> {
-    if cues.is_empty() {
+    write_serato_metadata_to_audio(path, cues, &[], None)
+}
+
+/// Writes Serato Hot Cues (`Serato Markers2`/`Serato Markers_`) and, if missing, `Serato BeatGrid` GEOB tags.
+/// Only call on destination/USB copies — never mutate user's local library originals.
+pub fn write_serato_metadata_to_audio(
+    path: &Path,
+    cues: &[StudioCuePoint],
+    beat_grid: &[BeatGridMarker],
+    bpm: Option<f64>,
+) -> Result<(), AudioReadError> {
+    if cues.is_empty() && beat_grid.is_empty() {
         return Ok(());
     }
     let ext = path
@@ -388,15 +429,21 @@ pub fn write_serato_cues_to_audio(
     }
 
     let mut id3v2 = extract_id3v2_tag(path).unwrap_or_default();
+    let mut has_existing_beatgrid = false;
     id3v2.retain(|frame| {
         if let Frame::Binary(bf) = frame {
             if bf.id().as_str() == "GEOB" {
                 if let Ok(geob) = GeneralEncapsulatedObject::parse(&bf.data, bf.flags()) {
-                    if matches!(
-                        geob.descriptor.as_deref(),
-                        Some("Serato Markers2") | Some("Serato Markers_")
-                    ) {
+                    if !cues.is_empty()
+                        && matches!(
+                            geob.descriptor.as_deref(),
+                            Some("Serato Markers2") | Some("Serato Markers_")
+                        )
+                    {
                         return false;
+                    }
+                    if geob.descriptor.as_deref() == Some("Serato BeatGrid") && !geob.data.is_empty() {
+                        has_existing_beatgrid = true;
                     }
                 }
             }
@@ -404,31 +451,50 @@ pub fn write_serato_cues_to_audio(
         true
     });
 
-    let m2_payload = build_serato_markers2_payload(cues);
-    let m2_geob = GeneralEncapsulatedObject::new(
-        TextEncoding::Latin1,
-        Some("application/octet-stream".to_string()),
-        Some(String::new()),
-        Some("Serato Markers2".to_string()),
-        m2_payload,
-    );
-    id3v2.insert(Frame::Binary(BinaryFrame::new(
-        GEOB_FRAME_ID,
-        m2_geob.as_bytes(),
-    )));
+    if !cues.is_empty() {
+        let m2_payload = build_serato_markers2_payload(cues);
+        let m2_geob = GeneralEncapsulatedObject::new(
+            TextEncoding::Latin1,
+            Some("application/octet-stream".to_string()),
+            Some(String::new()),
+            Some("Serato Markers2".to_string()),
+            m2_payload,
+        );
+        id3v2.insert(Frame::Binary(BinaryFrame::new(
+            GEOB_FRAME_ID,
+            m2_geob.as_bytes(),
+        )));
 
-    let m1_payload = build_serato_markers_v1_payload(cues);
-    let m1_geob = GeneralEncapsulatedObject::new(
-        TextEncoding::Latin1,
-        Some("application/octet-stream".to_string()),
-        Some(String::new()),
-        Some("Serato Markers_".to_string()),
-        m1_payload,
-    );
-    id3v2.insert(Frame::Binary(BinaryFrame::new(
-        GEOB_FRAME_ID,
-        m1_geob.as_bytes(),
-    )));
+        let m1_payload = build_serato_markers_v1_payload(cues);
+        let m1_geob = GeneralEncapsulatedObject::new(
+            TextEncoding::Latin1,
+            Some("application/octet-stream".to_string()),
+            Some(String::new()),
+            Some("Serato Markers_".to_string()),
+            m1_payload,
+        );
+        id3v2.insert(Frame::Binary(BinaryFrame::new(
+            GEOB_FRAME_ID,
+            m1_geob.as_bytes(),
+        )));
+    }
+
+    if !has_existing_beatgrid && !beat_grid.is_empty() {
+        let bg_payload = build_serato_beatgrid_payload(beat_grid, bpm);
+        if !bg_payload.is_empty() {
+            let bg_geob = GeneralEncapsulatedObject::new(
+                TextEncoding::Latin1,
+                Some("application/octet-stream".to_string()),
+                Some(String::new()),
+                Some("Serato BeatGrid".to_string()),
+                bg_payload,
+            );
+            id3v2.insert(Frame::Binary(BinaryFrame::new(
+                GEOB_FRAME_ID,
+                bg_geob.as_bytes(),
+            )));
+        }
+    }
 
     id3v2.save_to_path(path, WriteOptions::default())?;
     Ok(())
@@ -592,6 +658,8 @@ pub struct WaveformData {
     pub high: Vec<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detected_bpm: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_sec_exact: Option<f64>,
 }
 
 #[derive(Default, Clone, Copy)]
@@ -606,6 +674,12 @@ struct BandBucket {
 
 static WAVEFORM_CACHE: OnceLock<Mutex<HashMap<(PathBuf, u64, usize), WaveformData>>> =
     OnceLock::new();
+
+/// Standard target bin count shared between the VFD deck preview and structural Auto-Hot-Cue AI
+/// so the decoded 3-band waveform is reused straight from `WAVEFORM_CACHE`.
+pub fn preview_waveform_bins(duration_sec: u32) -> usize {
+    ((duration_sec.max(30) as usize) * 100).clamp(4000, 20_000)
+}
 
 /// Decodes real PCM samples via `symphonia` (FLAC, MP3, WAV, AIFF, M4A/AAC, ALAC, OGG)
 /// and extracts normalized peak/RMS amplitudes plus 3-band spectral energy (Low/Mid/High)
@@ -680,6 +754,7 @@ fn decode_waveform_symphonia(path: &Path, target_bins: usize) -> Option<Waveform
     let mut chunks: Vec<BandBucket> = Vec::with_capacity(16_384);
     let mut cur = BandBucket::default();
     let mut sample_buf: Vec<f32> = Vec::new();
+    let mut total_pcm_frames: u64 = 0;
 
     loop {
         let packet = match format.next_packet() {
@@ -725,6 +800,7 @@ fn decode_waveform_symphonia(path: &Path, target_bins: usize) -> Option<Waveform
             cur.mid_sq += (band_mid as f64) * (band_mid as f64);
             cur.high_sq += (band_high as f64) * (band_high as f64);
             cur.count += 1;
+            total_pcm_frames += 1;
 
             if cur.count >= chunk_frames {
                 chunks.push(cur);
@@ -770,6 +846,7 @@ fn decode_waveform_symphonia(path: &Path, target_bins: usize) -> Option<Waveform
     let detected_bpm = estimate_bpm_from_chunks(&chunks, chunk_hz);
     let mut out = finalize_buckets(&out_buckets);
     out.detected_bpm = detected_bpm;
+    out.duration_sec_exact = Some(total_pcm_frames as f64 / sr as f64);
     Some(out)
 }
 
@@ -906,6 +983,7 @@ fn finalize_buckets(buckets: &[BandBucket]) -> WaveformData {
         mid,
         high,
         detected_bpm: None,
+        duration_sec_exact: None,
     }
 }
 
@@ -922,6 +1000,7 @@ fn fallback_waveform_data(path: &Path, target_bins: usize) -> WaveformData {
         mid,
         high,
         detected_bpm: None,
+        duration_sec_exact: None,
     }
 }
 
