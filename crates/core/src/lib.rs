@@ -4,6 +4,7 @@ pub mod auto_cues;
 pub mod decision;
 pub mod matching;
 pub mod player;
+pub mod preflight;
 pub mod safe_actions;
 pub mod scanner;
 pub mod studio;
@@ -19,6 +20,15 @@ pub use auto_cues::{
 };
 pub use decision::{DecisionEngine, DedupeCriterion, DedupeDecision, DiscardItem};
 pub use matching::{group_duplicates, DuplicateGroup};
+pub use preflight::{
+    apply_preflight_tag_fixes, compute_preflight_verdict_and_score,
+    convert_preflight_tracks_to_cdj_wav, detect_usb_filesystem, detect_usb_filesystem_with_lang,
+    list_usb_preflight_scopes, reaudit_preflight_tracks, remove_usb_junk_files,
+    run_cabina_preflight, CabinaHardwareProfile, DjDbHealthReport, FilesystemInfo, IssueCategory,
+    IssueSeverity, JunkCleanResult, PreflightConvertResult, PreflightFixResult, PreflightLang,
+    PreflightOptions, PreflightProgress, PreflightReport, PreflightScopePlaylist,
+    PreflightScoreSummary, PreflightTagFix, PreflightTrackIssue, PreflightTrackReport,
+};
 pub use safe_actions::{
     format_bytes, get_disk_space, ActionProgress, DiskSpaceInfo, EliminationMode, ExecutionResult,
     QuarantineManifest, SafeActionExecutor,
@@ -133,6 +143,7 @@ mod tests {
             acoustic_score: 34,
             cutoff_hz: 16_000,
             peak_db: -0.2,
+            rms_db: -8.2,
             dynamic_crest_db: 7.5,
             clipped_per_million: 0.0,
             summary: "16.0 kHz · Crest 7.5 dB · Sin clip".into(),
@@ -145,6 +156,7 @@ mod tests {
             acoustic_score: 94,
             cutoff_hz: 20_500,
             peak_db: -0.5,
+            rms_db: -9.5,
             dynamic_crest_db: 10.2,
             clipped_per_million: 0.0,
             summary: "20.5 kHz · Crest 10.2 dB · Sin clip".into(),

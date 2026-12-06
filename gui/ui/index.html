@@ -19,6 +19,7 @@
   <title>Dedupp - USB DJ Suite</title>
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="studio.css">
+  <link rel="stylesheet" href="preflight.css">
 </head>
 <body>
   <div class="app-container">
@@ -46,6 +47,10 @@
         </button>
         <button type="button" class="ws-tab-btn" id="tab-studio" role="tab" aria-selected="false" data-panel="workspace-studio" tabindex="-1">
           <span class="ws-tab-label">Playlist Studio &amp; USB</span>
+        </button>
+        <button type="button" class="ws-tab-btn" id="tab-preflight" role="tab" aria-selected="false" data-panel="workspace-preflight" tabindex="-1">
+          <span class="ws-tab-label">Pre-Flight Cabina</span>
+          <span id="pf-tab-badge" class="pf-tab-badge" hidden></span>
         </button>
       </div>
 
@@ -665,6 +670,219 @@
       </div>
     </div>
 
+    <!-- Pre-Flight Cabina Workspace -->
+    <div id="workspace-preflight" class="workspace-panel" role="tabpanel" aria-labelledby="tab-preflight" hidden>
+      <div class="pf-shell">
+        <section class="pf-control-bay" aria-label="Configuración Pre-Flight Cabina">
+          <div class="pf-top-row">
+            <div class="pf-source-group">
+              <label for="pf-usb-select" class="pf-field-label">Unidad USB o Carpeta:</label>
+              <div class="pf-select-row">
+                <select id="pf-usb-select" class="mac-select"></select>
+                <button type="button" id="pf-btn-browse" class="mac-btn">Examinar…</button>
+              </div>
+            </div>
+
+            <div class="pf-scope-group">
+              <label for="pf-scope-select" class="pf-field-label">Alcance del chequeo:</label>
+              <div class="pf-select-row">
+                <select id="pf-scope-select" class="mac-select"></select>
+              </div>
+            </div>
+
+            <div class="pf-actions-cluster">
+              <label class="mac-checkbox engine-sync-label" for="pf-opt-acoustic">
+                <input type="checkbox" id="pf-opt-acoustic" checked />
+                <span class="mac-checkbox-custom"></span>
+                <span id="pf-opt-acoustic-label">Auditoría acústica FFT (Falsos lossless, Clipping &amp; Volumen)</span>
+              </label>
+              <button type="button" id="pf-btn-run" class="pf-run-btn">
+                <svg class="mac-svg-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M9 12l2 2 4-4"></path>
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+                </svg>
+                <span id="pf-btn-run-txt">Ejecutar Pre-Flight</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="pf-profiles-row">
+            <span id="pf-profiles-heading" class="pf-field-label">Cabina / Equipo DJ Destino:</span>
+            <div class="pf-profile-grid" role="group" aria-labelledby="pf-profiles-heading">
+              <button type="button" class="pf-profile-pad" data-profile="cdj-2000nxs2" aria-pressed="true">
+                <span class="pf-profile-title"><span class="pf-profile-led" aria-hidden="true"></span>CDJ-2000NXS2 / XDJ-RX2</span>
+                <span id="pf-prof-nxs2-desc" class="pf-profile-spec">Estándar estricto de club: FAT32 / HFS+ · Máx. 48 kHz / 24-bit</span>
+              </button>
+              <button type="button" class="pf-profile-pad" data-profile="cdj-3000" aria-pressed="false">
+                <span class="pf-profile-title"><span class="pf-profile-led" aria-hidden="true"></span>CDJ-3000 / Opus-Quad</span>
+                <span id="pf-prof-3000-desc" class="pf-profile-spec">Pioneer moderno: FAT32 / exFAT · Máx. 96 kHz / 24-bit</span>
+              </button>
+              <button type="button" class="pf-profile-pad" data-profile="denon-prime" aria-pressed="false">
+                <span class="pf-profile-title"><span class="pf-profile-led" aria-hidden="true"></span>Denon Prime / Engine OS</span>
+                <span id="pf-prof-denon-desc" class="pf-profile-spec">Prime 4 / SC6000: FAT32 / exFAT · FLAC/OGG hasta 192 kHz</span>
+              </button>
+              <button type="button" class="pf-profile-pad" data-profile="serato-laptop" aria-pressed="false">
+                <span class="pf-profile-title"><span class="pf-profile-led" aria-hidden="true"></span>Serato / Traktor / Portátil</span>
+                <span id="pf-prof-laptop-desc" class="pf-profile-spec">Cualquier FS · Foco en acústica FFT, audio corrupto y tags</span>
+              </button>
+            </div>
+          </div>
+
+          <div id="pf-fs-banner" class="pf-fs-banner" hidden>
+            <div class="pf-fs-left">
+              <span id="pf-fs-chip" class="pf-fs-chip">FAT32</span>
+              <span id="pf-fs-msg"></span>
+            </div>
+          </div>
+        </section>
+
+        <section id="pf-progress-card" class="pf-progress-card" hidden aria-label="Progreso del análisis Pre-Flight">
+          <div class="pf-progress-head">
+            <div class="pf-progress-status" role="status" aria-live="polite">
+              <span class="mac-spinner" aria-hidden="true"></span>
+              <span id="pf-progress-text">Analizando…</span>
+              <span id="pf-progress-file" class="pf-progress-file"></span>
+            </div>
+            <div style="display:flex;align-items:center;gap:10px;">
+              <span id="pf-progress-pct" class="pf-spec-mono">0 / 0</span>
+              <button type="button" id="pf-btn-cancel" class="mac-btn mac-btn-xs">Cancelar</button>
+            </div>
+          </div>
+          <progress id="pf-progress-bar" class="pf-progress-bar" max="100" aria-labelledby="pf-progress-text"></progress>
+        </section>
+
+        <section id="pf-hero-grid" class="pf-hero-grid" hidden aria-label="Resumen Club-Ready">
+          <div class="pf-ring-panel">
+            <div class="pf-progress-ring-wrap">
+              <progress id="pf-score-ring" class="pf-sr-only" value="0" max="100" aria-label="Puntuación Club-Ready"></progress>
+              <div id="pf-score-ring-visual" class="pf-score-ring-visual is-ready" aria-hidden="true"></div>
+              <div class="pf-ring-center" aria-hidden="true">
+                <span id="pf-ring-num" class="pf-ring-num">0</span>
+                <span class="pf-ring-unit">/ 100</span>
+              </div>
+            </div>
+            <span id="pf-verdict-pill" class="pf-verdict-pill is-ready">CLUB-READY</span>
+          </div>
+
+          <div class="pf-health-col">
+            <div id="pf-health-chips" class="pf-health-chips"></div>
+            <p id="pf-score-explainer" class="pf-score-explainer"></p>
+            <div id="pf-quick-fixes" class="pf-quick-fixes"></div>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:2px;">
+              <button type="button" id="pf-btn-export-md" class="mac-btn mac-btn-xs">Informe .MD</button>
+              <button type="button" id="pf-btn-export-json" class="mac-btn mac-btn-xs">Informe .JSON</button>
+            </div>
+          </div>
+
+          <div class="pf-stats-mini">
+            <div class="pf-stat-box is-crit">
+              <span id="pf-stat-crit-val" class="pf-stat-num">0</span>
+              <span id="pf-stat-crit-lbl" class="pf-stat-lbl">Críticos Cabina</span>
+            </div>
+            <div class="pf-stat-box is-warn">
+              <span id="pf-stat-warn-val" class="pf-stat-num">0</span>
+              <span id="pf-stat-warn-lbl" class="pf-stat-lbl">Advertencias</span>
+            </div>
+            <div class="pf-stat-box is-fft">
+              <span id="pf-stat-fft-val" class="pf-stat-num">0</span>
+              <span id="pf-stat-fft-lbl" class="pf-stat-lbl">Acústica FFT</span>
+            </div>
+            <div class="pf-stat-box">
+              <span id="pf-stat-tags-val" class="pf-stat-num">0</span>
+              <span id="pf-stat-tags-lbl" class="pf-stat-lbl">Tags / Metadatos</span>
+            </div>
+          </div>
+        </section>
+
+        <section id="pf-player-bar" class="pf-player-bar" hidden aria-label="Preescucha rápida Pre-Flight">
+          <button type="button" id="pf-player-toggle" class="dp-play-btn" aria-label="Play / Pause">▶</button>
+          <div class="pf-player-meta">
+            <div id="pf-player-title" class="pf-player-title">-</div>
+            <div id="pf-player-sub" class="pf-player-sub">-</div>
+          </div>
+          <div class="pf-player-seek">
+            <input type="range" id="pf-player-seek-slider" min="0" max="100" step="0.5" value="0" aria-label="Posición de audio" />
+            <span id="pf-player-time" class="pf-player-time">00:00 / 00:00</span>
+          </div>
+          <button type="button" id="pf-player-close" class="mac-btn mac-btn-xs" aria-label="Cerrar preescucha">✕</button>
+        </section>
+
+        <section class="pf-results-card">
+          <div id="pf-results-toolbar" class="pf-results-toolbar" hidden>
+            <div class="pf-filter-pills" role="group" aria-label="Filtrar resultados Pre-Flight">
+              <button type="button" class="filter-pill pf-filter-pill is-active" data-pf-filter="all" aria-pressed="true">
+                <span id="pf-filter-all-txt">Todos</span>
+                <span id="pf-cnt-all" class="filter-count">0</span>
+              </button>
+              <button type="button" class="filter-pill pf-filter-pill" data-pf-filter="critical" aria-pressed="false">
+                <span id="pf-filter-crit-txt">⛔ Críticos</span>
+                <span id="pf-cnt-crit" class="filter-count">0</span>
+              </button>
+              <button type="button" class="filter-pill pf-filter-pill" data-pf-filter="warning" aria-pressed="false">
+                <span id="pf-filter-warn-txt">⚠️ Advertencias</span>
+                <span id="pf-cnt-warn" class="filter-count">0</span>
+              </button>
+              <button type="button" class="filter-pill pf-filter-pill" data-pf-filter="fft" aria-pressed="false">
+                <span id="pf-filter-fft-txt">🔊 Acústica FFT</span>
+                <span id="pf-cnt-fft" class="filter-count">0</span>
+              </button>
+              <button type="button" class="filter-pill pf-filter-pill" data-pf-filter="metadata" aria-pressed="false">
+                <span id="pf-filter-meta-txt">🏷️ Metadatos</span>
+                <span id="pf-cnt-meta" class="filter-count">0</span>
+              </button>
+              <button type="button" class="filter-pill pf-filter-pill" data-pf-filter="ok" aria-pressed="false">
+                <span id="pf-filter-ok-txt">✅ Aptos</span>
+                <span id="pf-cnt-ok" class="filter-count">0</span>
+              </button>
+            </div>
+
+            <search class="studio-search-wrap pf-search-box">
+              <svg class="studio-search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="7.5"></circle>
+                <line x1="20.5" y1="20.5" x2="16.4" y2="16.4"></line>
+              </svg>
+              <input type="search" id="pf-search-input" class="studio-search-input" placeholder="Filtrar por pista, archivo o diagnóstico…" autocorrect="off" autocapitalize="none" spellcheck="false" />
+            </search>
+          </div>
+
+          <div id="pf-empty-box" class="pf-empty-box">
+            <div class="pf-empty-icon" aria-hidden="true">
+              <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M9 12l2 2 4-4"></path>
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+              </svg>
+            </div>
+            <h3 id="pf-empty-title">Tu USB, a prueba de cabina antes del bolo</h3>
+            <p id="pf-empty-desc">Elige tu equipo destino arriba (CDJ-2000NXS2, CDJ-3000, Denon Prime o Portátil) y pulsa Ejecutar Pre-Flight. Detecta FAT32/exFAT, sample rates E-8305, archivos corruptos, falsos lossless y pistas sin tags.</p>
+          </div>
+
+          <div id="pf-table-wrap" class="pf-table-wrap" role="region" aria-label="Diagnóstico de pistas del USB" tabindex="0" hidden>
+            <table class="pf-table">
+              <colgroup>
+                <col class="pf-col-status" />
+                <col class="pf-col-track" />
+                <col class="pf-col-spec" />
+                <col class="pf-col-fft" />
+                <col class="pf-col-diag" />
+                <col class="pf-col-actions" />
+              </colgroup>
+              <thead>
+                <tr>
+                  <th scope="col"><button type="button" class="pf-sort-btn" data-pf-sort="severity" aria-sort="descending"><span id="pf-th-status">Estado</span></button></th>
+                  <th scope="col"><button type="button" class="pf-sort-btn" data-pf-sort="track"><span id="pf-th-track">Pista / Ruta USB</span></button></th>
+                  <th scope="col"><button type="button" class="pf-sort-btn" data-pf-sort="spec"><span id="pf-th-spec">Formato / Spec</span></button></th>
+                  <th scope="col"><button type="button" class="pf-sort-btn" data-pf-sort="acoustic"><span id="pf-th-acoustic">Acústica FFT</span></button></th>
+                  <th scope="col"><span id="pf-th-diag" class="pf-th-label">Diagnóstico &amp; Solución</span></th>
+                  <th scope="col"><span id="pf-th-actions" class="pf-th-label">Acciones</span></th>
+                </tr>
+              </thead>
+              <tbody id="pf-table-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </div>
+
     <!-- Bottom Notification Toast / Status -->
     <footer class="status-bar" id="status-bar">
       <span id="status-msg">Listo</span>
@@ -837,7 +1055,7 @@
             <h4>🚀 Actualizaciones de la Aplicación</h4>
             <div class="update-meta-row">
               <span class="setting-title-label" id="setting-current-version-label">Versión instalada:</span>
-              <code id="setting-current-version" class="update-version-pill">v0.5.0</code>
+              <code id="setting-current-version" class="update-version-pill">v0.6.0</code>
             </div>
             <div class="setting-item">
               <label class="switch-wrap" for="setting-auto-update-check">
@@ -1298,5 +1516,6 @@
 
   <script src="app.js"></script>
   <script type="module" src="studio.js"></script>
+  <script type="module" src="preflight.js"></script>
 </body>
 </html>

@@ -1,3 +1,4 @@
+mod preflight_commands;
 mod studio_commands;
 mod updater;
 
@@ -25,6 +26,12 @@ use studio_commands::{
     pick_audio_files_cmd, pick_playlist_file_cmd, pick_usb_directory_cmd, player_get_status_cmd,
     player_list_outputs_cmd, player_load_track_cmd, player_seek_cmd, player_set_output_device_cmd,
     player_set_params_cmd, player_set_playing_cmd, scan_usb_studio_cmd, StudioState,
+};
+use preflight_commands::{
+    cancel_preflight_cmd, clean_usb_junk_cmd, convert_preflight_tracks_cmd,
+    detect_usb_filesystem_cmd, export_preflight_report_cmd, fix_preflight_tags_cmd,
+    list_usb_preflight_scopes_cmd, reaudit_preflight_tracks_cmd, recompute_preflight_score_cmd,
+    reveal_in_file_manager_cmd, run_cabina_preflight_cmd, PreflightState,
 };
 use tauri::{DragDropEvent, Emitter, WindowEvent};
 
@@ -772,6 +779,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_log::Builder::default().build())
         .manage(StudioState::new())
+        .manage(PreflightState::new())
         .setup(|app| {
             if let Some(base_cfg) = app.config().app.windows.first() {
                 #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
@@ -845,7 +853,18 @@ pub fn run() {
             updater::get_app_version_cmd,
             updater::check_app_update_cmd,
             updater::install_app_update_cmd,
-            updater::open_external_url_cmd
+            updater::open_external_url_cmd,
+            cancel_preflight_cmd,
+            detect_usb_filesystem_cmd,
+            list_usb_preflight_scopes_cmd,
+            run_cabina_preflight_cmd,
+            fix_preflight_tags_cmd,
+            reaudit_preflight_tracks_cmd,
+            recompute_preflight_score_cmd,
+            convert_preflight_tracks_cmd,
+            clean_usb_junk_cmd,
+            export_preflight_report_cmd,
+            reveal_in_file_manager_cmd
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

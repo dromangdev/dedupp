@@ -6,6 +6,24 @@ El formato está basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1
 
 ---
 
+## [0.6.0] - 2026-12-06
+### Añadido
+- **Nuevo Espacio de Trabajo “Pre-Flight Cabina” (`preflight.rs`, `preflight_commands.rs`, `preflight.css` / `preflight.js`)**:
+  - **Auditoría completa de USB pre-actuación con puntuación (0–100)** y diagnóstico por pista según el perfil de cabina elegido: **CDJ-2000NXS2 / XDJ-RX2**, **CDJ-3000 / Opus-Quad**, **Denon Prime / Engine OS** y **Serato / Traktor / Portátil**.
+  - **Detección multiplataforma del sistema de archivos del USB** (`FAT32`, `exFAT`, `NTFS`, `HFS+`, `APFS`, etc.) en Linux, macOS y Windows, junto con espacio libre/ocupado y compatibilidad con la cabina destino.
+  - **Chequeo por alcance selectivo**: permite auditar todo el USB completo o listas concretas de **Rekordbox (`export.pdb`)**, **Engine DJ (`m.db`)**, **Serato (`.crate`)** y `.m3u8`.
+  - **Detección técnica de errores reales en cabina**: decodificación completa de cabecera/stream (`symphonia`) para detectar archivos corruptos o malformados, PCM 32-bit float / `> 48 kHz` o `> 96 kHz` (`E-8305`), ausencia de `USBANLZ`, carátulas pesadas (`> 1.5 MB`), rutas/nombres problemáticos, inspección acústica FFT (falsos lossless, clipping, RMS) y pistas no registradas o rojas en Rekordbox / Engine DJ.
+  - **Conversor seguro a WAV 24-bit CDJ (`<= 48 kHz`)** en Rust puro con respaldo previo automático en `_dj_usb_sync_backup/` y conservación de etiquetas DJ (`Artist`, `Title`, `Album`, `Genre`, `BPM`, `Key`, `Year`, `Comment`).
+  - **Auto-reparación segura de etiquetas Artista/Título**, limpieza de archivos basura del sistema (`.DS_Store`, `._*`, `Thumbs.db`, etc.), preescucha nativa directa en fila y exportación de informes `.md` y `.json`.
+  - **Integración en CLI (`--preflight <PERFIL>`)** compatible con `--no-acoustic`.
+  - **Traducción completa `ES / EN / FR`** de todo el módulo Pre-Flight Cabina.
+
+### Mejorado
+- **Re-auditoría incremental ultrarrápida tras reparaciones**: al corregir tags o convertir pistas individuales a WAV 24-bit CDJ, únicamente se re-analizan las pistas modificadas y se recalcula el índice de salud sin volver a escanear toda la colección del USB.
+- **Maquetación de tabla fija con columnas alineadas** (`Diagnóstico & Solución` y `Acciones`), barra de explicación clara del índice de cabina y anillo de puntuación corregido en WebKitGTK/Linux.
+
+---
+
 ## [0.5.0] - 2026-12-04
 ### Añadido
 - **Motor Auto-CUE IA con BeatGrid PCM y Cuantización Estricta (`auto_cues.rs`)**:

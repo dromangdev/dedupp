@@ -6,30 +6,30 @@ Cuenta con una **Interfaz Gráfica de Escritorio (Desktop GUI con Tauri v2)** co
 
 ---
 
-## 📥 Descarga e Instalación Directa — Última versión: [`v0.5.0`](https://github.com/dromangdev/dedupp/releases/tag/v0.5.0)
+## 📥 Descarga e Instalación Directa — Última versión: [`v0.6.0`](https://github.com/dromangdev/dedupp/releases/tag/v0.6.0)
 
 No necesitas instalar Rust ni herramientas de desarrollo. Puedes descargar los instaladores oficiales y comenzar a usarlo de inmediato (y actualizar futuras versiones directamente desde **Ajustes → Actualizaciones**):
 
 | Plataforma | Arquitectura | Paquete / Instalador | Estado |
 | :--- | :--- | :--- | :--- |
-| 🍏 **macOS Universal** (Apple Silicon M1–M4 e Intel) | `universal` (`arm64` + `x86_64`) | [📦 **Dedupp_0.5.0_universal.dmg**](https://github.com/dromangdev/dedupp/releases/download/v0.5.0/Dedupp_0.5.0_universal.dmg) | ✅ Estable |
-| 🪟 **Windows** (Windows 10 / 11 de 64 bits) | `x64` | [📦 **Dedupp_0.5.0_x64-setup.exe**](https://github.com/dromangdev/dedupp/releases/download/v0.5.0/Dedupp_0.5.0_x64-setup.exe) / [📦 **MSI (.msi)**](https://github.com/dromangdev/dedupp/releases/download/v0.5.0/Dedupp_0.5.0_x64_en-US.msi) | ✅ Estable |
-| 🐧 **Linux** (Universal para cualquier distribución) | `x64` | [📦 **Dedupp_0.5.0_amd64.AppImage**](https://github.com/dromangdev/dedupp/releases/download/v0.5.0/Dedupp_0.5.0_amd64.AppImage) | ✅ Estable |
-| 🐧 **Linux** (Debian, Ubuntu, Mint) | `x64` | [📦 **Dedupp_0.5.0_amd64.deb**](https://github.com/dromangdev/dedupp/releases/download/v0.5.0/Dedupp_0.5.0_amd64.deb) | ✅ Estable |
-| ⚡ **Linux CLI** (Binario standalone de terminal) | `x64` | [📦 **dedupp_0.5.0_linux_amd64.tar.gz**](https://github.com/dromangdev/dedupp/releases/download/v0.5.0/dedupp_0.5.0_linux_amd64.tar.gz) | ✅ Estable |
-| ⚡ **macOS CLI** (Binario standalone universal) | `universal` (`arm64` + `x86_64`) | [📦 **dedupp_0.5.0_macos_universal.tar.gz**](https://github.com/dromangdev/dedupp/releases/download/v0.5.0/dedupp_0.5.0_macos_universal.tar.gz) | ✅ Estable |
-| ⚡ **Windows CLI** (Binario standalone de terminal) | `x64` | [📦 **dedupp_0.5.0_windows_x64.tar.gz**](https://github.com/dromangdev/dedupp/releases/download/v0.5.0/dedupp_0.5.0_windows_x64.tar.gz) | ✅ Estable |
+| 🍏 **macOS Universal** (Apple Silicon M1–M4 e Intel) | `universal` (`arm64` + `x86_64`) | [📦 **Dedupp_0.6.0_universal.dmg**](https://github.com/dromangdev/dedupp/releases/download/v0.6.0/Dedupp_0.6.0_universal.dmg) | ✅ Estable |
+| 🪟 **Windows** (Windows 10 / 11 de 64 bits) | `x64` | [📦 **Dedupp_0.6.0_x64-setup.exe**](https://github.com/dromangdev/dedupp/releases/download/v0.6.0/Dedupp_0.6.0_x64-setup.exe) / [📦 **MSI (.msi)**](https://github.com/dromangdev/dedupp/releases/download/v0.6.0/Dedupp_0.6.0_x64_en-US.msi) | ✅ Estable |
+| 🐧 **Linux** (Universal para cualquier distribución) | `x64` | [📦 **Dedupp_0.6.0_amd64.AppImage**](https://github.com/dromangdev/dedupp/releases/download/v0.6.0/Dedupp_0.6.0_amd64.AppImage) | ✅ Estable |
+| 🐧 **Linux** (Debian, Ubuntu, Mint) | `x64` | [📦 **Dedupp_0.6.0_amd64.deb**](https://github.com/dromangdev/dedupp/releases/download/v0.6.0/Dedupp_0.6.0_amd64.deb) | ✅ Estable |
+| ⚡ **Linux CLI** (Binario standalone de terminal) | `x64` | [📦 **dedupp_0.6.0_linux_amd64.tar.gz**](https://github.com/dromangdev/dedupp/releases/download/v0.6.0/dedupp_0.6.0_linux_amd64.tar.gz) | ✅ Estable |
+| ⚡ **macOS CLI** (Binario standalone universal) | `universal` (`arm64` + `x86_64`) | [📦 **dedupp_0.6.0_macos_universal.tar.gz**](https://github.com/dromangdev/dedupp/releases/download/v0.6.0/dedupp_0.6.0_macos_universal.tar.gz) | ✅ Estable |
+| ⚡ **Windows CLI** (Binario standalone de terminal) | `x64` | [📦 **dedupp_0.6.0_windows_x64.tar.gz**](https://github.com/dromangdev/dedupp/releases/download/v0.6.0/dedupp_0.6.0_windows_x64.tar.gz) | ✅ Estable |
 
 ---
 
 ### 🍏 Cómo instalar en macOS (Apple Silicon e Intel):
-1. Descarga [**Dedupp_0.5.0_universal.dmg**](https://github.com/dromangdev/dedupp/releases/download/v0.5.0/Dedupp_0.5.0_universal.dmg).
+1. Descarga [**Dedupp_0.6.0_universal.dmg**](https://github.com/dromangdev/dedupp/releases/download/v0.6.0/Dedupp_0.6.0_universal.dmg).
 2. Abre el archivo `.dmg` con doble clic.
 3. Arrastra el icono de **Dedupp** a tu carpeta de **Aplicaciones**.
 4. ¡Listo! Ábrelo desde Spotlight (`Cmd + Espacio`), Launchpad o el Dock.
 
 ### 🪟 Cómo instalar en Windows:
-1. Descarga el instalador ejecutable [**`Dedupp_0.5.0_x64-setup.exe`**](https://github.com/dromangdev/dedupp/releases/download/v0.5.0/Dedupp_0.5.0_x64-setup.exe) (NSIS recomendado) o el paquete [**`Dedupp_0.5.0_x64_en-US.msi`**](https://github.com/dromangdev/dedupp/releases/download/v0.5.0/Dedupp_0.5.0_x64_en-US.msi).
+1. Descarga el instalador ejecutable [**`Dedupp_0.6.0_x64-setup.exe`**](https://github.com/dromangdev/dedupp/releases/download/v0.6.0/Dedupp_0.6.0_x64-setup.exe) (NSIS recomendado) o el paquete [**`Dedupp_0.6.0_x64_en-US.msi`**](https://github.com/dromangdev/dedupp/releases/download/v0.6.0/Dedupp_0.6.0_x64_en-US.msi).
 2. Haz doble clic en el instalador y sigue el asistente paso a paso.
 3. No requiere permisos de administrador (`installMode: currentUser`).
 4. Abre **Dedupp** desde el Menú Inicio o el acceso directo de tu Escritorio.
@@ -37,10 +37,10 @@ No necesitas instalar Rust ni herramientas de desarrollo. Puedes descargar los i
 
 ### 🐧 Cómo instalar en Linux:
 - **Binario standalone de terminal CLI (Rápido, universal y sin dependencias gráficas)**:
-  1. Descarga [**`dedupp_0.5.0_linux_amd64.tar.gz`**](https://github.com/dromangdev/dedupp/releases/download/v0.5.0/dedupp_0.5.0_linux_amd64.tar.gz).
+  1. Descarga [**`dedupp_0.6.0_linux_amd64.tar.gz`**](https://github.com/dromangdev/dedupp/releases/download/v0.6.0/dedupp_0.6.0_linux_amd64.tar.gz).
   2. Descomprímelo y ejecútalo directamente:
      ```bash
-     tar -xzvf dedupp_0.5.0_linux_amd64.tar.gz
+     tar -xzvf dedupp_0.6.0_linux_amd64.tar.gz
      ./dedupp /media/$USER/MI_USB_DJ
      ```
   3. *(Opcional)* Instálalo en `/usr/local/bin` para tener el comando `dedupp` global:
@@ -49,17 +49,17 @@ No necesitas instalar Rust ni herramientas de desarrollo. Puedes descargar los i
      ```
 
 - **Formato universal AppImage (Interfaz Gráfica)**:
-  1. Descarga [**`Dedupp_0.5.0_amd64.AppImage`**](https://github.com/dromangdev/dedupp/releases/download/v0.5.0/Dedupp_0.5.0_amd64.AppImage).
+  1. Descarga [**`Dedupp_0.6.0_amd64.AppImage`**](https://github.com/dromangdev/dedupp/releases/download/v0.6.0/Dedupp_0.6.0_amd64.AppImage).
   2. Dale permisos de ejecución y ejecútalo:
      ```bash
-     chmod +x Dedupp_0.5.0_amd64.AppImage
-     ./Dedupp_0.5.0_amd64.AppImage
+     chmod +x Dedupp_0.6.0_amd64.AppImage
+     ./Dedupp_0.6.0_amd64.AppImage
      ```
 - **Paquete Debian / Ubuntu / Mint (`.deb`)**:
-  1. Descarga [**`Dedupp_0.5.0_amd64.deb`**](https://github.com/dromangdev/dedupp/releases/download/v0.5.0/Dedupp_0.5.0_amd64.deb).
+  1. Descarga [**`Dedupp_0.6.0_amd64.deb`**](https://github.com/dromangdev/dedupp/releases/download/v0.6.0/Dedupp_0.6.0_amd64.deb).
   2. Instálalo desde la terminal:
      ```bash
-     sudo dpkg -i Dedupp_0.5.0_amd64.deb || sudo apt-get install -f
+     sudo dpkg -i Dedupp_0.6.0_amd64.deb || sudo apt-get install -f
      ```
 > 💡 *Para requisitos del sistema y permisos en distribuciones como Fedora, Arch o openSUSE, consulta la [Guía de Linux](docs/LINUX.md).*
 
@@ -102,7 +102,11 @@ No necesitas instalar Rust ni herramientas de desarrollo. Puedes descargar los i
    - **Carpeta de Cuarentena**: Aísla los archivos en `.dedupp_quarantine/` junto con un archivo `manifest.json` para rollback completo.
    - **Exportación a CSV**: Genera informes detallados para auditoría antes o después de la limpieza.
 
-6. **Solaris Audio Console & Auto-Actualizador Integrado**:
+6. **Pre-Flight Cabina (Auditoría USB Pre-Actuación)**:
+   - Verifica el sistema de archivos del USB (`FAT32`, `exFAT`, `NTFS`, `HFS+`, `APFS`), espacio libre, integridad de decodificación (`symphonia`), límites de formato/sample-rate por perfil (**CDJ-2000NXS2 / XDJ-RX2**, **CDJ-3000 / Opus-Quad**, **Denon Prime / Engine OS** y **Serato / Traktor / Portátil**), análisis acústico FFT (falsos lossless y *clipping*), carátulas pesadas, estado de bases de datos (`export.pdb` y `m.db`) y presencia de `USBANLZ`.
+   - Incluye **conversor a WAV 24-bit CDJ (`<= 48 kHz`)** con backup automático y preservación de etiquetas, **auto-reparación de Artista/Título**, re-auditoría incremental de pistas reparadas sin re-escanear todo el USB, exportación de informes `.md`/`.json` y comando CLI `--preflight <PERFIL>`.
+
+7. **Solaris Audio Console & Auto-Actualizador Integrado**:
    - Interfaz retro-futurista adaptable a tema claro/oscuro con soporte multi-idioma (`ES / EN / FR`), widget de almacenamiento y efectos de audio opcionales en acciones de limpieza.
    - **Actualizaciones directas desde la app**: Comprueba automáticamente al inicio si hay una nueva release en GitHub y permite descargar, verificar (SHA-256) e instalar la actualización en 1 clic desde **Ajustes → Actualizaciones** (macOS, Windows y Linux).
 

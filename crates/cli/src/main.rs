@@ -1,6 +1,7 @@
 use clap::{Parser, ValueEnum};
 use dedupp_core::{
-    analyze_duplicate_groups_acoustics, group_duplicates, DecisionEngine, DedupeCriterion,
+    analyze_duplicate_groups_acoustics, group_duplicates, run_cabina_preflight,
+    CabinaHardwareProfile, DecisionEngine, DedupeCriterion, IssueSeverity, PreflightOptions,
     SafeActionExecutor, Scanner,
 };
 use std::path::PathBuf;
@@ -50,10 +51,80 @@ struct Cli {
     /// Omitir el análisis inteligente de calidad real con IA en duplicados (solo lee cabeceras)
     #[arg(long, default_value_t = false)]
     no_acoustic: bool,
+
+    /// Ejecutar auditoría Pre-Flight Cabina para un perfil hardware (cdj-2000nxs2, cdj-3000, denon-prime, serato-laptop)
+    #[arg(long, value_name = "PERFIL")]
+    preflight: Option<String>,
+}
+
+fn parse_preflight_profile(raw: &str) -> CabinaHardwareProfile {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "cdj-3000" | "3000" | "opus" => CabinaHardwareProfile::Cdj3000,
+        "denon" | "denon-prime" | "engine" => CabinaHardwareProfile::DenonPrime,
+        "serato" | "traktor" | "laptop" | "serato-laptop" => CabinaHardwareProfile::SeratoLaptop,
+        _ => CabinaHardwareProfile::Cdj2000Nxs2,
+    }
 }
 
 fn main() {
     let cli = Cli::parse();
+
+    if let Some(ref prof_str) = cli.preflight {
+        if !cli.path.exists() {
+            eprintln!("❌ Error: La ruta '{}' no existe.", cli.path.display());
+            std::process::exit(1);
+        }
+        let profile = parse_preflight_profile(prof_str);
+        println!("🩺 Dedupp Pre-Flight Cabina ({}) -> {}", profile.label(), cli.path.display());
+        let opts = PreflightOptions {
+            profile,
+            run_acoustic: !cli.no_acoustic,
+            target_paths: None,
+            scope_label: None,
+            lang: None,
+        };
+        match run_cabina_preflight(&cli.path, &opts, None, |p| {
+            if p.total > 0 && (p.current == p.total || p.current % 50 == 0) {
+                eprint!("\r⏳ Analizando {}/{} pistas ({})...   ", p.current, p.total, p.current_file);
+            }
+        }) {
+            Ok(rep) => {
+                eprintln!();
+                println!("📊 Score: {}/100 ({}) · {} ms", rep.readiness_score, rep.verdict, rep.elapsed_ms);
+                println!("💾 FS: {} — {}", rep.filesystem.fs_type, rep.filesystem.message);
+                println!(
+                    "📀 DBs: Rekordbox={} ({} pistas, {} huérfanas) | Engine={} ({} pistas, {} rojas) | Basura={}",
+                    rep.db_health.has_rekordbox_pdb,
+                    rep.db_health.rekordbox_total_tracks,
+                    rep.db_health.rekordbox_missing_count,
+                    rep.db_health.has_engine_dj,
+                    rep.db_health.engine_total_tracks,
+                    rep.db_health.engine_missing_count,
+                    rep.db_health.junk_files_count,
+                );
+                println!(
+                    "🎵 Pistas: {} total | {} críticos | {} avisos | {} acústica FFT | {} tags ({} auto-reparables)",
+                    rep.total_tracks_checked,
+                    rep.critical_tracks_count,
+                    rep.warning_tracks_count,
+                    rep.acoustic_defects_count,
+                    rep.metadata_issues_count,
+                    rep.fixable_tags_count,
+                );
+                for tr in rep.tracks.iter().filter(|t| t.overall_severity >= IssueSeverity::Warning).take(20) {
+                    println!("  [{:?}] {} ({} {}Hz)", tr.overall_severity, tr.rel_path, tr.extension, tr.sample_rate_hz);
+                    for iss in &tr.issues {
+                        println!("     - [{}] {}", iss.code, iss.message);
+                    }
+                }
+            }
+            Err(e) => {
+                eprintln!("\n❌ Pre-Flight error: {e}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     let is_dry_run = if cli.apply { false } else { cli.dry_run };
 
     println!("============================================================");

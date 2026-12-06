@@ -49,6 +49,9 @@ pub struct AcousticQualityReport {
     pub cutoff_hz: u32,
     /// True/sample peak in dBFS.
     pub peak_db: f32,
+    /// Root-mean-square average level in dBFS.
+    #[serde(default)]
+    pub rms_db: f32,
     /// Dynamic range proxy (`20 * log10(peak / rms)` in dB).
     pub dynamic_crest_db: f32,
     /// Consecutive clipped sample events per 1,000,000 samples.
@@ -85,6 +88,15 @@ struct DecodedWindows {
 }
 
 fn decode_representative_windows(path: &Path, duration_hint_secs: f64) -> Option<DecodedWindows> {
+    decode_representative_windows_with(path, duration_hint_secs, &SAMPLE_POSITIONS, WINDOW_DURATION_SECS)
+}
+
+fn decode_representative_windows_with(
+    path: &Path,
+    duration_hint_secs: f64,
+    positions: &[f64],
+    window_duration_secs: f64,
+) -> Option<DecodedWindows> {
     let file = fs::File::open(path).ok()?;
     let mss = MediaSourceStream::new(Box::new(file), Default::default());
     let mut hint = Hint::new();
@@ -120,14 +132,14 @@ fn decode_representative_windows(path: &Path, duration_hint_secs: f64) -> Option
         sum_sq: 0.0,
     };
 
-    let frames_per_window = ((sr as f64) * WINDOW_DURATION_SECS).round() as usize;
+    let frames_per_window = ((sr as f64) * window_duration_secs).round() as usize;
     let mut sample_buf: Vec<f32> = Vec::new();
 
     // Seek targets when duration >= 18s; otherwise sequentially read up to ~12s from start.
     let seek_targets_sec: Vec<f64> = if est_duration >= 18.0 {
-        SAMPLE_POSITIONS
+        positions
             .iter()
-            .map(|r| (est_duration * r).max(1.0).min(est_duration - 3.5))
+            .map(|r| (est_duration * r).max(1.0).min(est_duration - (window_duration_secs + 0.5)))
             .collect()
     } else {
         vec![0.0]
@@ -278,6 +290,26 @@ pub fn analyze_acoustic_quality(
     )
 }
 
+/// Fast 2-window FFT acoustic analysis for large bulk USB audits (`2 x 1.5s` windows).
+pub fn analyze_acoustic_quality_fast(
+    path: &Path,
+    is_lossless: bool,
+    bitrate_kbps: u32,
+    duration_hint_secs: f64,
+) -> Option<AcousticQualityReport> {
+    let decoded = decode_representative_windows_with(path, duration_hint_secs, &[0.35, 0.65], 1.5)?;
+    analyze_pcm_buffer(
+        &decoded.mono_samples,
+        decoded.sample_rate,
+        decoded.total_channel_samples,
+        decoded.clipped_events,
+        decoded.peak_abs,
+        decoded.sum_sq,
+        is_lossless,
+        bitrate_kbps,
+    )
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn analyze_pcm_buffer(
     mono_samples: &[f32],
@@ -299,6 +331,11 @@ pub(crate) fn analyze_pcm_buffer(
     } else {
         -96.0
     };
+    let rms_db = if rms > 1e-9 {
+        (20.0 * rms.log10()).max(-96.0)
+    } else {
+        -96.0
+    };
     let dynamic_crest_db = if peak_abs > 1e-6 && rms > 1e-6 {
         (20.0 * (peak_abs / rms).log10()).clamp(0.0, 48.0)
     } else {
@@ -317,6 +354,7 @@ pub(crate) fn analyze_pcm_buffer(
             acoustic_score: 5,
             cutoff_hz: 0,
             peak_db,
+            rms_db,
             dynamic_crest_db: 0.0,
             clipped_per_million,
             summary: "Audio casi mudo o corrupto".into(),
@@ -368,6 +406,7 @@ pub(crate) fn analyze_pcm_buffer(
             acoustic_score: 12,
             cutoff_hz: 0,
             peak_db,
+            rms_db,
             dynamic_crest_db,
             clipped_per_million,
             summary: "Audio sin tramos musicales activos".into(),
@@ -482,6 +521,7 @@ pub(crate) fn analyze_pcm_buffer(
         acoustic_score,
         cutoff_hz,
         peak_db,
+        rms_db,
         dynamic_crest_db,
         clipped_per_million,
         summary,

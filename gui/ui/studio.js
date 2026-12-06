@@ -442,7 +442,12 @@ class StudioController {
 
     const activate = (tab, moveFocus = false) => {
       const targetId = tab.dataset.panel;
-      this.activeWorkspace = targetId === 'workspace-studio' ? 'studio' : 'dedupe';
+      this.activeWorkspace =
+        targetId === 'workspace-studio'
+          ? 'studio'
+          : targetId === 'workspace-preflight'
+            ? 'preflight'
+            : 'dedupe';
 
       runWithViewTransition(() => {
         tabs.forEach((t) => {
@@ -454,6 +459,12 @@ class StudioController {
         });
       });
       if (moveFocus) tab.focus();
+
+      window.dispatchEvent(
+        new CustomEvent('dedupp-workspace-changed', {
+          detail: { workspace: this.activeWorkspace },
+        }),
+      );
 
       if (this.activeWorkspace === 'studio') {
         this.syncUsbSelectFromMain();

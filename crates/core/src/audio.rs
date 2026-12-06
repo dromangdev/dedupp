@@ -87,7 +87,10 @@ impl AudioMetadata {
         let bit_depth = properties.bit_depth();
 
         // Extracción de etiquetas principales (ID3, Vorbis, MP4, etc.)
-        let tag = tagged_file.primary_tag().or_else(|| tagged_file.first_tag());
+        let tag = tagged_file
+        .tag(lofty::tag::TagType::Id3v2)
+        .or_else(|| tagged_file.primary_tag())
+        .or_else(|| tagged_file.first_tag());
         let title = tag.and_then(|t| t.title().map(|s| s.to_string()));
         let artist = tag.and_then(|t| t.artist().map(|s| s.to_string()));
         let album = tag.and_then(|t| t.album().map(|s| s.to_string()));
@@ -239,7 +242,10 @@ pub fn read_extended_audio_tags(path: &Path, include_artwork: bool) -> ExtendedA
     let bitrate_kbps = props.audio_bitrate().unwrap_or(0);
     let sample_rate_hz = props.sample_rate().unwrap_or(44100);
 
-    let tag = tagged_file.primary_tag().or_else(|| tagged_file.first_tag());
+    let tag = tagged_file
+        .tag(lofty::tag::TagType::Id3v2)
+        .or_else(|| tagged_file.primary_tag())
+        .or_else(|| tagged_file.first_tag());
     let title = tag
         .and_then(|t| t.title())
         .map(|s| s.trim().to_string())
@@ -1077,4 +1083,70 @@ fn fallback_waveform_peaks(path: &Path, target_bins: usize) -> Vec<f32> {
         .into_iter()
         .map(|p| (p / max_val).clamp(0.05, 1.0))
         .collect()
+}
+
+/// Writes basic Artist/Title metadata tags directly into the audio file via `lofty`.
+pub fn write_basic_audio_tags(
+    path: &Path,
+    artist: Option<&str>,
+    title: Option<&str>,
+) -> Result<(), String> {
+    write_preserved_dj_tags(path, &ExtendedAudioTags {
+        artist: artist.map(str::trim).filter(|s| !s.is_empty()).map(str::to_string),
+        title: title.map(str::trim).filter(|s| !s.is_empty()).map(str::to_string),
+        ..Default::default()
+    })
+}
+
+/// Writes preserved DJ metadata tags (Artist, Title, Album, Genre, BPM, Key, Year, Comment) via `lofty`.
+pub fn write_preserved_dj_tags(path: &Path, tags: &ExtendedAudioTags) -> Result<(), String> {
+    let mut tagged_file = Probe::open(path)
+        .and_then(|p| p.read())
+        .map_err(|e| format!("No se pudo abrir '{}': {}", path.display(), e))?;
+
+    let desired_type = if matches!(tagged_file.file_type(), lofty::file::FileType::Wav | lofty::file::FileType::Aiff) {
+        lofty::tag::TagType::Id3v2
+    } else {
+        tagged_file.primary_tag_type()
+    };
+    if tagged_file.tag(desired_type).is_none() {
+        tagged_file.insert_tag(lofty::tag::Tag::new(desired_type));
+    }
+
+    let tag = if tagged_file.tag(desired_type).is_some() {
+        tagged_file.tag_mut(desired_type)
+    } else {
+        tagged_file.first_tag_mut()
+    }
+    .ok_or_else(|| "El contenedor no soporta edición de etiquetas".to_string())?;
+
+    if let Some(a) = tags.artist.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        tag.set_artist(a.to_string());
+    }
+    if let Some(t) = tags.title.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        tag.set_title(t.to_string());
+    }
+    if let Some(al) = tags.album.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        tag.set_album(al.to_string());
+    }
+    if let Some(g) = tags.genre.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        tag.set_genre(g.to_string());
+    }
+    if let Some(c) = tags.comment.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        tag.set_comment(c.to_string());
+    }
+    if tags.year > 0 {
+        tag.set_year(tags.year as u32);
+    }
+    if let Some(bpm) = tags.bpm.filter(|b| *b > 20.0 && *b < 300.0) {
+        tag.insert_text(ItemKey::Bpm, format!("{bpm:.2}"));
+        tag.insert_text(ItemKey::IntegerBpm, format!("{}", bpm.round() as u32));
+    }
+    if let Some(k) = tags.musical_key.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        tag.insert_text(ItemKey::InitialKey, k.to_string());
+    }
+
+    tagged_file
+        .save_to_path(path, WriteOptions::default())
+        .map_err(|e| format!("No se pudo guardar tags en '{}': {}", path.display(), e))
 }

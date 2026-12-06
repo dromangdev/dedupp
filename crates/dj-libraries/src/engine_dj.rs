@@ -114,6 +114,24 @@ pub struct EngineDjDatabase {
     pub db_path: PathBuf,
 }
 
+#[derive(Debug, Clone)]
+pub struct EnginePreflightTrack {
+    pub usb_path: String,
+    pub raw_path: String,
+    pub title: String,
+    pub artist: String,
+    pub bpm: Option<f64>,
+    pub musical_key: Option<String>,
+    pub missing_on_disk: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct EnginePreflightPlaylist {
+    pub id: i64,
+    pub title: String,
+    pub track_usb_paths: Vec<String>,
+}
+
 impl EngineDjDatabase {
     pub fn new<P: AsRef<Path>>(path: P) -> Self {
         Self {
@@ -359,6 +377,132 @@ impl EngineDjDatabase {
         }
 
         Ok(missing)
+    }
+
+    /// Lightweight metadata + orphan-track scan for Pre-Flight Cabina (avoids decoding large blob columns).
+    pub fn scan_preflight_summary(&self, db_dir_on_usb: &str) -> Result<Vec<EnginePreflightTrack>, EngineDjError> {
+        if !self.db_path.exists() {
+            return Err(EngineDjError::NotFound(self.db_path.display().to_string()));
+        }
+        let conn = Connection::open_with_flags(&self.db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        let cols = table_columns(&conn, "Track");
+        let has_bpm_analyzed = cols.contains("bpmAnalyzed");
+        let sql = format!(
+            "SELECT path, filename, title, artist, bpm, key, {} FROM Track",
+            if has_bpm_analyzed { "bpmAnalyzed" } else { "NULL" }
+        );
+        let mut stmt = conn.prepare(&sql)?;
+        let mut rows = stmt.query([])?;
+        let mut out = Vec::new();
+
+        while let Some(row) = rows.next()? {
+            let raw_path: String = row.get::<_, Option<String>>(0)?.unwrap_or_default();
+            let filename: String = row.get::<_, Option<String>>(1)?.unwrap_or_default();
+            let title: String = row.get::<_, Option<String>>(2)?.unwrap_or_default();
+            let artist: String = row.get::<_, Option<String>>(3)?.unwrap_or_default();
+            let bpm_int: Option<f64> = row.get::<_, Option<i64>>(4)?.map(|v| v as f64);
+            let key_idx: Option<i64> = row.get(5)?;
+            let bpm_real: Option<f64> = row.get::<_, Option<f64>>(6)?;
+
+            let bpm = bpm_real
+                .filter(|b| *b > 0.0)
+                .or_else(|| bpm_int.filter(|b| *b > 0.0))
+                .map(|b| (b * 100.0).round() / 100.0);
+            let musical_key = key_idx
+                .map(|k| crate::harmonic::engine_key_to_camelot(Some(k), Some(true)))
+                .filter(|s| !s.is_empty());
+
+            let path_input = if raw_path.trim().is_empty() {
+                filename.as_str()
+            } else {
+                raw_path.as_str()
+            };
+            let usb_path = resolve_engine_track_usb_path(path_input, db_dir_on_usb, None);
+            let missing_on_disk = self.resolve_disk_path(&raw_path).is_none();
+
+            out.push(EnginePreflightTrack {
+                usb_path,
+                raw_path,
+                title,
+                artist,
+                bpm,
+                musical_key,
+                missing_on_disk,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Lightweight playlist listing with resolved USB-relative track paths (no blob decoding).
+    pub fn scan_preflight_playlists(
+        &self,
+        db_dir_on_usb: &str,
+    ) -> Result<Vec<EnginePreflightPlaylist>, EngineDjError> {
+        if !self.db_path.exists() {
+            return Err(EngineDjError::NotFound(self.db_path.display().to_string()));
+        }
+        let conn = Connection::open_with_flags(&self.db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        let mut id_to_usb_path: HashMap<i64, String> = HashMap::new();
+        if let Ok(mut stmt) = conn.prepare("SELECT id, path, filename FROM Track") {
+            if let Ok(rows) = stmt.query_map([], |row| {
+                let id: i64 = row.get(0)?;
+                let raw_path: String = row.get::<_, Option<String>>(1)?.unwrap_or_default();
+                let filename: String = row.get::<_, Option<String>>(2)?.unwrap_or_default();
+                Ok((id, raw_path, filename))
+            }) {
+                for (id, raw_path, filename) in rows.flatten() {
+                    let input = if raw_path.trim().is_empty() {
+                        filename.as_str()
+                    } else {
+                        raw_path.as_str()
+                    };
+                    let usb_path = resolve_engine_track_usb_path(input, db_dir_on_usb, None);
+                    id_to_usb_path.insert(id, usb_path);
+                }
+            }
+        }
+
+        let mut pl_map: HashMap<i64, (String, Vec<String>)> = HashMap::new();
+        let mut pl_order: Vec<i64> = Vec::new();
+        if let Ok(mut stmt) = conn.prepare("SELECT id, title FROM Playlist ORDER BY title COLLATE NOCASE") {
+            if let Ok(rows) = stmt.query_map([], |row| {
+                Ok((row.get::<_, i64>(0)?, row.get::<_, Option<String>>(1)?.unwrap_or_default()))
+            }) {
+                for (id, title) in rows.flatten() {
+                    if !title.trim().is_empty() {
+                        pl_order.push(id);
+                        pl_map.insert(id, (title, Vec::new()));
+                    }
+                }
+            }
+        }
+
+        if let Ok(mut stmt) = conn.prepare("SELECT listId, trackId FROM PlaylistEntity ORDER BY id ASC") {
+            if let Ok(rows) = stmt.query_map([], |row| {
+                Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?))
+            }) {
+                for (list_id, track_id) in rows.flatten() {
+                    if let (Some((_, vec)), Some(usb_path)) =
+                        (pl_map.get_mut(&list_id), id_to_usb_path.get(&track_id))
+                    {
+                        vec.push(usb_path.clone());
+                    }
+                }
+            }
+        }
+
+        Ok(pl_order
+            .into_iter()
+            .filter_map(|id| {
+                pl_map.remove(&id).and_then(|(title, track_usb_paths)| {
+                    (!track_usb_paths.is_empty()).then_some(EnginePreflightPlaylist {
+                        id,
+                        title,
+                        track_usb_paths,
+                    })
+                })
+            })
+            .collect())
     }
 
     /// Elimina de forma atómica y segura las pistas huérfanas/rojas especificadas por ID
