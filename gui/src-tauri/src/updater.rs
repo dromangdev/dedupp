@@ -717,14 +717,23 @@ pub async fn get_app_version_cmd() -> String {
 }
 
 #[tauri::command]
-pub async fn check_app_update_cmd() -> Result<UpdateCheckResult, String> {
+pub async fn check_app_update_cmd(lang: Option<String>) -> Result<UpdateCheckResult, String> {
+    let ui_lang = dedupp_core::UiLang::from_opt(lang.as_deref());
     tauri::async_runtime::spawn_blocking(check_app_update_sync)
         .await
-        .map_err(|e| format!("Error comprobando actualización: {e}"))?
+        .map_err(|e| match ui_lang {
+            dedupp_core::UiLang::En => format!("Error checking updates: {e}"),
+            dedupp_core::UiLang::Fr => format!("Erreur vérification mise à jour : {e}"),
+            dedupp_core::UiLang::Es => format!("Error comprobando actualización: {e}"),
+        })?
 }
 
 #[tauri::command]
-pub async fn install_app_update_cmd(app: tauri::AppHandle) -> Result<String, String> {
+pub async fn install_app_update_cmd(
+    app: tauri::AppHandle,
+    lang: Option<String>,
+) -> Result<String, String> {
+    let ui_lang = dedupp_core::UiLang::from_opt(lang.as_deref());
     let app_clone = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         emit_progress(
@@ -734,20 +743,27 @@ pub async fn install_app_update_cmd(app: tauri::AppHandle) -> Result<String, Str
                 downloaded_bytes: 0,
                 total_bytes: 0,
                 pct: 0,
-                message: "Consultando última versión en GitHub…".into(),
+                message: match ui_lang {
+                    dedupp_core::UiLang::En => "Checking latest GitHub release…".into(),
+                    dedupp_core::UiLang::Fr => "Vérification de la dernière version sur GitHub…".into(),
+                    dedupp_core::UiLang::Es => "Consultando última versión en GitHub…".into(),
+                },
             },
         );
         let info = check_app_update_sync()?;
         if !info.update_available {
-            return Ok(format!(
-                "Dedupp ya está en su última versión (v{}).",
-                info.current_version
-            ));
+            return Ok(match ui_lang {
+                dedupp_core::UiLang::En => format!("Dedupp is already up to date (v{}).", info.current_version),
+                dedupp_core::UiLang::Fr => format!("Dedupp est déjà à jour (v{}).", info.current_version),
+                dedupp_core::UiLang::Es => format!("Dedupp ya está en su última versión (v{}).", info.current_version),
+            });
         }
         let Some(url) = info.asset_url.as_deref() else {
-            return Err(
-                "Hay una nueva versión disponible, pero no se encontró un instalador compatible para este sistema.".to_string(),
-            );
+            return Err(match ui_lang {
+                dedupp_core::UiLang::En => "A new version is available, but no compatible installer was found for this OS.".to_string(),
+                dedupp_core::UiLang::Fr => "Une nouvelle version est disponible, mais aucun installateur compatible n'a été trouvé.".to_string(),
+                dedupp_core::UiLang::Es => "Hay una nueva versión disponible, pero no se encontró un instalador compatible para este sistema.".to_string(),
+            });
         };
         let filename = info
             .asset_name
@@ -778,14 +794,19 @@ pub async fn install_app_update_cmd(app: tauri::AppHandle) -> Result<String, Str
         }
         #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
         {
-            Err(format!(
-                "Paquete descargado en '{}'. Instálalo manualmente.",
-                dest_path.display()
-            ))
+            Err(match ui_lang {
+                dedupp_core::UiLang::En => format!("Package downloaded to '{}'. Install it manually.", dest_path.display()),
+                dedupp_core::UiLang::Fr => format!("Paquet téléchargé dans « {} ». Installez-le manuellement.", dest_path.display()),
+                dedupp_core::UiLang::Es => format!("Paquete descargado en '{}'. Instálalo manualmente.", dest_path.display()),
+            })
         }
     })
     .await
-    .map_err(|e| format!("Error ejecutando actualización: {e}"))?
+    .map_err(|e| match ui_lang {
+        dedupp_core::UiLang::En => format!("Error installing update: {e}"),
+        dedupp_core::UiLang::Fr => format!("Erreur lors de la mise à jour : {e}"),
+        dedupp_core::UiLang::Es => format!("Error ejecutando actualización: {e}"),
+    })?
 }
 
 #[tauri::command]

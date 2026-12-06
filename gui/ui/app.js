@@ -175,405 +175,34 @@ function getAudioContext() {
 }
 
 // ==========================================================================
-// Sistema de Internacionalización (i18n: es, en, fr)
+// Sistema de Internacionalización (delegado al motor unificado DeduppI18n)
 // ==========================================================================
 let currentLanguage = "es";
 
-const i18n = {
-  es: {
-    brand_title: "Dedupp",
-    brand_subtitle: "Limpiador de Colecciones DJ",
-    badge_engine_title: "Base de datos Engine OS / Denon (m.db)",
-    badge_serato_title: "Metadatos Serato DJ (_Serato_ y Cues GEOB)",
-    badge_rekordbox_title: "Colección Pioneer / Rekordbox (XML / PIONEER)",
-    btn_engine_clean: "Limpiar Engine DJ",
-    btn_rekordbox_clean: "Cabina Rekordbox",
-    btn_settings: "Ajustes",
-    source_label: "Unidad USB o Carpeta:",
-    drives_searching: "Buscando unidades conectadas...",
-    btn_refresh_drives_title: "Actualizar lista de unidades USB",
-    btn_browse_folder: "Examinar...",
-    path_label: "Ruta activa:",
-    storage_free_of: "libres de",
-    storage_reclaimable: "recuperables",
-    storage_refresh: "Actualizar espacio",
-    tolerance_label: "Tolerancia de Duración:",
-    tolerance_hint: "Margen para temas idénticos",
-    tolerance_sec: "seg",
-    smart_policy_label: "Criterio Automático:",
-    smart_policy_pill: "<span>💎 Calidad</span><span class=\"sep\">›</span><span>🛡️ Cues DJ</span><span class=\"sep\">›</span><span>⏱️ Reciente</span>",
-    btn_scan: "Escanear y Previsualizar",
-    btn_scanning: "Escaneando...",
-    protect_cues_label: "Proteger pistas con <strong>Hot Cues, Loops o Playlists</strong> de DJ",
-    versions_hint: "Diferentes versiones (Radio vs Extended) se conservan.",
-    progress_analyzing: "Analizando archivos de audio...",
-    progress_processed: "archivos procesados",
-    progress_log_toggle: "Registro de actividad",
-    log_title: "Actividad del Sistema",
-    log_clear: "Limpiar",
-    stat_scanned: "Pistas Analizadas",
-    stat_groups: "Grupos Duplicados",
-    stat_redundant: "Archivos a Limpiar",
-    stat_reclaimable: "Espacio Recuperable",
-    results_title: "Resultados del Análisis",
-    btn_export_csv: "Exportar CSV",
-    btn_move_duplicates: "Mover Duplicados...",
-    empty_title: "Selecciona tu unidad USB o carpeta",
-    empty_desc: "Elige tu memoria USB en el desplegable superior y pulsa <strong>Escanear</strong>.<br>Dedupp analizará códecs, bitrates y datos de librerías DJ sin modificar tus archivos.",
-    empty_clean_title: "¡Colección impecable!",
-    empty_clean_desc: "No se encontraron canciones duplicadas en la unidad seleccionada.",
-    status_ready: "Listo",
-    status_scanning: "Escaneando archivos...",
-    status_cleaning: "Moviendo archivos...",
-    status_completed: "Operación completada con éxito.",
-    subfolder_selected: "Subcarpeta seleccionada",
-    // Modal duplicados
-    modal_dup_title: "Gestión de Archivos Duplicados",
-    opt_trash_title: "🗑️ Papelera (Agrupados en una sola carpeta) — Recomendado",
-    opt_trash_desc: "Reúne todas las canciones duplicadas dentro de una única carpeta fechada y la traslada a la Papelera. No ensucia la papelera con cientos de archivos sueltos y permite liberar espacio real al vaciarla.",
-    opt_quarantine_title: "🛡️ Mover a Carpeta de Cuarentena en la unidad",
-    opt_quarantine_desc: "Aísla los temas en .dedupp_quarantine/ con un registro manifest.json. (No libera espacio de disco hasta que borres esa carpeta).",
-    sync_engine_title: "🔄 Sincronizar automáticamente con Engine DJ (Recomendado)",
-    sync_engine_desc: "Re-vincula las playlists al tema conservado de mayor calidad y elimina los temas duplicados de m.db para que nunca aparezcan en rojo.",
-    sync_rekordbox_title: "💿 Sincronizar playlists de Cabina Pioneer / Rekordbox (Recomendado)",
-    sync_rekordbox_desc: "Re-vincula las playlists de export.pdb hacia el tema conservado para que sigan reproduciéndose sin errores \"TRACK NOT FOUND\" en CDJs.",
-    btn_open_trash_finder: "📂 Abrir Papelera en Finder",
-    btn_cancel: "Cancelar",
-    btn_close: "Cerrar",
-    btn_confirm_move: "Confirmar y Trasladar",
-    // Engine DJ Modal
-    engine_modal_title: "Mantenimiento de Engine DJ",
-    engine_modal_subtitle: "Eliminación de pistas rojas y re-vinculación de playlists",
-    engine_alert_title: "Engine DJ está abierto en tu ordenador",
-    engine_alert_desc: "Para proteger la base de datos <code>m.db</code>, <strong>cierra Engine DJ</strong> antes de purgar las pistas. Al terminar, vuelve a abrirlo y las pistas rojas habrán desaparecido.",
-    btn_recheck: "Comprobar de nuevo",
-    db_sqlite_label: "Base de Datos SQLite:",
-    engine_red_tracks: "Pistas rojas (Archivos inexistentes)",
-    backup_label: "Copia de Seguridad",
-    backup_desc: "Respaldo automático previo de <code>m.db</code>",
-    orphan_tracks_engine_title: "Pistas huérfanas detectadas en Engine DJ:",
-    th_title_file: "Título / Archivo",
-    th_artist: "Artista",
-    th_playlists: "Playlists Afectadas",
-    engine_safety_note: "🛡️ <strong>100% Seguro:</strong> Se genera automáticamente una copia de seguridad <code>m.db.backup_*</code> antes de cualquier escritura. Las listas de reproducción reorganizan su índice interno para evitar saltos.",
-    btn_clean_collection: "Limpiar colección",
-    // Rekordbox Modal
-    rekordbox_modal_title: "Mantenimiento de Cabina Pioneer / Rekordbox",
-    rekordbox_modal_subtitle: "Limpieza de pistas inexistentes en USB (export.pdb) para evitar errores \"TRACK NOT FOUND\" en CDJs",
-    rekordbox_alert_title: "Rekordbox está abierto en tu ordenador",
-    rekordbox_alert_desc: "Para proteger la base de datos de exportación <code>export.pdb</code> en el USB, <strong>cierra Rekordbox</strong> antes de purgar las pistas de cabina. Al terminar, la base de datos estará limpia y optimizada.",
-    rekordbox_db_label: "Base de Datos de Cabina (DeviceSQL):",
-    rekordbox_orphan_tracks: "Pistas huérfanas en cabina (Error CDJ)",
-    rekordbox_total_tracks_desc: "Pistas totales registradas en <code>export.pdb</code>",
-    orphan_tracks_rekordbox_title: "Pistas con archivo ausente en disco (darían error en CDJ/XDJ):",
-    th_rekordbox_playlists: "Playlists de Cabina Afectadas",
-    rekordbox_safety_note: "🛡️ <strong>100% Seguro:</strong> Se genera automáticamente una copia de seguridad <code>export.pdb.backup_*</code> antes de cualquier modificación. Los reproductores CDJ/XDJ leerán las listas sin interrupciones ni pantallas rojas.",
-    // Settings Modal
-    settings_title: "Configuración & Efectos de Sonido",
-    settings_audio_header: "🔊 Efectos de Audio",
-    setting_sound_play: "Reproducir sonido al eliminar o trasladar archivos",
-    setting_sound_clean_label: "Efecto al completar la limpieza:",
-    sound_trash: "🗑️ Papelera Clásica (Sonido original de macOS Finder)",
-    sound_scratch: "💽 DJ Vinyl Scratch (Frenazo / Spinback de Vinilo)",
-    sound_airhorn: "🎺 DJ Club Airhorn (Bocina de Fiesta DJ)",
-    sound_marimba: "🎵 Acorde Armónico (Major 7th Marimba)",
-    sound_pop: "🕹️ Arcade Pop / Burbuja",
-    btn_test_sound: "▶️ Probar Sonido",
-    setting_volume_label: "Volumen del efecto:",
-    settings_dj_header: "🎛️ Preferencias de Análisis DJ",
-    setting_protect_cues_label: "Proteger siempre pistas con Cues/Playlists DJ",
-    settings_lang_header: "🌐 Idioma / Language / Langue",
-    setting_lang_label: "Idioma de la aplicación:",
-    settings_update_header: "🚀 Actualizaciones de la Aplicación",
-    setting_current_version_label: "Versión instalada:",
-    setting_auto_update_label: "Buscar actualizaciones automáticamente al abrir la app",
-    btn_check_update: "🔍 Buscar actualización",
-    btn_install_update: "⬇️ Actualizar ahora",
-    btn_open_release_notes: "Ver notas en GitHub",
-    btn_save_changes: "Guardar Cambios",
-    log_settings_saved: "⚙️ Configuración y preferencias guardadas con éxito.",
-    settings_tab_cleaner: "Limpiador & General",
-    settings_tab_studio: "Playlist Studio",
-    settings_studio_cues_header: "✨ Nomenclatura de Auto-Cues IA",
-    setting_auto_cue_suffix_label: "Sufijo tras la letra (sustituye a “IA”):",
-    setting_auto_cue_suffix_ph: "IA (o déjalo vacío)",
-    btn_reset_cue_suffix: "Usar “IA”",
-    setting_auto_cue_legend: "Estilo Rekordbox (<code>A</code>–<code>H</code>): se colocan dinámicamente según los cambios reales y transients de cada canción.",
-    filter_all: "Todos",
-    filter_quality: "💎 Por calidad",
-    filter_recent: "🕒 Versión más reciente",
-    filter_cues: "🎧 Por Cues DJ",
-    // Table badges
-    pill_keep: "CONSERVAR",
-    pill_discard: "ELIMINAR",
-    reason_prefix: "Motivo: ",
-    no_dj_data: "Sin datos DJ",
-  },
-  en: {
-    brand_title: "Dedupp",
-    brand_subtitle: "DJ Collection Cleaner",
-    badge_engine_title: "Engine OS / Denon Database (m.db)",
-    badge_serato_title: "Serato DJ Metadata (_Serato_ & GEOB Cues)",
-    badge_rekordbox_title: "Pioneer / Rekordbox Collection (XML / PIONEER)",
-    btn_engine_clean: "Clean Engine DJ",
-    btn_rekordbox_clean: "Rekordbox Booth",
-    btn_settings: "Settings",
-    source_label: "USB Drive or Folder:",
-    drives_searching: "Searching connected drives...",
-    btn_refresh_drives_title: "Refresh USB drives list",
-    btn_browse_folder: "Browse...",
-    path_label: "Active path:",
-    storage_free_of: "free of",
-    storage_reclaimable: "reclaimable",
-    storage_refresh: "Refresh space",
-    tolerance_label: "Duration Tolerance:",
-    tolerance_hint: "Margin for identical tracks",
-    tolerance_sec: "sec",
-    smart_policy_label: "Automatic Criterion:",
-    smart_policy_pill: "<span>💎 Quality</span><span class=\"sep\">›</span><span>🛡️ DJ Cues</span><span class=\"sep\">›</span><span>⏱️ Recent</span>",
-    btn_scan: "Scan & Preview",
-    btn_scanning: "Scanning...",
-    protect_cues_label: "Protect tracks with DJ <strong>Hot Cues, Loops or Playlists</strong>",
-    versions_hint: "Different versions (Radio vs Extended) are kept.",
-    progress_analyzing: "Analyzing audio files...",
-    progress_processed: "files processed",
-    progress_log_toggle: "Activity log",
-    log_title: "System Activity",
-    log_clear: "Clear",
-    stat_scanned: "Tracks Analyzed",
-    stat_groups: "Duplicate Groups",
-    stat_redundant: "Files to Clean",
-    stat_reclaimable: "Reclaimable Space",
-    results_title: "Analysis Results",
-    btn_export_csv: "Export CSV",
-    btn_move_duplicates: "Move Duplicates...",
-    empty_title: "Select your USB drive or folder",
-    empty_desc: "Choose your USB drive from the dropdown above and click <strong>Scan</strong>.<br>Dedupp will analyze codecs, bitrates and DJ library metadata without modifying your files.",
-    empty_clean_title: "Flawless collection!",
-    empty_clean_desc: "No duplicate tracks were found in the selected location.",
-    status_ready: "Ready",
-    status_scanning: "Scanning files...",
-    status_cleaning: "Moving files...",
-    status_completed: "Operation completed successfully.",
-    subfolder_selected: "Subfolder selected",
-    modal_dup_title: "Duplicate Files Management",
-    opt_trash_title: "🗑️ Trash (Grouped in a single folder) — Recommended",
-    opt_trash_desc: "Gathers all duplicate songs into a single dated folder and moves it to Trash. Keeps trash organized and allows reclaiming disk space when emptied.",
-    opt_quarantine_title: "🛡️ Move to Quarantine Folder on drive",
-    opt_quarantine_desc: "Isolates tracks in .dedupp_quarantine/ with a manifest.json log. (Does not free disk space until the folder is emptied).",
-    sync_engine_title: "🔄 Auto-sync with Engine DJ (Recommended)",
-    sync_engine_desc: "Relinks playlists to the highest quality preserved track and removes duplicate entries from m.db so they never appear red.",
-    sync_rekordbox_title: "💿 Sync Pioneer / Rekordbox Booth playlists (Recommended)",
-    sync_rekordbox_desc: "Relinks export.pdb playlists to the preserved track to prevent \"TRACK NOT FOUND\" errors on CDJs.",
-    btn_open_trash_finder: "📂 Open Trash in Finder",
-    btn_cancel: "Cancel",
-    btn_close: "Close",
-    btn_confirm_move: "Confirm & Move",
-    engine_modal_title: "Engine DJ Maintenance",
-    engine_modal_subtitle: "Red track cleanup and playlist relinking",
-    engine_alert_title: "Engine DJ is currently open on your computer",
-    engine_alert_desc: "To protect the <code>m.db</code> database, please <strong>close Engine DJ</strong> before purging tracks. Once finished, reopen it and red tracks will be gone.",
-    btn_recheck: "Check again",
-    db_sqlite_label: "SQLite Database:",
-    engine_red_tracks: "Red tracks (Missing audio files)",
-    backup_label: "Backup",
-    backup_desc: "Automatic backup created for <code>m.db</code>",
-    orphan_tracks_engine_title: "Missing tracks found in Engine DJ:",
-    th_title_file: "Title / File",
-    th_artist: "Artist",
-    th_playlists: "Affected Playlists",
-    engine_safety_note: "🛡️ <strong>100% Safe:</strong> An automatic backup <code>m.db.backup_*</code> is generated before any modification. Playlists reorder their internal indices seamlessly.",
-    btn_clean_collection: "Clean collection",
-    rekordbox_modal_title: "Pioneer / Rekordbox Booth Maintenance",
-    rekordbox_modal_subtitle: "Cleanup of missing tracks on USB (export.pdb) to avoid \"TRACK NOT FOUND\" errors on CDJs",
-    rekordbox_alert_title: "Rekordbox is currently open on your computer",
-    rekordbox_alert_desc: "To protect the USB export database <code>export.pdb</code>, please <strong>close Rekordbox</strong> before purging booth tracks. The database will be clean and optimized.",
-    rekordbox_db_label: "Booth Database (DeviceSQL):",
-    rekordbox_orphan_tracks: "Missing tracks in booth (CDJ Load Error)",
-    rekordbox_total_tracks_desc: "Total tracks registered in <code>export.pdb</code>",
-    orphan_tracks_rekordbox_title: "Tracks missing on disk (would trigger CDJ error):",
-    th_rekordbox_playlists: "Affected Booth Playlists",
-    rekordbox_safety_note: "🛡️ <strong>100% Safe:</strong> An automatic backup <code>export.pdb.backup_*</code> is generated before any modification. CDJ/XDJ players will read lists without missing track warnings.",
-    settings_title: "Settings & Sound Effects",
-    settings_audio_header: "🔊 Audio Effects",
-    setting_sound_play: "Play sound effect when deleting or moving files",
-    setting_sound_clean_label: "Sound effect upon cleaning completion:",
-    sound_trash: "🗑️ Classic Trash (Original macOS Finder sound)",
-    sound_scratch: "💽 DJ Vinyl Scratch (Spinback / Brake)",
-    sound_airhorn: "🎺 DJ Club Airhorn (Party horn)",
-    sound_marimba: "🎵 Harmonic Chord (Major 7th Marimba)",
-    sound_pop: "🕹️ Arcade Pop / Bubble",
-    btn_test_sound: "▶️ Test Sound",
-    setting_volume_label: "Sound effect volume:",
-    settings_dj_header: "🎛️ DJ Analysis Preferences",
-    setting_protect_cues_label: "Always protect tracks with DJ Cues/Playlists",
-    settings_lang_header: "🌐 Language / Idioma / Langue",
-    setting_lang_label: "Application language:",
-    settings_update_header: "🚀 Application Updates",
-    setting_current_version_label: "Installed version:",
-    setting_auto_update_label: "Automatically check for updates on startup",
-    btn_check_update: "🔍 Check for Updates",
-    btn_install_update: "⬇️ Update Now",
-    btn_open_release_notes: "View Release Notes",
-    btn_save_changes: "Save Changes",
-    log_settings_saved: "⚙️ Settings and preferences saved successfully.",
-    settings_tab_cleaner: "Cleaner & General",
-    settings_tab_studio: "Playlist Studio",
-    settings_studio_cues_header: "✨ AI Auto-Cue Naming",
-    setting_auto_cue_suffix_label: "Suffix after letter (replaces “IA”):",
-    setting_auto_cue_suffix_ph: "IA (or leave empty)",
-    btn_reset_cue_suffix: "Use “IA”",
-    setting_auto_cue_legend: "Rekordbox style (<code>A</code>–<code>H</code>): placed dynamically from each song's structure and transients.",
-    filter_all: "All",
-    filter_quality: "💎 Best quality",
-    filter_recent: "🕒 Latest version",
-    filter_cues: "🎧 By DJ Cues",
-    pill_keep: "KEEP",
-    pill_discard: "REMOVE",
-    reason_prefix: "Reason: ",
-    no_dj_data: "No DJ data",
-  },
-  fr: {
-    brand_title: "Dedupp",
-    brand_subtitle: "Nettoyeur de Collections DJ",
-    badge_engine_title: "Base de données Engine OS / Denon (m.db)",
-    badge_serato_title: "Métadonnées Serato DJ (_Serato_ & Cues GEOB)",
-    badge_rekordbox_title: "Collection Pioneer / Rekordbox (XML / PIONEER)",
-    btn_engine_clean: "Nettoyer Engine DJ",
-    btn_rekordbox_clean: "Cabine Rekordbox",
-    btn_settings: "Réglages",
-    source_label: "Clé USB ou Dossier :",
-    drives_searching: "Recherche des disques connectés...",
-    btn_refresh_drives_title: "Actualiser la liste des clés USB",
-    btn_browse_folder: "Parcourir...",
-    path_label: "Chemin actif :",
-    storage_free_of: "libres sur",
-    storage_reclaimable: "récupérables",
-    storage_refresh: "Actualiser l'espace",
-    tolerance_label: "Tolérance de Durée :",
-    tolerance_hint: "Marge pour morceaux identiques",
-    tolerance_sec: "sec",
-    smart_policy_label: "Critère Automatique :",
-    smart_policy_pill: "<span>💎 Qualité</span><span class=\"sep\">›</span><span>🛡️ Cues DJ</span><span class=\"sep\">›</span><span>⏱️ Récent</span>",
-    btn_scan: "Analyser et Prévisualiser",
-    btn_scanning: "Analyse en cours...",
-    protect_cues_label: "Protéger les pistes avec <strong>Hot Cues, Loops ou Playlists</strong> DJ",
-    versions_hint: "Les versions différentes (Radio vs Extended) sont conservées.",
-    progress_analyzing: "Analyse des fichiers audio...",
-    progress_processed: "fichiers traités",
-    progress_log_toggle: "Journal d'activité",
-    log_title: "Activité du Système",
-    log_clear: "Effacer",
-    stat_scanned: "Pistes Analysées",
-    stat_groups: "Groupes de Doublons",
-    stat_redundant: "Fichiers à Nettoyer",
-    stat_reclaimable: "Espace Récupérable",
-    results_title: "Résultats de l'Analyse",
-    btn_export_csv: "Exporter CSV",
-    btn_move_duplicates: "Déplacer les Doublons...",
-    empty_title: "Sélectionnez votre clé USB ou dossier",
-    empty_desc: "Choisissez votre clé USB dans le menu déroulant et cliquez sur <strong>Analyser</strong>.<br>Dedupp analysera les codecs, débits et données DJ sans modifier vos fichiers.",
-    empty_clean_title: "Collection impeccable !",
-    empty_clean_desc: "Aucun morceau en double n'a été trouvé dans l'emplacement sélectionné.",
-    status_ready: "Prêt",
-    status_scanning: "Analyse des fichiers...",
-    status_cleaning: "Déplacement des fichiers...",
-    status_completed: "Opération terminée avec succès.",
-    subfolder_selected: "Sous-dossier sélectionné",
-    modal_dup_title: "Gestion des Fichiers en Double",
-    opt_trash_title: "🗑️ Corbeille (Regroupés dans un seul dossier) — Recommandé",
-    opt_trash_desc: "Rassemble tous les morceaux en double dans un seul dossier daté et le déplace vers la Corbeille. Garde la corbeille propre et libère de l'espace réel lorsqu'elle est vidée.",
-    opt_quarantine_title: "🛡️ Déplacer vers le Dossier de Quarantaine du disque",
-    opt_quarantine_desc: "Isole les morceaux dans .dedupp_quarantine/ avec un fichier manifest.json. (Ne libère pas d'espace disque tant que le dossier n'est pas supprimé).",
-    sync_engine_title: "🔄 Synchroniser auto avec Engine DJ (Recommandé)",
-    sync_engine_desc: "Relie les playlists au morceau conservé de meilleure qualité et supprime les doublons de m.db pour qu'ils n'apparaissent jamais en rouge.",
-    sync_rekordbox_title: "💿 Synchroniser les playlists Pioneer / Rekordbox (Recommandé)",
-    sync_rekordbox_desc: "Relie les playlists dans export.pdb au morceau conservé pour éviter les erreurs \"TRACK NOT FOUND\" sur les lecteurs CDJ.",
-    btn_open_trash_finder: "📂 Ouvrir la Corbeille dans Finder",
-    btn_cancel: "Annuler",
-    btn_close: "Fermer",
-    btn_confirm_move: "Confirmer et Déplacer",
-    engine_modal_title: "Maintenance Engine DJ",
-    engine_modal_subtitle: "Suppression des pistes rouges et synchronisation des playlists",
-    engine_alert_title: "Engine DJ est ouvert sur votre ordinateur",
-    engine_alert_desc: "Pour protéger la base de données <code>m.db</code>, veuillez <strong>fermer Engine DJ</strong> avant de purger les pistes.",
-    btn_recheck: "Vérifier à nouveau",
-    db_sqlite_label: "Base de Données SQLite :",
-    engine_red_tracks: "Pistes rouges (Fichiers absents)",
-    backup_label: "Copie de Sauvegarde",
-    backup_desc: "Sauvegarde automatique préalable de <code>m.db</code>",
-    orphan_tracks_engine_title: "Pistes orphelines détectées dans Engine DJ :",
-    th_title_file: "Titre / Fichier",
-    th_artist: "Artiste",
-    th_playlists: "Playlists Affectées",
-    engine_safety_note: "🛡️ <strong>100% Sûr :</strong> Une sauvegarde automatique <code>m.db.backup_*</code> est générée avant toute modification.",
-    btn_clean_collection: "Nettoyer la collection",
-    rekordbox_modal_title: "Maintenance Cabine Pioneer / Rekordbox",
-    rekordbox_modal_subtitle: "Nettoyage des pistes absentes sur clé USB (export.pdb) pour éviter les erreurs sur CDJs",
-    rekordbox_alert_title: "Rekordbox est ouvert sur votre ordinateur",
-    rekordbox_alert_desc: "Pour protéger la base de données <code>export.pdb</code>, veuillez <strong>fermer Rekordbox</strong> avant de purger.",
-    rekordbox_db_label: "Base de Données Cabine (DeviceSQL) :",
-    rekordbox_orphan_tracks: "Pistes orphelines en cabine (Erreur CDJ)",
-    rekordbox_total_tracks_desc: "Pistes totales enregistrées dans <code>export.pdb</code>",
-    orphan_tracks_rekordbox_title: "Pistes avec fichier absent du disque (erreur sur CDJ/XDJ) :",
-    th_rekordbox_playlists: "Playlists de Cabine Affectées",
-    rekordbox_safety_note: "🛡️ <strong>100% Sûr :</strong> Une copie de sauvegarde <code>export.pdb.backup_*</code> est créée automatiquement avant toute écriture.",
-    settings_title: "Paramètres & Effets Sonores",
-    settings_audio_header: "🔊 Effets Audio",
-    setting_sound_play: "Jouer un son lors du déplacement des fichiers",
-    setting_sound_clean_label: "Effet sonore à la fin du nettoyage :",
-    sound_trash: "🗑️ Corbeille Classique (Son macOS Finder)",
-    sound_scratch: "💽 DJ Vinyl Scratch (Spinback de Vinyle)",
-    sound_airhorn: "🎺 DJ Club Airhorn (Klaxon de Fête)",
-    sound_marimba: "🎵 Accord Harmonique (Marimba 7e majeure)",
-    sound_pop: "🕹️ Arcade Pop / Bulle",
-    btn_test_sound: "▶️ Tester le Son",
-    setting_volume_label: "Volume de l'effet sonore :",
-    settings_dj_header: "🎛️ Préférences d'Analyse DJ",
-    setting_protect_cues_label: "Toujours protéger les pistes avec Cues/Playlists DJ",
-    settings_lang_header: "🌐 Langue / Language / Idioma",
-    setting_lang_label: "Langue de l'application :",
-    settings_update_header: "🚀 Mises à jour de l'application",
-    setting_current_version_label: "Version installée :",
-    setting_auto_update_label: "Rechercher les mises à jour automatiquement au démarrage",
-    btn_check_update: "🔍 Rechercher une mise à jour",
-    btn_install_update: "⬇️ Mettre à jour maintenant",
-    btn_open_release_notes: "Notes de version GitHub",
-    btn_save_changes: "Enregistrer les Modifications",
-    log_settings_saved: "⚙️ Paramètres et préférences enregistrés avec succès.",
-    settings_tab_cleaner: "Nettoyage & Général",
-    settings_tab_studio: "Playlist Studio",
-    settings_studio_cues_header: "✨ Nommage des Auto-Cues IA",
-    setting_auto_cue_suffix_label: "Suffixe après la lettre (remplace « IA ») :",
-    setting_auto_cue_suffix_ph: "IA (ou laisser vide)",
-    btn_reset_cue_suffix: "Utiliser « IA »",
-    setting_auto_cue_legend: "Style Rekordbox (<code>A</code>–<code>H</code>) : placés dynamiquement selon la structure et les transitoires du morceau.",
-    filter_all: "Tous",
-    filter_quality: "💎 Meilleure qualité",
-    filter_recent: "🕒 Version récente",
-    filter_cues: "🎧 Par Cues DJ",
-    pill_keep: "CONSERVER",
-    pill_discard: "SUPPRIMER",
-    reason_prefix: "Raison : ",
-    no_dj_data: "Sans données DJ",
+function getResolvedLang() {
+  if (window.DeduppI18n) {
+    return window.DeduppI18n.getLang();
   }
-};
-
-function t(key, vars = {}) {
-  const dict = i18n[currentLanguage] || i18n["es"];
-  let str = dict[key] || (i18n["es"] && i18n["es"][key]) || key;
-  for (const [k, v] of Object.entries(vars)) {
-    str = str.replace(new RegExp(`{${k}}`, "g"), v);
-  }
-  return str;
+  return currentLanguage || "es";
 }
 
-function applyAppLanguage(lang) {
-  if (!i18n[lang]) lang = "es";
-  currentLanguage = lang;
-  document.documentElement.lang = lang;
+function t(key, vars = {}) {
+  if (window.DeduppI18n) {
+    return window.DeduppI18n.t(key, vars);
+  }
+  return key;
+}
 
-  // Header & Brand
+function applyAppLanguage(langPref) {
+  const pref = langPref || "auto";
+  if (window.DeduppI18n) {
+    currentLanguage = window.DeduppI18n.setPreference(pref, { emit: false });
+  } else {
+    currentLanguage = pref === "auto" ? "es" : pref;
+    document.documentElement.lang = currentLanguage;
+  }
+
+  // Header & Brand (uses data-i18n* for most elements, keeping explicit selectors synced too)
   const brandH1 = document.querySelector(".brand-text h1");
   if (brandH1) brandH1.innerText = t("brand_title");
   const brandSub = document.querySelector(".brand-text .subtitle");
@@ -620,19 +249,22 @@ function applyAppLanguage(lang) {
   const policyPill = document.querySelector(".policy-pill");
   if (policyPill) policyPill.innerHTML = t("smart_policy_pill");
   if (scanText) scanText.innerText = t("btn_scan");
-  const cuesLabel = document.querySelector(".options-row label span:last-child");
+  const cuesLabel = document.querySelector("label[for='protect-cues'] span:last-child");
   if (cuesLabel) cuesLabel.innerHTML = t("protect_cues_label");
   const versionsTip = document.querySelector(".options-row .info-tip");
   if (versionsTip) versionsTip.innerText = t("versions_hint");
 
   // Progress Panel
-  if (btnToggleLog) btnToggleLog.innerText = isLogVisible ? "Ocultar actividad" : t("progress_log_toggle");
+  if (btnToggleLog) btnToggleLog.innerText = isLogVisible ? t("progress_log_hide") : t("progress_log_toggle");
   const logTitleEl = document.querySelector(".log-console-title");
   if (logTitleEl) {
     const existingCount = document.getElementById("log-count-pill")?.textContent || "0";
     logTitleEl.innerHTML = `<span class="activity-pulse-dot" aria-hidden="true"></span><span>${t("log_title")}</span><span id="log-count-pill" class="activity-count-pill">${existingCount}</span>`;
   }
   if (btnClearLog) btnClearLog.innerText = t("log_clear");
+  if (progressCount && (!progressPanel || progressPanel.style.display === "none")) {
+    progressCount.innerText = t("progress_processed_init");
+  }
 
   // Stats
   const statLabels = document.querySelectorAll(".stat-card .stat-label");
@@ -654,7 +286,7 @@ function applyAppLanguage(lang) {
     const s = btnApplyQuarantine.querySelector("span");
     if (s) s.innerText = t("btn_move_duplicates");
   }
-  if (emptyState) {
+  if (emptyState && (!currentDecisions || currentDecisions.length === 0)) {
     const h3 = emptyState.querySelector("h3");
     if (h3) h3.innerText = t("empty_title");
     const p = emptyState.querySelector("p");
@@ -671,7 +303,7 @@ function applyAppLanguage(lang) {
   const optQuarTitle = document.querySelector("#opt-quarantine .mode-text strong");
   if (optQuarTitle) optQuarTitle.innerText = t("opt_quarantine_title");
   const optQuarDesc = document.querySelector("#opt-quarantine .mode-text p");
-  if (optQuarDesc) optQuarDesc.innerText = t("opt_quarantine_desc");
+  if (optQuarDesc) optQuarDesc.innerHTML = t("opt_quarantine_desc");
 
   const syncEngTitle = document.querySelector("#engine-sync-card .engine-sync-desc strong");
   if (syncEngTitle) syncEngTitle.innerText = t("sync_engine_title");
@@ -785,16 +417,16 @@ function applyAppLanguage(lang) {
   const sndChoiceLbl = document.querySelector("label[for='setting-sound-choice']");
   if (sndChoiceLbl) sndChoiceLbl.innerText = t("setting_sound_clean_label");
 
-  const optTrash = document.querySelector("#setting-sound-choice option[value='trash']");
-  if (optTrash) optTrash.innerText = t("sound_trash");
-  const optScratch = document.querySelector("#setting-sound-choice option[value='scratch']");
-  if (optScratch) optScratch.innerText = t("sound_scratch");
-  const optAirhorn = document.querySelector("#setting-sound-choice option[value='airhorn']");
-  if (optAirhorn) optAirhorn.innerText = t("sound_airhorn");
-  const optMarimba = document.querySelector("#setting-sound-choice option[value='marimba']");
-  if (optMarimba) optMarimba.innerText = t("sound_marimba");
-  const optPop = document.querySelector("#setting-sound-choice option[value='pop']");
-  if (optPop) optPop.innerText = t("sound_pop");
+  const optTrashEl = document.querySelector("#setting-sound-choice option[value='trash']");
+  if (optTrashEl) optTrashEl.innerText = t("sound_trash");
+  const optScratchEl = document.querySelector("#setting-sound-choice option[value='scratch']");
+  if (optScratchEl) optScratchEl.innerText = t("sound_scratch");
+  const optAirhornEl = document.querySelector("#setting-sound-choice option[value='airhorn']");
+  if (optAirhornEl) optAirhornEl.innerText = t("sound_airhorn");
+  const optMarimbaEl = document.querySelector("#setting-sound-choice option[value='marimba']");
+  if (optMarimbaEl) optMarimbaEl.innerText = t("sound_marimba");
+  const optPopEl = document.querySelector("#setting-sound-choice option[value='pop']");
+  if (optPopEl) optPopEl.innerText = t("sound_pop");
 
   if (btnTestSound) btnTestSound.innerText = t("btn_test_sound");
   const volLbl = document.querySelector("label[for='setting-sound-volume']");
@@ -807,12 +439,21 @@ function applyAppLanguage(lang) {
   if (btnCancelSettings) btnCancelSettings.innerText = t("btn_cancel");
   if (btnCloseSettings) btnCloseSettings.innerText = t("btn_save_changes");
 
-  if (settingLanguageChoice) settingLanguageChoice.value = lang;
+  if (settingLanguageChoice) settingLanguageChoice.value = pref;
+  if (statusMsg && (!progressPanel || progressPanel.style.display === "none") && (!currentDecisions || currentDecisions.length === 0)) {
+    statusMsg.innerText = t("status_ready");
+  }
 
   if (currentDecisions && currentDecisions.length > 0) {
     renderDecisions(currentDecisions);
   }
-  window.dispatchEvent(new CustomEvent("dedupp-lang-changed", { detail: { lang } }));
+  if (typeof renderUpdateCheckUi === "function" && typeof latestUpdateInfo !== "undefined" && latestUpdateInfo) {
+    renderUpdateCheckUi(latestUpdateInfo, false);
+  }
+  if (typeof dedupeComparator !== "undefined" && dedupeComparator.refreshLanguage) {
+    dedupeComparator.refreshLanguage();
+  }
+  window.dispatchEvent(new CustomEvent("dedupp-lang-changed", { detail: { lang: currentLanguage, preference: pref } }));
 }
 
 let soundSettings = {
@@ -820,7 +461,7 @@ let soundSettings = {
   sound: "trash",
   volume: 0.85,
   protectCuesDefault: true,
-  language: "es",
+  language: "auto",
   autoUpdateCheck: true,
   autoCueSuffix: "IA",
 };
@@ -867,7 +508,7 @@ function applySettingsToForm(settings) {
     if (volumeValText) volumeValText.innerText = `${Math.round(settings.volume * 100)}%`;
   }
   if (settingProtectCuesDefault) settingProtectCuesDefault.checked = settings.protectCuesDefault;
-  if (settingLanguageChoice) settingLanguageChoice.value = settings.language || "es";
+  if (settingLanguageChoice) settingLanguageChoice.value = settings.language || "auto";
   if (settingAutoUpdateCheck) settingAutoUpdateCheck.checked = settings.autoUpdateCheck !== false;
   const suffixVal = settings.autoCueSuffix !== undefined ? settings.autoCueSuffix : "IA";
   if (settingAutoCueSuffix) settingAutoCueSuffix.value = suffixVal;
@@ -882,11 +523,11 @@ function loadSettingsFromStorage() {
       soundSettings = { ...soundSettings, ...parsed };
     }
   } catch (e) {
-    console.warn("No se pudieron cargar ajustes:", e);
+    console.warn("Could not load settings:", e);
   }
   applySettingsToForm(soundSettings);
   if (protectCuesCheckbox) protectCuesCheckbox.checked = soundSettings.protectCuesDefault;
-  applyAppLanguage(soundSettings.language || "es");
+  applyAppLanguage(soundSettings.language || "auto");
 }
 
 function saveSettingsToStorage() {
@@ -1070,11 +711,13 @@ async function updateStorageWidget(path) {
       storageDriveName.innerText = parts[parts.length - 1] || path;
     }
     if (storageBadgeType) {
-      storageBadgeType.innerText = path.startsWith("/Volumes/") ? "USB" : "DISCO";
+      storageBadgeType.innerText = path.startsWith("/Volumes/") || path.startsWith("/media/") || path.startsWith("/run/media/")
+        ? t("storage_badge_usb")
+        : t("storage_badge_disk");
     }
-    if (storageFreeVal) storageFreeVal.innerHTML = `<strong>${escapeHtml(space.free_formatted)}</strong> libres`;
+    if (storageFreeVal) storageFreeVal.innerHTML = t("storage_free_html", { free: escapeHtml(space.free_formatted) });
     if (storageTotalVal) storageTotalVal.innerText = space.total_formatted;
-    if (storageUsedPct) storageUsedPct.innerText = `${Math.round(space.used_percentage)}% usado`;
+    if (storageUsedPct) storageUsedPct.innerText = t("storage_used_pct", { pct: Math.round(space.used_percentage) });
     if (storageBarUsed) storageBarUsed.style.width = `${Math.min(100, Math.round(space.used_percentage))}%`;
 
     updateReclaimableMetrics();
@@ -1101,7 +744,7 @@ function updateReclaimableMetrics() {
   }
 
   if (storageFreedPill && storageFreedText) {
-    storageFreedText.innerText = `${formatted} recuperables`;
+    storageFreedText.innerText = t("storage_reclaimable_text", { size: formatted });
     storageFreedPill.style.display = totalReclaimable > 0 ? "inline-flex" : "none";
   }
 
@@ -1159,27 +802,27 @@ let isLogVisible = true;
 async function triggerOpenTrash(btnElement = null) {
   if (btnElement) {
     btnElement.disabled = true;
-    btnElement.innerText = "⏳ Abriendo Finder...";
+    btnElement.innerText = t("trash_opening");
   }
-  appendLog("Solicitando apertura de la Papelera al sistema...", true);
+  appendLog(t("trash_open_req_log"), true);
 
   try {
     await invoke("open_system_trash");
-    appendLog("✅ Ventana de Papelera abierta y enfocada en Finder.", true);
+    appendLog(t("trash_open_ok_log"), true);
     if (btnElement) {
-      btnElement.innerText = "✅ Papelera Abierta";
+      btnElement.innerText = t("trash_opened");
     }
   } catch (err) {
-    console.error("Error abriendo papelera:", err);
-    appendLog(`❌ Error abriendo Papelera: ${err}`, true);
+    console.error("Error opening trash:", err);
+    appendLog(t("trash_open_err_log", { err }), true);
     if (btnElement) {
-      btnElement.innerText = "❌ Error al abrir";
+      btnElement.innerText = t("trash_open_error");
     }
   } finally {
     if (btnElement) {
       setTimeout(() => {
         btnElement.disabled = false;
-        btnElement.innerText = "📂 Abrir Papelera en Finder";
+        btnElement.innerText = t("btn_open_trash_finder");
       }, 2500);
     }
   }
@@ -1225,7 +868,7 @@ function showNoticeModal({ title, icon, text, detail1, detail2, showOpenTrash = 
 
   const newConfirm = modalBtnConfirm.cloneNode(true);
   newConfirm.disabled = false;
-  newConfirm.innerText = "Entendido";
+  newConfirm.innerText = t("modal_ok");
   newConfirm.className = "btn btn-primary";
   modalBtnCancel.style.display = "none";
 
@@ -1270,9 +913,12 @@ function handleScanProgress(payload) {
   }
 
   if (total > 0) {
-    progressCount.innerText = `${current.toLocaleString()} / ${total.toLocaleString()} archivos analizados`;
+    progressCount.innerText = t("progress_analyzed_count", {
+      cur: current.toLocaleString(),
+      tot: total.toLocaleString(),
+    });
   } else {
-    progressCount.innerText = `Buscando archivos de audio...`;
+    progressCount.innerText = t("progress_searching_audio");
   }
 
   if (payload.log_message) {
@@ -1291,9 +937,12 @@ function handleActionProgress(payload) {
   modalActionBar.style.width = `${percent}%`;
   modalActionPct.innerText = `${percent}%`;
 
-  const modeLabel = payload.mode === "Trash" ? "Papelera" : "Cuarentena";
-  modalActionFile.innerText = `Moviendo a ${modeLabel}: ${payload.current_file}`;
-  modalActionCount.innerText = `${current.toLocaleString()} / ${total.toLocaleString()} archivos procesados`;
+  const modeLabel = payload.mode === "Trash" ? t("dup_mode_trash_short") : t("dup_mode_quarantine_short");
+  modalActionFile.innerText = t("dup_moving_to", { mode: modeLabel, file: payload.current_file });
+  modalActionCount.innerText = t("progress_processed_count", {
+    cur: current.toLocaleString(),
+    tot: total.toLocaleString(),
+  });
 
   if (current % 10 === 0 || current === total) {
     appendLog(`[${modeLabel}] (${current}/${total}): ${payload.current_file}`);
@@ -1304,7 +953,7 @@ function handleActionProgress(payload) {
 btnToggleLog.addEventListener("click", () => {
   isLogVisible = !isLogVisible;
   logConsoleWrap.style.display = isLogVisible ? "flex" : "none";
-  btnToggleLog.innerText = isLogVisible ? "Ocultar actividad" : t("progress_log_toggle");
+  btnToggleLog.innerText = isLogVisible ? t("progress_log_hide") : t("progress_log_toggle");
 });
 
 // Limpiar registro de actividad
@@ -1316,15 +965,15 @@ btnClearLog.addEventListener("click", () => {
 
 // Carga y detecta automáticamente las unidades USB y discos
 async function loadDrives(preselectPath = null) {
-  statusMsg.innerText = "Buscando memorias USB y unidades conectadas...";
+  statusMsg.innerText = t("drives_scanning_status");
   try {
-    const drives = await invoke("list_available_drives");
+    const drives = await invoke("list_available_drives", { lang: getResolvedLang() });
     driveSelect.innerHTML = "";
 
     if (!drives || drives.length === 0) {
       const opt = document.createElement("option");
       opt.value = "";
-      opt.innerText = "No se detectaron unidades automáticamente";
+      opt.innerText = t("drives_none");
       driveSelect.appendChild(opt);
       return;
     }
@@ -1359,11 +1008,11 @@ async function loadDrives(preselectPath = null) {
       window.dispatchEvent(new CustomEvent("dedupp-root-changed", { detail: { path: defaultVal } }));
     }
 
-    appendLog(`Unidades detectadas: ${drives.map(d => d.label).join(", ")}`);
-    statusMsg.innerText = `Listo. Se detectaron ${drives.length} ubicaciones de almacenamiento.`;
+    appendLog(t("drives_log", { list: drives.map(d => d.label).join(", ") }));
+    statusMsg.innerText = t("drives_ready_status", { n: drives.length });
   } catch (err) {
-    console.error("Error al cargar unidades:", err);
-    statusMsg.innerText = "Error detectando unidades: " + err;
+    console.error("Error loading drives:", err);
+    statusMsg.innerText = t("drives_error_status", { err });
   }
 }
 
@@ -1394,35 +1043,35 @@ btnBrowseFolder.addEventListener("click", async () => {
   const baseDrive = driveSelect.value;
   if (!baseDrive) {
     showNoticeModal({
-      title: "Selecciona una unidad",
+      title: t("modal_select_drive_title"),
       icon: "ℹ️",
-      text: "Por favor selecciona primero una unidad USB o disco en el desplegable.",
+      text: t("modal_select_drive_browse"),
     });
     return;
   }
 
   try {
-    statusMsg.innerText = `Abriendo explorador en la unidad ${baseDrive}...`;
+    statusMsg.innerText = t("status_opening_browser", { drive: baseDrive });
     const selected = await invoke("browse_folder", { basePath: baseDrive });
     if (selected) {
       currentRootPath = selected;
       currentPathText.innerText = selected;
-      statusMsg.innerText = `Subcarpeta seleccionada: ${selected}`;
-      appendLog(`Subcarpeta seleccionada para escaneo: ${selected}`, true);
+      statusMsg.innerText = t("status_subfolder", { path: selected });
+      appendLog(t("log_subfolder_selected", { path: selected }), true);
       updateStorageWidget(selected);
       checkEngineDjStatus(selected);
       checkRekordboxStatus(selected);
       window.dispatchEvent(new CustomEvent("dedupp-root-changed", { detail: { path: selected } }));
     } else {
-      statusMsg.innerText = "Selección cancelada.";
+      statusMsg.innerText = t("status_cancelled");
     }
   } catch (err) {
     showNoticeModal({
-      title: "Aviso de Selección",
+      title: t("modal_browse_warn"),
       icon: "⚠️",
       text: escapeHtml(String(err)),
     });
-    statusMsg.innerText = "Error: " + err;
+    statusMsg.innerText = t("status_error", { err });
   }
 });
 
@@ -1439,15 +1088,28 @@ function updateDjBadges(libs) {
 }
 
 function getDecisionFilterKind(dec) {
+  if (dec?.reason_kind === "recent" || dec?.reason_kind === "cues" || dec?.reason_kind === "quality") {
+    return dec.reason_kind;
+  }
   const reason = (dec?.summary_reason || "").toLowerCase();
   if (
     reason.includes("versión más reciente") ||
     reason.includes("version más reciente") ||
-    reason.includes("fecha más reciente")
+    reason.includes("fecha más reciente") ||
+    reason.includes("latest version") ||
+    reason.includes("newest") ||
+    reason.includes("plus récent") ||
+    reason.includes("version récente") ||
+    reason.includes("date la plus récente")
   ) {
     return "recent";
   }
-  if (reason.includes("integración dj") || reason.includes("cues/playlists")) {
+  if (
+    reason.includes("integración dj") ||
+    reason.includes("dj integration") ||
+    reason.includes("intégration dj") ||
+    reason.includes("cues/playlists")
+  ) {
     return "cues";
   }
   return "quality";
@@ -1500,8 +1162,8 @@ function renderDecisions(decisions) {
   if (decisions.length === 0) {
     if (resultsFilterBar) resultsFilterBar.hidden = true;
     emptyState.style.display = "flex";
-    emptyState.querySelector("h3").innerText = "¡Colección impecable!";
-    emptyState.querySelector("p").innerText = "No se encontraron canciones duplicadas en la unidad seleccionada.";
+    emptyState.querySelector("h3").innerText = t("empty_clean_title");
+    emptyState.querySelector("p").innerText = t("empty_clean_desc");
     resultsList.style.display = "none";
     actionsRight.style.display = "none";
     return;
@@ -1521,8 +1183,8 @@ function renderDecisions(decisions) {
     const emptyFilter = document.createElement("div");
     emptyFilter.className = "filter-empty-state";
     emptyFilter.innerHTML = `
-      <p>No hay grupos decididos por este criterio en los resultados actuales.</p>
-      <button type="button" class="btn btn-secondary" id="btn-reset-criterion-filter">Ver todos (${decisions.length})</button>
+      <p>${escapeHtml(t("filter_empty_msg"))}</p>
+      <button type="button" class="btn btn-secondary" id="btn-reset-criterion-filter">${escapeHtml(t("filter_show_all", { n: decisions.length }))}</button>
     `;
     emptyFilter.querySelector("#btn-reset-criterion-filter")?.addEventListener("click", () => {
       activeDecisionFilter = "all";
@@ -1566,8 +1228,8 @@ function renderDecisions(decisions) {
     trKeep.innerHTML = `
       <td style="width: 150px;">
         <div class="status-cell-wrap">
-          <button type="button" class="row-play-btn ${isKeepPlaying ? "is-playing" : ""}" data-play-role="keep" title="Reproducir y comparar esta copia" aria-label="Reproducir ${escapeHtml(k.filename)}">${isKeepPlaying ? "⏸" : "▶"}</button>
-          <span class="status-pill pill-keep">CONSERVAR</span>
+          <button type="button" class="row-play-btn ${isKeepPlaying ? "is-playing" : ""}" data-play-role="keep" title="${escapeHtml(t("play_compare_title"))}" aria-label="${escapeHtml(t("play_copy_aria", { name: k.filename }))}">${isKeepPlaying ? "⏸" : "▶"}</button>
+          <span class="status-pill pill-keep">${escapeHtml(t("pill_keep"))}</span>
         </div>
       </td>
       <td>
@@ -1592,7 +1254,7 @@ function renderDecisions(decisions) {
       </td>
     `;
     trKeep.querySelector(".row-play-btn")?.addEventListener("click", () => {
-      dedupeComparator.playFromDecision(dec, k, "CONSERVAR");
+      dedupeComparator.playFromDecision(dec, k, "keep");
     });
     table.appendChild(trKeep);
 
@@ -1609,14 +1271,14 @@ function renderDecisions(decisions) {
       trDisc.innerHTML = `
         <td style="width: 150px;">
           <div class="status-cell-wrap">
-            <button type="button" class="row-play-btn ${isDiscPlaying ? "is-playing" : ""}" data-play-role="discard" title="Reproducir y comparar esta copia" aria-label="Reproducir ${escapeHtml(d.filename)}">${isDiscPlaying ? "⏸" : "▶"}</button>
-            <span class="status-pill pill-discard">ELIMINAR</span>
+            <button type="button" class="row-play-btn ${isDiscPlaying ? "is-playing" : ""}" data-play-role="discard" title="${escapeHtml(t("play_compare_title"))}" aria-label="${escapeHtml(t("play_copy_aria", { name: d.filename }))}">${isDiscPlaying ? "⏸" : "▶"}</button>
+            <span class="status-pill pill-discard">${escapeHtml(t("pill_discard"))}</span>
           </div>
         </td>
         <td>
           <strong class="track-discard-name">${escapeHtml(d.filename)}</strong>
           <div class="track-discard-reason">
-            Motivo: ${escapeHtml(disc.reason)}
+            ${escapeHtml(t("reason_prefix"))}${escapeHtml(disc.reason)}
           </div>
           <div class="track-file-path">
             ${escapeHtml(d.path)}
@@ -1638,7 +1300,7 @@ function renderDecisions(decisions) {
         </td>
       `;
       trDisc.querySelector(".row-play-btn")?.addEventListener("click", () => {
-        dedupeComparator.playFromDecision(dec, d, "ELIMINAR");
+        dedupeComparator.playFromDecision(dec, d, "discard");
       });
       table.appendChild(trDisc);
     });
@@ -1657,16 +1319,16 @@ function formatAcousticBadge(ac) {
   const isClean = ac.verdict === "VerifiedClean";
   const cls = isClean ? "is-clean" : "is-warn";
   const label = isClean
-    ? `✨ IA · ${khz} ✓`
+    ? t("acoustic_clean_lbl", { khz })
     : ac.verdict === "FakeLossless"
-      ? `⚠ IA · Falso Lossless (${khz})`
+      ? t("acoustic_fake_lossless_lbl", { khz })
       : ac.verdict === "TranscodedLossless"
-        ? `⚠ IA · Transcode (${khz})`
+        ? t("acoustic_transcode_lbl", { khz })
         : ac.verdict === "FakeHighBitrate"
-          ? `⚠ IA · Falso 320k (${khz})`
+          ? t("acoustic_fake_320_lbl", { khz })
           : ac.verdict === "MinorClipping"
-            ? `⚠ IA · Clipping`
-            : `⚠ IA · Corrupto`;
+            ? t("acoustic_clip_lbl")
+            : t("acoustic_corrupt_lbl");
   const titleText = ac.warning ? `${ac.warning} · ${ac.summary}` : ac.summary;
   return `<div class="acoustic-pill ${cls}" title="${escapeHtml(titleText || "")}">${escapeHtml(label)}</div>`;
 }
@@ -1691,10 +1353,17 @@ const dedupeComparator = (() => {
 
   let currentDecision = null;
   let currentTrack = null;
-  let currentRole = "CONSERVAR";
+  let currentRole = "keep";
   let currentPeaks = null;
   let isScrubbing = false;
   let loadSeq = 0;
+
+  function syncRolePill() {
+    if (!rolePill) return;
+    const isKeep = currentRole === "keep" || currentRole === "CONSERVAR";
+    rolePill.className = `status-pill ${isKeep ? "pill-keep" : "pill-discard"}`;
+    rolePill.textContent = isKeep ? t("pill_keep") : t("pill_discard");
+  }
 
   function fmtSec(sec) {
     const s = Math.max(0, Math.floor(sec || 0));
@@ -1778,10 +1447,7 @@ const dedupeComparator = (() => {
     currentRole = role;
 
     if (bar) bar.hidden = false;
-    if (rolePill) {
-      rolePill.className = `status-pill ${role === "CONSERVAR" ? "pill-keep" : "pill-discard"}`;
-      rolePill.textContent = role;
-    }
+    syncRolePill();
     if (filenameEl) filenameEl.textContent = track.filename || "-";
     if (metaEl) {
       const ac = track.acoustic ? ` · ${track.acoustic.summary}` : "";
@@ -1841,15 +1507,15 @@ const dedupeComparator = (() => {
       drawWaveform();
       syncRowIndicators();
     } catch (err) {
-      appendLog(`⚠️ No se pudo preescuchar '${track.filename}': ${err}`);
+      appendLog(t("ab_preview_err", { name: track.filename, err }));
     }
   }
 
   function switchAlternativeAB() {
     if (!currentDecision || !currentTrack) return;
     const candidates = [
-      { track: currentDecision.keep, role: "CONSERVAR" },
-      ...(currentDecision.discard || []).map((d) => ({ track: d.track, role: "ELIMINAR" })),
+      { track: currentDecision.keep, role: "keep" },
+      ...(currentDecision.discard || []).map((d) => ({ track: d.track, role: "discard" })),
     ];
     if (candidates.length < 2) return;
     const idx = candidates.findIndex((c) => c.track.path === currentTrack.path);
@@ -1915,6 +1581,9 @@ const dedupeComparator = (() => {
     playFromDecision(dec, track, role) {
       return loadAndPlayTrack(dec, track, role, 0);
     },
+    refreshLanguage() {
+      syncRolePill();
+    },
     stopAndClose,
   };
 })();
@@ -1930,7 +1599,7 @@ function formatDjBadges(dj) {
   if (dj.in_rekordbox) {
     html += `<span class="dj-tag">Rekordbox (${dj.rekordbox_cue_count} cues)</span> `;
   }
-  return html || '<span class="dj-tag-none">Sin datos DJ</span>';
+  return html || `<span class="dj-tag-none">${escapeHtml(t("no_dj_data"))}</span>`;
 }
 
 function formatDate(isoStr) {
@@ -1953,9 +1622,9 @@ btnScan.addEventListener("click", async () => {
   const path = currentRootPath || driveSelect.value;
   if (!path) {
     showNoticeModal({
-      title: "Selecciona una unidad",
+      title: t("modal_select_drive_title"),
       icon: "ℹ️",
-      text: "Por favor selecciona una unidad USB o carpeta en el desplegable.",
+      text: t("modal_select_drive_scan"),
     });
     return;
   }
@@ -1979,11 +1648,11 @@ btnScan.addEventListener("click", async () => {
   progressFill.style.width = "0%";
   progressPercent.innerText = "0%";
   progressTitle.innerText = `${t("progress_analyzing")} (${path})`;
-  progressFilename.innerText = "Iniciando escaneo de archivos...";
-  progressCount.innerText = "Calculando...";
+  progressFilename.innerText = t("progress_starting");
+  progressCount.innerText = t("progress_calculating");
 
-  appendLog(`=== Iniciando análisis de: ${path} ===`, true);
-  statusMsg.innerText = `Escaneando archivos en ${path}...`;
+  appendLog(t("log_scan_start", { path }), true);
+  statusMsg.innerText = t("status_scanning", { path });
 
   try {
     const analyzeAcoustics = analyzeAcousticsCheckbox ? analyzeAcousticsCheckbox.checked : true;
@@ -1996,13 +1665,14 @@ btnScan.addEventListener("click", async () => {
 
     updateDjBadges(scanRes.detected_libraries);
 
-    appendLog(`Analizados ${scanRes.total_tracks_found} archivos de audio compatibles.`, true);
-    appendLog(`Evaluando decisiones según el criterio seleccionado...`);
+    appendLog(t("log_scan_found", { n: scanRes.total_tracks_found }), true);
+    appendLog(t("log_scan_evaluating"));
 
     const decisions = await invoke("compute_decisions", {
       groups: currentDuplicateGroups,
       criterion: criterion,
       protectCues: protectCues,
+      lang: getResolvedLang(),
     });
     currentDecisions = decisions;
 
@@ -2018,11 +1688,11 @@ btnScan.addEventListener("click", async () => {
 
     progressFill.style.width = "100%";
     progressPercent.innerText = "100%";
-    progressTitle.innerText = "¡Escaneo completado!";
-    progressFilename.innerText = `${decisions.length} grupos de duplicados listos para revisar.`;
+    progressTitle.innerText = t("status_scan_done_title");
+    progressFilename.innerText = t("status_scan_ready_groups", { n: decisions.length });
     if (macSpinner) macSpinner.style.display = "none";
 
-    appendLog(`Proceso finalizado con éxito: ${decisions.length} grupos duplicados identificados.`, true);
+    appendLog(t("log_scan_done", { n: decisions.length }), true);
 
     renderDecisions(decisions);
 
@@ -2034,15 +1704,18 @@ btnScan.addEventListener("click", async () => {
       }
     }, 150);
 
-    statusMsg.innerText = `Escaneo finalizado: ${scanRes.total_tracks_found} canciones analizadas, ${decisions.length} grupos de duplicados detectados.`;
+    statusMsg.innerText = t("status_scan_done", {
+      tracks: scanRes.total_tracks_found,
+      groups: decisions.length,
+    });
   } catch (err) {
     console.error(err);
     showNoticeModal({
-      title: "Error durante el escaneo",
+      title: t("modal_scan_error"),
       icon: "❌",
       text: escapeHtml(String(err)),
     });
-    statusMsg.innerText = "Error: " + err;
+    statusMsg.innerText = t("status_error", { err });
     appendLog(`❌ ERROR: ${err}`, true);
   } finally {
     btnScan.disabled = false;
@@ -2062,6 +1735,7 @@ async function recomputeDecisionsFromCurrentGroups(statusMessageText) {
       groups: currentDuplicateGroups,
       criterion,
       protectCues: protectCuesCheckbox.checked,
+      lang: getResolvedLang(),
     });
     currentDecisions = decisions;
     let redundantFiles = 0;
@@ -2071,19 +1745,19 @@ async function recomputeDecisionsFromCurrentGroups(statusMessageText) {
     statRedundant.innerText = redundantFiles.toLocaleString();
     updateReclaimableMetrics();
     renderDecisions(decisions);
-    statusMsg.innerText = "Decisiones actualizadas.";
+    statusMsg.innerText = t("status_decisions_updated");
   } catch (err) {
     console.error(err);
   }
 }
 
 protectCuesCheckbox.addEventListener("change", () => {
-  recomputeDecisionsFromCurrentGroups("Re-evaluando decisiones con los ajustes de Hot Cues...");
+  recomputeDecisionsFromCurrentGroups(t("status_recomputing_cues"));
 });
 
 if (criterionSelect) {
   criterionSelect.addEventListener("change", () => {
-    recomputeDecisionsFromCurrentGroups("Re-evaluando decisiones según el nuevo criterio...");
+    recomputeDecisionsFromCurrentGroups(t("status_recomputing_crit"));
   });
 }
 
@@ -2092,21 +1766,22 @@ btnExportCsv.addEventListener("click", async () => {
   if (currentDecisions.length === 0) return;
   const csvPath = `${currentRootPath}/informe_duplicados_${Date.now()}.csv`;
   try {
-    const msg = await invoke("export_csv_report", {
+    await invoke("export_csv_report", {
       rootDir: currentRootPath,
       decisions: currentDecisions,
       outputPath: csvPath,
+      lang: getResolvedLang(),
     });
     showNoticeModal({
-      title: "Informe Exportado",
+      title: t("csv_exported_title"),
       icon: "📄",
-      text: "El informe CSV ha sido generado correctamente.",
-      detail1: `📁 <strong>Archivo:</strong> <code>${escapeHtml(csvPath)}</code>`,
+      text: t("csv_exported_text"),
+      detail1: t("csv_exported_detail", { path: escapeHtml(csvPath) }),
     });
-    appendLog(`Informe CSV exportado a: ${csvPath}`, true);
+    appendLog(t("csv_exported_log", { path: csvPath }), true);
   } catch (err) {
     showNoticeModal({
-      title: "Error exportando CSV",
+      title: t("csv_error_title"),
       icon: "❌",
       text: escapeHtml(String(err)),
     });
@@ -2117,9 +1792,9 @@ btnExportCsv.addEventListener("click", async () => {
 btnApplyQuarantine.addEventListener("click", () => {
   if (currentDecisions.length === 0) {
     showNoticeModal({
-      title: "Sin duplicados",
+      title: t("dup_none_title"),
       icon: "ℹ️",
-      text: "No hay canciones duplicadas pendientes de procesar.",
+      text: t("dup_none_text"),
     });
     return;
   }
@@ -2131,8 +1806,11 @@ btnApplyQuarantine.addEventListener("click", () => {
   const formattedReclaimable = formatBytes(totalReclaimable);
 
   modalIcon.innerText = "🗑️";
-  modalTitle.innerText = "Eliminar / Trasladar Duplicados";
-  modalText.innerHTML = `Se han detectado <strong>${count.toLocaleString()} canciones duplicadas</strong> prescindibles (<strong>${formattedReclaimable} de espacio recuperable</strong>).<br>Elige qué deseas hacer con ellas:`;
+  modalTitle.innerText = t("dup_confirm_title");
+  modalText.innerHTML = t("dup_confirm_html", {
+    count: count.toLocaleString(),
+    size: formattedReclaimable,
+  });
 
   modalModeOptions.style.display = "flex";
   if (engineSyncCard) {
@@ -2152,12 +1830,12 @@ btnApplyQuarantine.addEventListener("click", () => {
   modalActionProgress.style.display = "none";
   modalInfoBox.style.display = "block";
   if (modalBtnOpenTrash) modalBtnOpenTrash.style.display = "none";
-  modalDetail1.innerHTML = `💾 <strong>Unidad afectada:</strong> <code>${escapeHtml(currentRootPath)}</code>`;
-  modalDetail2.innerHTML = `🛡️ Tus canciones de mayor calidad y tus metadatos DJ (Hot Cues / Playlists) se conservan intactos.`;
+  modalDetail1.innerHTML = t("dup_affected_drive", { path: escapeHtml(currentRootPath) });
+  modalDetail2.innerHTML = t("dup_safety_detail");
 
   const newConfirm = modalBtnConfirm.cloneNode(true);
   const newCancel = modalBtnCancel.cloneNode(true);
-  newConfirm.innerText = `Ejecutar (${count} archivos)`;
+  newConfirm.innerText = t("dup_execute_btn", { n: count });
   newConfirm.className = "btn btn-danger";
   newCancel.style.display = "inline-flex";
 
@@ -2172,7 +1850,7 @@ btnApplyQuarantine.addEventListener("click", () => {
 
   modalBtnConfirm.addEventListener("click", async () => {
     const selectedMode = radioTrash.checked ? "trash" : "quarantine";
-    const modeName = selectedMode === "trash" ? "la Papelera del Sistema" : "la Carpeta de Cuarentena";
+    const modeName = selectedMode === "trash" ? t("dup_mode_trash_name") : t("dup_mode_quarantine_name");
     const shouldSyncEngine = checkSyncEngine && checkSyncEngine.checked && currentEngineStatus && currentEngineStatus.has_engine_dj;
     const shouldSyncRekordbox = checkSyncRekordbox && checkSyncRekordbox.checked && currentRekordboxStatus && currentRekordboxStatus.has_rekordbox;
 
@@ -2182,9 +1860,9 @@ btnApplyQuarantine.addEventListener("click", () => {
         const status = await invoke("check_engine_status", { rootDir: currentRootPath });
         if (status.is_running) {
           showNoticeModal({
-            title: "Engine DJ está en ejecución",
+            title: t("dup_engine_running_title"),
             icon: "⚠️",
-            text: "Por favor <strong>cierra la aplicación Engine DJ</strong> en tu Mac antes de continuar para que podamos sincronizar tus playlists y la base de datos <code>m.db</code> de forma segura y sin conflictos.",
+            text: t("dup_engine_running_text"),
           });
           return;
         }
@@ -2199,9 +1877,9 @@ btnApplyQuarantine.addEventListener("click", () => {
         const status = await invoke("check_rekordbox_status", { rootDir: currentRootPath });
         if (status.is_running) {
           showNoticeModal({
-            title: "Rekordbox está en ejecución",
+            title: t("dup_rb_running_title"),
             icon: "⚠️",
-            text: "Por favor <strong>cierra la aplicación Rekordbox</strong> en tu Mac antes de continuar para que podamos sincronizar las listas de cabina en <code>export.pdb</code> de forma segura.",
+            text: t("dup_rb_running_text"),
           });
           return;
         }
@@ -2218,15 +1896,15 @@ btnApplyQuarantine.addEventListener("click", () => {
     modalActionProgress.style.display = "block";
     modalActionBar.style.width = "0%";
     modalActionPct.innerText = "0%";
-    modalActionFile.innerText = `Iniciando traslado a ${modeName}...`;
-    modalActionCount.innerText = `0 / ${count.toLocaleString()} archivos`;
+    modalActionFile.innerText = t("dup_starting_to", { mode: modeName });
+    modalActionCount.innerText = t("progress_processed_count", { cur: 0, tot: count.toLocaleString() });
 
     modalBtnCancel.style.display = "none";
     modalBtnConfirm.disabled = true;
-    modalBtnConfirm.innerText = "Procesando...";
+    modalBtnConfirm.innerText = t("dup_processing_btn");
 
-    statusMsg.innerText = `Moviendo archivos a ${modeName}...`;
-    appendLog(`Iniciando operación de limpieza de ${count} archivos hacia ${modeName}...`, true);
+    statusMsg.innerText = t("dup_moving_status", { mode: modeName });
+    appendLog(t("dup_starting_log", { n: count, mode: modeName }), true);
 
     try {
       const result = await invoke("apply_quarantine", {
@@ -2240,45 +1918,54 @@ btnApplyQuarantine.addEventListener("click", () => {
       const destSummary = result.destination_summary;
       const bytesFreed = result.formatted_bytes_freed || formatBytes(result.total_bytes_freed);
 
-      appendLog(`✅ ¡Operación finalizada! ${movedCount} archivos (${bytesFreed}) trasladados a: ${destSummary}`, true);
+      appendLog(t("dup_done_log", { moved: movedCount, bytes: bytesFreed, dest: destSummary }), true);
 
       // Sincronización inteligente con Engine DJ
       let engineSyncResult = null;
       if (shouldSyncEngine) {
-        modalActionFile.innerText = "Sincronizando playlists y limpiando m.db de Engine DJ...";
+        modalActionFile.innerText = t("dup_syncing_engine_step");
         try {
           engineSyncResult = await invoke("sync_engine_duplicates", {
             rootDir: currentRootPath,
             decisions: currentDecisions,
+            lang: getResolvedLang(),
           });
           if (engineSyncResult) {
-            appendLog(`🎧 Engine DJ: ${engineSyncResult.relinked_playlists_count} pistas re-vinculadas en playlists y ${engineSyncResult.purged_count} duplicados purgados de m.db. Respaldo: ${engineSyncResult.backup_path}`, true);
+            appendLog(t("dup_engine_sync_log", {
+              relinked: engineSyncResult.relinked_playlists_count,
+              purged: engineSyncResult.purged_count,
+              backup: engineSyncResult.backup_path,
+            }), true);
           }
         } catch (e) {
           console.warn("Error en sync_engine_duplicates:", e);
-          appendLog(`⚠️ Advertencia al sincronizar Engine DJ: ${e}`, true);
+          appendLog(t("dup_engine_sync_warn", { err: e }), true);
         }
       }
 
       // Sincronización inteligente con Rekordbox / Cabina Pioneer
       let rekordboxSyncResult = null;
       if (shouldSyncRekordbox) {
-        modalActionFile.innerText = "Sincronizando playlists en export.pdb de Cabina Pioneer...";
+        modalActionFile.innerText = t("dup_syncing_rekordbox_step");
         try {
           rekordboxSyncResult = await invoke("sync_rekordbox_duplicates", {
             rootDir: currentRootPath,
             decisions: currentDecisions,
+            lang: getResolvedLang(),
           });
           if (rekordboxSyncResult) {
-            appendLog(`💿 Cabina Pioneer / Rekordbox: ${rekordboxSyncResult.relinked_playlists_count} pistas re-vinculadas en playlists de export.pdb. Respaldo: ${rekordboxSyncResult.backup_path}`, true);
+            appendLog(t("dup_rb_sync_log", {
+              relinked: rekordboxSyncResult.relinked_playlists_count,
+              backup: rekordboxSyncResult.backup_path,
+            }), true);
           }
         } catch (e) {
           console.warn("Error en sync_rekordbox_duplicates:", e);
-          appendLog(`⚠️ Advertencia al sincronizar Rekordbox: ${e}`, true);
+          appendLog(t("dup_rb_sync_warn", { err: e }), true);
         }
       }
 
-      statusMsg.innerText = `Completado: ${movedCount} archivos (${bytesFreed}) procesados.`;
+      statusMsg.innerText = t("dup_done_status", { moved: movedCount, bytes: bytesFreed });
 
       // Reproducir el efecto de sonido configurado
       playDedupeSound();
@@ -2286,29 +1973,41 @@ btnApplyQuarantine.addEventListener("click", () => {
 
       let djDetailHtml = "";
       if (engineSyncResult && (engineSyncResult.relinked_playlists_count > 0 || engineSyncResult.purged_count > 0)) {
-        djDetailHtml += `<br>🎧 <strong>Engine DJ sincronizado:</strong> ${engineSyncResult.relinked_playlists_count} temas re-vinculados en playlists y ${engineSyncResult.purged_count} pistas descartadas eliminadas de <code>m.db</code>.`;
+        djDetailHtml += t("dup_engine_summary_html", {
+          relinked: engineSyncResult.relinked_playlists_count,
+          purged: engineSyncResult.purged_count,
+        });
       }
       if (rekordboxSyncResult && rekordboxSyncResult.relinked_playlists_count > 0) {
-        djDetailHtml += `<br>💿 <strong>Cabina Rekordbox sincronizada:</strong> ${rekordboxSyncResult.relinked_playlists_count} temas re-vinculados en playlists de <code>export.pdb</code> (listas de cabina intactas).`;
+        djDetailHtml += t("dup_rb_summary_html", {
+          relinked: rekordboxSyncResult.relinked_playlists_count,
+        });
       }
 
       // Modal de éxito
       showNoticeModal({
-        title: "¡Limpieza Completada con Éxito!",
+        title: t("dup_success_title"),
         icon: "🎉",
-        text: `Se han trasladado <strong>${movedCount.toLocaleString()} archivos</strong> (<strong>${bytesFreed} recuperados</strong>) a <strong>${escapeHtml(destSummary)}</strong>.`,
+        text: t("dup_success_text", {
+          moved: movedCount.toLocaleString(),
+          bytes: bytesFreed,
+          dest: escapeHtml(destSummary),
+        }),
         detail1: (selectedMode === "trash"
-          ? `📦 <strong>Ubicación en Papelera:</strong> Todos los archivos se han agrupado en una sola carpeta para mantener tu papelera organizada.<br>🗑️ <strong>Para recuperar los ${bytesFreed}:</strong> Vacía la Papelera de tu Mac con la unidad conectada.<br><button id="btn-open-trash-link" class="btn btn-secondary" style="margin-top: 8px; font-size: 12px; padding: 5px 12px; cursor: pointer;">📂 Abrir Papelera en Finder</button>`
-          : `📁 <strong>Carpeta protegida:</strong> <code>${escapeHtml(destSummary)}</code>`) + djDetailHtml,
-        detail2: `Las versiones de mejor calidad y todos tus datos DJ siguen en su lugar.`,
+          ? t("dup_trash_detail", { bytes: bytesFreed, btnLabel: escapeHtml(t("btn_open_trash_finder")) })
+          : t("dup_quarantine_detail", { dest: escapeHtml(destSummary) })) + djDetailHtml,
+        detail2: t("dup_success_detail2"),
         showOpenTrash: selectedMode === "trash",
       });
 
       // Limpiar tabla tras ejecución
       resultsList.innerHTML = "";
       emptyState.style.display = "flex";
-      emptyState.querySelector("h3").innerText = "Limpieza completada con éxito";
-      emptyState.querySelector("p").innerText = `Se limpiaron ${movedCount} canciones duplicadas (${bytesFreed} liberados).`;
+      emptyState.querySelector("h3").innerText = t("dup_empty_done_title");
+      emptyState.querySelector("p").innerText = t("dup_empty_done_desc", {
+        moved: movedCount,
+        bytes: bytesFreed,
+      });
       actionsRight.style.display = "none";
 
       statRedundant.innerText = "0";
@@ -2319,12 +2018,12 @@ btnApplyQuarantine.addEventListener("click", () => {
       // Actualizar inmediatamente la capacidad de la unidad
       updateStorageWidget(currentRootPath);
     } catch (err) {
-      console.error("Error en operación:", err);
+      console.error("Operation error:", err);
       appendLog(`❌ Error: ${err}`, true);
       showNoticeModal({
-        title: "Error durante la operación",
+        title: t("dup_op_error_title"),
         icon: "❌",
-        text: `Ocurrió un error al procesar los archivos: ${escapeHtml(String(err))}`,
+        text: t("dup_op_error_text", { err: escapeHtml(String(err)) }),
       });
     }
   });
@@ -2352,7 +2051,7 @@ function closeSettingsWithoutSaving() {
   if (savedSettingsSnapshot) {
     soundSettings = { ...savedSettingsSnapshot };
     applySettingsToForm(soundSettings);
-    applyAppLanguage(soundSettings.language || "es");
+    applyAppLanguage(soundSettings.language || "auto");
     if (protectCuesCheckbox) protectCuesCheckbox.checked = soundSettings.protectCuesDefault;
   }
   settingsModal.style.display = "none";
@@ -2361,7 +2060,7 @@ function closeSettingsWithoutSaving() {
 
 // Guardar los cambios confirmados y cerrar
 function saveAndCloseSettings() {
-  const chosenLang = settingLanguageChoice ? settingLanguageChoice.value : (soundSettings.language || "es");
+  const chosenLang = settingLanguageChoice ? settingLanguageChoice.value : (soundSettings.language || "auto");
   const chosenSuffix = settingAutoCueSuffix ? settingAutoCueSuffix.value.trim() : (soundSettings.autoCueSuffix ?? "IA");
   soundSettings = {
     enabled: settingSoundEnabled ? settingSoundEnabled.checked : true,
@@ -2543,10 +2242,10 @@ async function loadEngineMissingSummary(rootPath) {
           ? `${(currentEngineMissingTracks.length / 1000).toFixed(1)}k`
           : currentEngineMissingTracks.length;
         engineToolbarCount.style.display = "inline-flex";
-        btnEngineClean.title = `Engine DJ: ${currentEngineMissingTracks.length.toLocaleString()} pistas huérfanas (rojas) detectadas. Clic para limpiar.`;
+        btnEngineClean.title = t("engine_tip_orphans", { n: currentEngineMissingTracks.length.toLocaleString() });
       } else {
         engineToolbarCount.style.display = "none";
-        btnEngineClean.title = "Engine DJ: Colección sincronizada (0 pistas rojas)";
+        btnEngineClean.title = t("engine_tip_clean");
       }
     }
   } catch (err) {
@@ -2576,7 +2275,7 @@ async function openEngineModal() {
   }
 
   // Cargar tabla de pistas rojas
-  engineTracksTbody.innerHTML = `<tr><td colspan="3" class="engine-empty-td">Buscando pistas huérfanas en Engine DJ...</td></tr>`;
+  engineTracksTbody.innerHTML = `<tr><td colspan="3" class="engine-empty-td">${escapeHtml(t("engine_searching_tracks"))}</td></tr>`;
   engineMissingCount.innerText = "...";
   engineTracksCountLabel.innerText = "...";
 
@@ -2586,14 +2285,14 @@ async function openEngineModal() {
     const count = currentEngineMissingTracks.length;
 
     engineMissingCount.innerText = count.toLocaleString();
-    engineTracksCountLabel.innerText = `${count.toLocaleString()} pistas`;
+    engineTracksCountLabel.innerText = t("modal_tracks_count", { n: count.toLocaleString() });
 
     if (btnConfirmPurgeText) {
       btnConfirmPurgeText.innerText = t("btn_clean_collection");
     }
 
     if (count === 0) {
-      engineTracksTbody.innerHTML = `<tr><td colspan="3" class="engine-empty-td" style="color: var(--apple-green);">✨ ¡Enhorabuena! No hay pistas rojas ni huérfanas en tu biblioteca de Engine DJ.</td></tr>`;
+      engineTracksTbody.innerHTML = `<tr><td colspan="3" class="engine-empty-td" style="color: var(--apple-green);">${escapeHtml(t("engine_no_red_tracks"))}</td></tr>`;
       btnConfirmPurgeEngine.disabled = true;
       return;
     }
@@ -2605,31 +2304,31 @@ async function openEngineModal() {
     // Renderizar hasta 250 filas en la vista previa para máxima fluidez
     const previewList = currentEngineMissingTracks.slice(0, 250);
     let html = "";
-    previewList.forEach(t => {
-      const plBadges = t.in_playlists && t.in_playlists.length > 0
-        ? t.in_playlists.map(pl => `<span class="engine-pl-badge">${escapeHtml(pl)}</span>`).join(" ")
-        : `<span style="color: #888; font-size: 10.5px;">(Solo en Colección)</span>`;
+    previewList.forEach(tr => {
+      const plBadges = tr.in_playlists && tr.in_playlists.length > 0
+        ? tr.in_playlists.map(pl => `<span class="engine-pl-badge">${escapeHtml(pl)}</span>`).join(" ")
+        : `<span style="color: #888; font-size: 10.5px;">${escapeHtml(t("modal_only_collection"))}</span>`;
 
       html += `
         <tr>
           <td>
-            <strong class="engine-track-title">${escapeHtml(t.title || t.filename || "Sin título")}</strong>
-            <span class="engine-track-file">${escapeHtml(t.filename || t.db_path)}</span>
+            <strong class="engine-track-title">${escapeHtml(tr.title || tr.filename || t("common.untitled"))}</strong>
+            <span class="engine-track-file">${escapeHtml(tr.filename || tr.db_path)}</span>
           </td>
-          <td>${escapeHtml(t.artist || "Desconocido")}</td>
+          <td>${escapeHtml(tr.artist || t("common.unknown"))}</td>
           <td>${plBadges}</td>
         </tr>
       `;
     });
 
     if (count > 250) {
-      html += `<tr><td colspan="3" class="engine-empty-td">... y ${count - 250} pistas más detectadas en la base de datos.</td></tr>`;
+      html += `<tr><td colspan="3" class="engine-empty-td">${escapeHtml(t("modal_more_tracks", { n: count - 250 }))}</td></tr>`;
     }
 
     engineTracksTbody.innerHTML = html;
   } catch (err) {
-    console.error("Error al cargar pistas en el modal:", err);
-    engineTracksTbody.innerHTML = `<tr><td colspan="3" class="engine-empty-td" style="color: var(--apple-red);">Error al leer pistas: ${escapeHtml(String(err))}</td></tr>`;
+    console.error("Error loading tracks:", err);
+    engineTracksTbody.innerHTML = `<tr><td colspan="3" class="engine-empty-td" style="color: var(--apple-red);">${escapeHtml(t("modal_read_tracks_err", { err: String(err) }))}</td></tr>`;
   }
 }
 
@@ -2655,7 +2354,7 @@ if (btnCancelEngine) btnCancelEngine.addEventListener("click", closeEngineModal)
 
 if (btnRecheckEngineRunning) {
   btnRecheckEngineRunning.addEventListener("click", async () => {
-    btnRecheckEngineRunning.innerText = "Comprobando...";
+    btnRecheckEngineRunning.innerText = t("btn_checking");
     try {
       const status = await invoke("check_engine_status", { rootDir: currentRootPath });
       currentEngineStatus = status;
@@ -2669,7 +2368,7 @@ if (btnRecheckEngineRunning) {
     } catch (e) {
       console.warn(e);
     } finally {
-      btnRecheckEngineRunning.innerText = "Comprobar de nuevo";
+      btnRecheckEngineRunning.innerText = t("btn_recheck");
     }
   });
 }
@@ -2691,14 +2390,15 @@ if (btnConfirmPurgeEngine) {
     btnCancelEngine.disabled = true;
     enginePurgeProgress.style.display = "block";
     enginePurgeBar.style.width = "40%";
-    enginePurgePct.innerText = "Purgando...";
-    enginePurgeCount.innerText = `Purgando ${count.toLocaleString()} registros de m.db...`;
+    enginePurgePct.innerText = t("modal_purging_short");
+    enginePurgeCount.innerText = t("engine_purging_count", { n: count.toLocaleString() });
 
     try {
-      appendLog(`🎧 Iniciando purga de ${count} pistas rojas en Engine DJ (${currentRootPath})...`, true);
+      appendLog(t("engine_purge_start_log", { n: count, path: currentRootPath }), true);
       const res = await invoke("purge_engine_missing_tracks", {
         rootDir: currentRootPath,
         trackIds: null,
+        lang: getResolvedLang(),
       });
 
       enginePurgeBar.style.width = "100%";
@@ -2707,7 +2407,7 @@ if (btnConfirmPurgeEngine) {
       // Reproducir sonido de confirmación
       playDedupeSound();
 
-      appendLog(`✅ ¡Purga de Engine DJ completada! ${res.purged_count} pistas eliminadas. Respaldo creado en: ${res.backup_path}`, true);
+      appendLog(t("engine_purge_done_log", { n: res.purged_count, backup: res.backup_path }), true);
 
       closeEngineModal();
       enginePurgeProgress.style.display = "none";
@@ -2715,26 +2415,26 @@ if (btnConfirmPurgeEngine) {
       btnCancelEngine.disabled = false;
 
       showNoticeModal({
-        title: "¡Pistas Rojas Eliminadas con Éxito!",
+        title: t("engine_purge_done_title"),
         icon: "🎉",
-        text: `Se han eliminado <strong>${res.purged_count.toLocaleString()} pistas huérfanas</strong> de tu base de datos de Engine DJ.`,
-        detail1: `🛡️ <strong>Copia de seguridad previa guardada en:</strong><br><code>${escapeHtml(res.backup_path || "m.db.backup")}</code>`,
-        detail2: `Al abrir Engine DJ en tu Mac o en tus equipos Denon (Prime 4, SC6000, etc.), tu colección y playlists estarán limpias y sin pistas rojas.`,
+        text: t("engine_purge_done_text", { n: res.purged_count.toLocaleString() }),
+        detail1: t("modal_backup_saved_at", { path: escapeHtml(res.backup_path || "m.db.backup") }),
+        detail2: t("engine_purge_done_detail2"),
       });
 
       // Refrescar contador
       loadEngineMissingSummary(currentRootPath);
       window.dispatchEvent(new CustomEvent("dedupp-usb-mutated"));
     } catch (err) {
-      console.error("Error al purgar Engine DJ:", err);
+      console.error("Error purging Engine DJ:", err);
       enginePurgeProgress.style.display = "none";
       btnConfirmPurgeEngine.disabled = false;
       btnCancelEngine.disabled = false;
-      appendLog(`❌ Error al purgar Engine DJ: ${err}`, true);
+      appendLog(t("engine_purge_err_log", { err }), true);
       showNoticeModal({
-        title: "Error al modificar Engine DJ",
+        title: t("engine_purge_err_title"),
         icon: "❌",
-        text: `No se pudieron purgar las pistas de Engine DJ: ${escapeHtml(String(err))}`,
+        text: t("engine_purge_err_text", { err: escapeHtml(String(err)) }),
       });
     }
   });
@@ -2778,10 +2478,10 @@ async function loadRekordboxMissingSummary(rootPath) {
           ? `${(currentRekordboxMissingTracks.length / 1000).toFixed(1)}k`
           : currentRekordboxMissingTracks.length;
         rekordboxToolbarCount.style.display = "inline-flex";
-        btnRekordboxClean.title = `Cabina Rekordbox: ${currentRekordboxMissingTracks.length.toLocaleString()} pistas huérfanas en export.pdb. Clic para limpiar.`;
+        btnRekordboxClean.title = t("rekordbox_tip_orphans", { n: currentRekordboxMissingTracks.length.toLocaleString() });
       } else {
         rekordboxToolbarCount.style.display = "none";
-        btnRekordboxClean.title = "Cabina Rekordbox: Base de datos de exportación sincronizada (0 pistas huérfanas)";
+        btnRekordboxClean.title = t("rekordbox_tip_clean");
       }
     }
   } catch (err) {
@@ -2812,7 +2512,7 @@ async function openRekordboxModal() {
     console.warn(e);
   }
 
-  rekordboxTracksTbody.innerHTML = `<tr><td colspan="3" class="engine-empty-td">Buscando pistas huérfanas en Rekordbox / export.pdb...</td></tr>`;
+  rekordboxTracksTbody.innerHTML = `<tr><td colspan="3" class="engine-empty-td">${escapeHtml(t("rekordbox_searching_tracks"))}</td></tr>`;
   rekordboxMissingCount.innerText = "...";
   rekordboxTracksCountLabel.innerText = "...";
 
@@ -2822,14 +2522,14 @@ async function openRekordboxModal() {
     const count = currentRekordboxMissingTracks.length;
 
     rekordboxMissingCount.innerText = count.toLocaleString();
-    rekordboxTracksCountLabel.innerText = `${count.toLocaleString()} pistas`;
+    rekordboxTracksCountLabel.innerText = t("modal_tracks_count", { n: count.toLocaleString() });
 
     if (btnConfirmPurgeRekordboxText) {
       btnConfirmPurgeRekordboxText.innerText = t("btn_clean_collection");
     }
 
     if (count === 0) {
-      rekordboxTracksTbody.innerHTML = `<tr><td colspan="3" class="engine-empty-td" style="color: var(--apple-green);">✨ ¡Todo listo para pinchar! No hay pistas huérfanas ni desaparecidas en tu base de datos Pioneer CDJ.</td></tr>`;
+      rekordboxTracksTbody.innerHTML = `<tr><td colspan="3" class="engine-empty-td" style="color: var(--apple-green);">${escapeHtml(t("rekordbox_no_red_tracks"))}</td></tr>`;
       btnConfirmPurgeRekordbox.disabled = true;
       return;
     }
@@ -2840,31 +2540,31 @@ async function openRekordboxModal() {
 
     const previewList = currentRekordboxMissingTracks.slice(0, 250);
     let html = "";
-    previewList.forEach(t => {
-      const plBadges = t.in_playlists && t.in_playlists.length > 0
-        ? t.in_playlists.map(pl => `<span class="engine-pl-badge">${escapeHtml(pl)}</span>`).join(" ")
-        : `<span style="color: #888; font-size: 10.5px;">(Solo en Colección)</span>`;
+    previewList.forEach(tr => {
+      const plBadges = tr.in_playlists && tr.in_playlists.length > 0
+        ? tr.in_playlists.map(pl => `<span class="engine-pl-badge">${escapeHtml(pl)}</span>`).join(" ")
+        : `<span style="color: #888; font-size: 10.5px;">${escapeHtml(t("modal_only_collection"))}</span>`;
 
       html += `
         <tr>
           <td>
-            <strong class="engine-track-title">${escapeHtml(t.title || t.filename || "Sin título")}</strong>
-            <span class="engine-track-file">${escapeHtml(t.filename || t.pdb_path)}</span>
+            <strong class="engine-track-title">${escapeHtml(tr.title || tr.filename || t("common.untitled"))}</strong>
+            <span class="engine-track-file">${escapeHtml(tr.filename || tr.pdb_path)}</span>
           </td>
-          <td>${escapeHtml(t.artist || "Desconocido")}</td>
+          <td>${escapeHtml(tr.artist || t("common.unknown"))}</td>
           <td>${plBadges}</td>
         </tr>
       `;
     });
 
     if (count > 250) {
-      html += `<tr><td colspan="3" class="engine-empty-td">... y ${count - 250} pistas más en la base de datos.</td></tr>`;
+      html += `<tr><td colspan="3" class="engine-empty-td">${escapeHtml(t("modal_more_tracks", { n: count - 250 }))}</td></tr>`;
     }
 
     rekordboxTracksTbody.innerHTML = html;
   } catch (err) {
-    console.error("Error al cargar pistas en modal de Rekordbox:", err);
-    rekordboxTracksTbody.innerHTML = `<tr><td colspan="3" class="engine-empty-td" style="color: var(--apple-red);">Error al leer pistas: ${escapeHtml(String(err))}</td></tr>`;
+    console.error("Error loading Rekordbox tracks:", err);
+    rekordboxTracksTbody.innerHTML = `<tr><td colspan="3" class="engine-empty-td" style="color: var(--apple-red);">${escapeHtml(t("modal_read_tracks_err", { err: String(err) }))}</td></tr>`;
   }
 }
 
@@ -2890,7 +2590,7 @@ if (btnCancelRekordbox) btnCancelRekordbox.addEventListener("click", closeRekord
 
 if (btnRecheckRekordboxRunning) {
   btnRecheckRekordboxRunning.addEventListener("click", async () => {
-    btnRecheckRekordboxRunning.innerText = "Comprobando...";
+    btnRecheckRekordboxRunning.innerText = t("btn_checking");
     try {
       const status = await invoke("check_rekordbox_status", { rootDir: currentRootPath });
       currentRekordboxStatus = status;
@@ -2904,7 +2604,7 @@ if (btnRecheckRekordboxRunning) {
     } catch (e) {
       console.warn(e);
     } finally {
-      btnRecheckRekordboxRunning.innerText = "Comprobar de nuevo";
+      btnRecheckRekordboxRunning.innerText = t("btn_recheck");
     }
   });
 }
@@ -2925,14 +2625,15 @@ if (btnConfirmPurgeRekordbox) {
     btnCancelRekordbox.disabled = true;
     rekordboxPurgeProgress.style.display = "block";
     rekordboxPurgeBar.style.width = "40%";
-    rekordboxPurgePct.innerText = "Purgando...";
-    rekordboxPurgeCount.innerText = `Purgando ${count.toLocaleString()} entradas en export.pdb...`;
+    rekordboxPurgePct.innerText = t("modal_purging_short");
+    rekordboxPurgeCount.innerText = t("rekordbox_purging_count", { n: count.toLocaleString() });
 
     try {
-      appendLog(`💿 Iniciando purga de ${count} pistas huérfanas en export.pdb (${currentRootPath})...`, true);
+      appendLog(t("rekordbox_purge_start_log", { n: count, path: currentRootPath }), true);
       const res = await invoke("purge_rekordbox_missing_tracks", {
         rootDir: currentRootPath,
         trackIds: null,
+        lang: getResolvedLang(),
       });
 
       rekordboxPurgeBar.style.width = "100%";
@@ -2941,7 +2642,7 @@ if (btnConfirmPurgeRekordbox) {
       // Reproducir sonido de confirmación
       playDedupeSound();
 
-      appendLog(`✅ ¡Purga de Rekordbox completada! ${res.purged_count} pistas eliminadas. Respaldo creado en: ${res.backup_path}`, true);
+      appendLog(t("rekordbox_purge_done_log", { n: res.purged_count, backup: res.backup_path }), true);
 
       closeRekordboxModal();
       rekordboxPurgeProgress.style.display = "none";
@@ -2949,26 +2650,26 @@ if (btnConfirmPurgeRekordbox) {
       btnCancelRekordbox.disabled = false;
 
       showNoticeModal({
-        title: "¡Pistas Huérfanas de Cabina Limpiadas!",
+        title: t("rekordbox_purge_done_title"),
         icon: "🎉",
-        text: `Se han eliminado <strong>${res.purged_count.toLocaleString()} entradas de listas huérfanas</strong> de tu base de datos de exportación CDJ/Pioneer.`,
-        detail1: `🛡️ <strong>Copia de seguridad previa guardada en:</strong><br><code>${escapeHtml(res.backup_path || "export.pdb.backup")}</code>`,
-        detail2: `Al conectar este USB en cualquier reproductor Pioneer (CDJ-2000NXS, CDJ-3000, XDJ-XZ, etc.), las listas cargarán sin errores "TRACK NOT FOUND" ni pantallas rojas.`,
+        text: t("rekordbox_purge_done_text", { n: res.purged_count.toLocaleString() }),
+        detail1: t("modal_backup_saved_at", { path: escapeHtml(res.backup_path || "export.pdb.backup") }),
+        detail2: t("rekordbox_purge_done_detail2"),
       });
 
       // Refrescar contador
       loadRekordboxMissingSummary(currentRootPath);
       window.dispatchEvent(new CustomEvent("dedupp-usb-mutated"));
     } catch (err) {
-      console.error("Error al purgar Rekordbox:", err);
+      console.error("Error purging Rekordbox:", err);
       rekordboxPurgeProgress.style.display = "none";
       btnConfirmPurgeRekordbox.disabled = false;
       btnCancelRekordbox.disabled = false;
-      appendLog(`❌ Error al purgar Rekordbox: ${err}`, true);
+      appendLog(t("rekordbox_purge_err_log", { err }), true);
       showNoticeModal({
-        title: "Error al modificar Rekordbox",
+        title: t("rekordbox_purge_err_title"),
         icon: "❌",
-        text: `No se pudieron purgar las pistas de Rekordbox: ${escapeHtml(String(err))}`,
+        text: t("rekordbox_purge_err_text", { err: escapeHtml(String(err)) }),
       });
     }
   });
@@ -3020,7 +2721,12 @@ function renderUpdateCheckUi(info, silent = false) {
       const notesSnippet = info.releaseNotes
         ? `<br><span class="studio-muted">${escapeHtml(info.releaseNotes.trim().slice(0, 180))}${info.releaseNotes.length > 180 ? "…" : ""}</span>`
         : "";
-      updateStatusText.innerHTML = `✨ <strong>Nueva versión disponible: v${escapeHtml(info.latestVersion)}</strong>${sizeMb} (instalada: v${escapeHtml(info.currentVersion)})${notesSnippet}`;
+      updateStatusText.innerHTML = t("update_available_html", {
+        latest: escapeHtml(info.latestVersion),
+        size: sizeMb,
+        current: escapeHtml(info.currentVersion),
+        notes: notesSnippet,
+      });
     }
     if (btnInstallUpdate) {
       btnInstallUpdate.hidden = false;
@@ -3030,19 +2736,22 @@ function renderUpdateCheckUi(info, silent = false) {
     if (updateNotifyBanner) {
       if (updateBannerVersion) updateBannerVersion.textContent = `v${info.latestVersion}`;
       if (updateBannerText) {
-        updateBannerText.textContent = `Nueva versión disponible: Dedupp v${info.latestVersion} (actual: v${info.currentVersion}).`;
+        updateBannerText.textContent = t("update_banner_available", {
+          latest: info.latestVersion,
+          current: info.currentVersion,
+        });
       }
       updateNotifyBanner.hidden = false;
     }
     if (silent) {
-      appendLog(`🚀 Actualización disponible: Dedupp v${info.latestVersion} (pulsa Ajustes para actualizar).`);
+      appendLog(t("update_available_log", { latest: info.latestVersion }));
     }
   } else {
     if (updateStatusBox) {
       updateStatusBox.classList.remove("is-available", "is-error");
     }
     if (updateStatusText) {
-      updateStatusText.textContent = `✅ Dedupp está actualizado en la última versión (v${info.currentVersion}).`;
+      updateStatusText.textContent = t("update_up_to_date", { ver: info.currentVersion });
     }
     if (btnInstallUpdate) btnInstallUpdate.hidden = true;
     if (updateNotifyBanner) updateNotifyBanner.hidden = true;
@@ -3055,11 +2764,11 @@ async function checkForAppUpdate(silent = false) {
   if (btnCheckUpdate) btnCheckUpdate.disabled = true;
   if (!silent && updateStatusBox && updateStatusText) {
     updateStatusBox.classList.remove("is-available", "is-error");
-    updateStatusText.textContent = "⏳ Comprobando GitHub Releases…";
+    updateStatusText.textContent = t("update_checking");
   }
 
   try {
-    const info = await invoke("check_app_update_cmd");
+    const info = await invoke("check_app_update_cmd", { lang: getResolvedLang() });
     renderUpdateCheckUi(info, silent);
   } catch (err) {
     if (!silent) {
@@ -3068,7 +2777,7 @@ async function checkForAppUpdate(silent = false) {
         updateStatusBox.classList.add("is-error");
       }
       if (updateStatusText) {
-        updateStatusText.textContent = `⚠️ ${String(err || "No se pudo comprobar actualizaciones")}`;
+        updateStatusText.textContent = `⚠️ ${String(err || t("update_check_err"))}`;
       }
     }
   } finally {
@@ -3111,10 +2820,10 @@ async function installPendingAppUpdate() {
   if (btnBannerUpdateNow) btnBannerUpdateNow.disabled = true;
   if (updateProgressWrap) updateProgressWrap.hidden = false;
   if (updateDownloadProgress) updateDownloadProgress.removeAttribute("value");
-  if (updateProgressText) updateProgressText.textContent = "Descargando actualización…";
+  if (updateProgressText) updateProgressText.textContent = t("update_downloading");
 
   try {
-    const resMsg = await invoke("install_app_update_cmd");
+    const resMsg = await invoke("install_app_update_cmd", { lang: getResolvedLang() });
     if (updateStatusBox) {
       updateStatusBox.classList.remove("is-error");
       updateStatusBox.classList.add("is-available");
@@ -3125,7 +2834,7 @@ async function installPendingAppUpdate() {
       updateStatusBox.classList.remove("is-available");
       updateStatusBox.classList.add("is-error");
     }
-    if (updateStatusText) updateStatusText.textContent = `❌ ${String(err || "Error instalando actualización")}`;
+    if (updateStatusText) updateStatusText.textContent = `❌ ${String(err || t("update_install_err"))}`;
     if (updateProgressWrap) updateProgressWrap.hidden = true;
     isInstallingUpdate = false;
     if (btnInstallUpdate) btnInstallUpdate.disabled = false;
@@ -3263,7 +2972,7 @@ window.DeduppBridge = {
     checkEngineDjStatus(nextPath);
     checkRekordboxStatus(nextPath);
   },
-  getCurrentLang: () => (soundSettings && soundSettings.language) || "es",
+  getCurrentLang: () => getResolvedLang(),
   getAutoCueSuffix: () =>
     soundSettings && soundSettings.autoCueSuffix !== undefined
       ? String(soundSettings.autoCueSuffix).trim()

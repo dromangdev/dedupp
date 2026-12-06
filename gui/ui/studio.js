@@ -20,162 +20,6 @@ const FORMAT_DEFS = [
   { id: 'm3u8', label: 'M3U8 / VirtualDJ', sub: 'Playlists/*.m3u8 + VirtualDJ XML', badge: 'M3U8' },
 ];
 
-const STUDIO_STRINGS = {
-  es: {
-    tab_dedupe: 'Limpieza & Duplicados',
-    tab_studio: 'Playlist Studio & USB',
-    usb_target: 'USB Destino',
-    usb_rescan: 'Reescanear USB',
-    usb_scanning: 'Escaneando librería USB…',
-    no_usb: 'Selecciona una unidad USB o carpeta en la barra superior para analizar playlists.',
-    explorer_playlists: 'Listas',
-    explorer_tracks: 'Pistas USB',
-    explorer_map: 'Mapa USB',
-    search_playlists_ph: 'Filtrar playlists existentes en el USB...',
-    search_tracks_ph: 'Buscar pistas, artista o tonalidad...',
-    formats_heading: 'Formatos DJ de Destino en USB',
-    standalone_label: 'Exportar suelto:',
-    title_ph: 'Nombre de la playlist...',
-    dropzone_text: '➕ Arrastra archivos o carpetas de audio desde Finder/Explorador o haz clic aquí para añadir pistas',
-    th_track: 'Pista / Artista',
-    th_key: 'Clave',
-    th_duration: 'Duración',
-    th_status: 'Estado',
-    th_actions: 'Acciones',
-    load_editor: 'Abrir en editor',
-    append_editor: '+ Añadir al set',
-    add_audio: 'Añadir canciones',
-    import_list: 'Importar lista',
-    sort_harmonic: 'Orden Armónico',
-    ai_cues_pre: 'Auto',
-    ai_cues_post: 'todas',
-    ai_cues_all_title: 'Generar Auto CUE IA (A–H) para TODAS las canciones de la playlist actual conservando tus cues manuales',
-    ai_cues_deck_title: 'Detectar con IA los puntos A–H y transients solo para la pista cargada en el deck (respeta tus cues manuales)',
-    ai_cues_row_title: 'Auto CUE IA para esta pista',
-    edit_track_title: 'Editar metadatos',
-    remove_track_title: 'Quitar de la lista',
-    clear_cues_btn: 'Limpiar cues',
-    add_cue_btn: '+ Cue aquí',
-    filter_setlist_ph: 'Filtrar setlist...',
-    dedupe_pl: 'Quitar duplicados',
-    clear_pl: 'Vaciar',
-    export_usb: 'Analizar y Exportar al USB',
-    backup_label: 'Backup automático antes de escribir (_dj_usb_sync_backup)',
-    empty_playlist: 'Arrastra archivos de audio aquí o carga una playlist del USB para empezar.',
-    in_usb: 'En USB',
-    copy_local: 'Copiar al USB',
-    conflict_title: 'Revisión Previa y Resolución de Conflictos',
-    conflict_confirm: 'Confirmar y Exportar al USB',
-    progress_title: 'Exportación Multi-Formato al USB',
-    progress_close: 'Cerrar',
-    edit_heading: 'Editar Metadatos de Pista',
-    cancel: 'Cancelar',
-    save: 'Guardar cambios',
-  },
-  en: {
-    tab_dedupe: 'Dedupe & Cleaner',
-    tab_studio: 'Playlist Studio & USB',
-    usb_target: 'Target USB',
-    usb_rescan: 'Rescan USB',
-    usb_scanning: 'Scanning USB library…',
-    no_usb: 'Select a USB drive or folder above to inspect playlists and libraries.',
-    explorer_playlists: 'Playlists',
-    explorer_tracks: 'USB Tracks',
-    explorer_map: 'USB Map',
-    search_playlists_ph: 'Filter playlists on USB...',
-    search_tracks_ph: 'Search tracks, artist, or key...',
-    formats_heading: 'Target DJ Formats on USB',
-    standalone_label: 'Standalone export:',
-    title_ph: 'Playlist name...',
-    dropzone_text: '➕ Drag audio files or folders here or click to browse',
-    th_track: 'Track / Artist',
-    th_key: 'Key',
-    th_duration: 'Duration',
-    th_status: 'Status',
-    th_actions: 'Actions',
-    load_editor: 'Open in editor',
-    append_editor: '+ Append to set',
-    add_audio: 'Add audio files',
-    import_list: 'Import playlist',
-    sort_harmonic: 'Harmonic Sort',
-    ai_cues_pre: 'Auto',
-    ai_cues_post: 'all',
-    ai_cues_all_title: 'Generate AI Auto CUE (A–H) for ALL tracks in the current playlist preserving your manual cues',
-    ai_cues_deck_title: 'AI-detect A–H Hot Cues and transients for the track loaded in the deck (keeps manual cues)',
-    ai_cues_row_title: 'AI Auto CUE for this track',
-    edit_track_title: 'Edit metadata',
-    remove_track_title: 'Remove from playlist',
-    clear_cues_btn: 'Clear cues',
-    add_cue_btn: '+ Cue here',
-    filter_setlist_ph: 'Filter setlist...',
-    dedupe_pl: 'Dedupe setlist',
-    clear_pl: 'Clear',
-    export_usb: 'Analyze & Export to USB',
-    backup_label: 'Auto backup databases before write (_dj_usb_sync_backup)',
-    empty_playlist: 'Drop audio files here or load a USB playlist to get started.',
-    in_usb: 'On USB',
-    copy_local: 'Copy to USB',
-    conflict_title: 'Pre-Export Review & Conflict Resolution',
-    conflict_confirm: 'Confirm & Write to USB',
-    progress_title: 'Multi-Format USB Export',
-    progress_close: 'Close',
-    edit_heading: 'Edit Track Metadata',
-    cancel: 'Cancel',
-    save: 'Save changes',
-  },
-  fr: {
-    tab_dedupe: 'Nettoyage & Doublons',
-    tab_studio: 'Playlist Studio & USB',
-    usb_target: 'Clé USB Cible',
-    usb_rescan: 'Rescanner USB',
-    usb_scanning: 'Analyse de la clé USB…',
-    no_usb: 'Sélectionnez une clé USB ou un dossier pour analyser les playlists.',
-    explorer_playlists: 'Listes',
-    explorer_tracks: 'Pistes USB',
-    explorer_map: 'Carte USB',
-    search_playlists_ph: 'Filtrer les playlists USB...',
-    search_tracks_ph: 'Rechercher pistes, artiste ou tonalité...',
-    formats_heading: 'Formats DJ Cibles sur USB',
-    standalone_label: 'Export isolé :',
-    title_ph: 'Nom de la playlist...',
-    dropzone_text: '➕ Glissez des fichiers ou dossiers audio ici ou cliquez pour ajouter',
-    th_track: 'Piste / Artiste',
-    th_key: 'Tonalité',
-    th_duration: 'Durée',
-    th_status: 'État',
-    th_actions: 'Actions',
-    load_editor: 'Ouvrir',
-    append_editor: '+ Ajouter',
-    add_audio: 'Ajouter audio',
-    import_list: 'Importer liste',
-    sort_harmonic: 'Tri Harmonique',
-    ai_cues_pre: 'Auto',
-    ai_cues_post: 'toutes',
-    ai_cues_all_title: "Générer l'Auto CUE IA (A–H) pour TOUTES les pistes de la playlist en conservant vos cues manuels",
-    ai_cues_deck_title: 'Détecter par IA les points A–H et transitoires pour la piste du deck (conserve les cues manuels)',
-    ai_cues_row_title: 'Auto CUE IA pour cette piste',
-    edit_track_title: 'Modifier métadonnées',
-    remove_track_title: 'Retirer de la liste',
-    clear_cues_btn: 'Effacer cues',
-    add_cue_btn: '+ Cue ici',
-    filter_setlist_ph: 'Filtrer setlist...',
-    dedupe_pl: 'Dédupliquer',
-    clear_pl: 'Vider',
-    export_usb: 'Analyser & Exporter vers USB',
-    backup_label: 'Sauvegarde auto avant écriture (_dj_usb_sync_backup)',
-    empty_playlist: 'Déposez des fichiers audio ici ou chargez une playlist USB.',
-    in_usb: 'Sur USB',
-    copy_local: 'Copier sur USB',
-    conflict_title: 'Revue Pré-Export & Résolution des Conflits',
-    conflict_confirm: 'Confirmer et Écrire',
-    progress_title: 'Export Multi-Formats vers USB',
-    progress_close: 'Fermer',
-    edit_heading: 'Modifier les Métadonnées',
-    cancel: 'Annuler',
-    save: 'Enregistrer',
-  },
-};
-
 function runWithViewTransition(updateFn) {
   const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   if (!reduced && typeof document.startViewTransition === 'function') {
@@ -189,9 +33,12 @@ function getBridge() {
   return window.DeduppBridge || null;
 }
 
-function st(key) {
-  const lang = getBridge()?.getCurrentLang?.() || 'es';
-  return (STUDIO_STRINGS[lang] || STUDIO_STRINGS.es)[key] || STUDIO_STRINGS.es[key] || key;
+function st(key, vars = undefined) {
+  if (window.DeduppI18n) {
+    const fullKey = key.includes('.') ? key : `studio.${key}`;
+    return window.DeduppI18n.t(fullKey, vars);
+  }
+  return key;
 }
 
 function escapeHtml(raw) {
@@ -240,7 +87,7 @@ class StudioController {
     this.needsUsbRefresh = true;
     this.activeExplorerTab = 'playlists';
 
-    this.playlistTitle = 'Mi Setlist DJ';
+    this.playlistTitle = st('default_setlist_title');
     this.playlistTracks = [];
     this.selectedFormats = new Set(['rekordbox-pdb', 'enginedj', 'm3u8']);
     this.createBackup = true;
@@ -315,15 +162,18 @@ class StudioController {
         const cnt = res?.generatedCount || 0;
         const bpmNote = res?.detectedBpm && track?.bpm === res.detectedBpm ? ` · ${res.detectedBpm.toFixed(1)} BPM` : '';
         if (cnt > 0) {
-          showToast(`IA: ${cnt} Hot Cues detectados${bpmNote}`, 'success');
+          showToast(st('toast_ai_single_ok', { n: cnt, bpm: bpmNote }), 'success');
         } else {
-          showToast('Los cues existentes se mantienen (sin huecos libres para IA).', 'info');
+          showToast(st('toast_ai_single_kept'), 'info');
         }
       },
       onAudioError: (track) => {
         const ext = (track?.filename || '').split('.').pop()?.toUpperCase() || '';
         showToast(
-          `No se pudo reproducir la preescucha de ${track?.filename || 'la pista'} (${ext || 'formato no soportado por el motor web'}).`,
+          st('audio_preview_err', {
+            name: track?.filename || st('th_track'),
+            ext: ext || 'AUDIO',
+          }),
           'warning',
         );
       },
@@ -658,7 +508,7 @@ class StudioController {
       this.playlistTracks = [];
       this.renderPlaylistTable();
       this.drawCurve();
-      showToast('Editor de playlist vaciado', 'info');
+      showToast(st('toast_cleared'), 'info');
     });
 
     document.querySelectorAll('[data-standalone-ext]').forEach((btn) => {
@@ -788,13 +638,18 @@ class StudioController {
       this.renderExplorerMap();
       this.renderPlaylistTable(); // refresh "On USB" badges
       getBridge()?.appendLog?.(
-        `Playlist Studio: USB '${res.driveLabel}' escaneado (${res.audioFilesCount} pistas, ${res.existingPlaylists.length} listas, ${res.detectedFormats.length} formatos).`
+        st('usb_scanned_log', {
+          label: res.driveLabel,
+          tracks: res.audioFilesCount,
+          pls: res.existingPlaylists.length,
+          fmts: res.detectedFormats.length,
+        }),
       );
     } catch (err) {
       if (summaryEl) {
         summaryEl.innerHTML = `<p class="studio-muted">⚠ ${escapeHtml(String(err))}</p>`;
       }
-      showToast(`Error escaneando USB: ${err}`, 'error');
+      showToast(st('usb_scan_err', { err }), 'error');
     } finally {
       this.isScanningUsb = false;
     }
@@ -817,7 +672,7 @@ class StudioController {
       if (s.rekordboxRunning) openApps.push('Rekordbox');
       if (openApps.length) {
         warnEl.hidden = false;
-        warnEl.textContent = `⚠️ ${openApps.join(' / ')} está ejecutándose. Ciérralo antes de exportar para evitar bloqueos de base de datos.`;
+        warnEl.textContent = st('app_running_warn', { apps: openApps.join(' / ') });
       } else {
         warnEl.hidden = true;
       }
@@ -830,10 +685,10 @@ class StudioController {
 
     telemetryEl.innerHTML = `
       <div class="usb-tele-metrics">
-        <div class="usb-tele-stat"><strong>${s.audioFilesCount}</strong><span>Pistas USB</span></div>
-        <div class="usb-tele-stat"><strong>${s.existingPlaylists.length}</strong><span>Listas DJ</span></div>
-        <div class="usb-tele-stat"><strong>${formatBytesHuman(s.totalAudioBytes)}</strong><span>Audio total</span></div>
-        <div class="usb-tele-stat"><strong>${s.detectedFormats.length}/6</strong><span>Formatos</span></div>
+        <div class="usb-tele-stat"><strong>${s.audioFilesCount}</strong><span>${escapeHtml(st('usb_tracks_lbl'))}</span></div>
+        <div class="usb-tele-stat"><strong>${s.existingPlaylists.length}</strong><span>${escapeHtml(st('lists_word'))}</span></div>
+        <div class="usb-tele-stat"><strong>${formatBytesHuman(s.totalAudioBytes)}</strong><span>${escapeHtml(st('total_audio'))}</span></div>
+        <div class="usb-tele-stat"><strong>${s.detectedFormats.length}/6</strong><span>${escapeHtml(st('formats_word'))}</span></div>
       </div>
       <div class="usb-tele-formats">${badges}</div>
     `;
@@ -855,7 +710,10 @@ class StudioController {
   updateExplorerSelectionBadge() {
     const el = document.getElementById('studio-pl-sel-count');
     if (el) {
-      el.textContent = `${this.explorerSelectedPlIds.size} seleccionada${this.explorerSelectedPlIds.size === 1 ? '' : 's'}`;
+      el.textContent = st('pl_selected_count', {
+        n: this.explorerSelectedPlIds.size,
+        plural: this.explorerSelectedPlIds.size === 1 ? '' : 's',
+      });
     }
   }
 
@@ -871,7 +729,7 @@ class StudioController {
 
     const filtered = this.getFilteredExplorerPlaylists();
     if (!filtered.length) {
-      listEl.innerHTML = `<p class="studio-muted">${playlists.length ? 'Sin coincidencias para el filtro.' : 'No se detectaron playlists en este USB todavía.'}</p>`;
+      listEl.innerHTML = `<p class="studio-muted">${escapeHtml(playlists.length ? st('pl_none_match') : st('pl_none_usb'))}</p>`;
       return;
     }
 
@@ -881,18 +739,18 @@ class StudioController {
         const isChecked = this.explorerSelectedPlIds.has(pl.id);
         return `
           <div class="explorer-card" data-pl-id="${escapeHtml(pl.id)}">
-            <label class="explorer-pl-check-label" title="Marcar para exportar a otro USB">
-              <input type="checkbox" class="explorer-pl-check" data-pl-id="${escapeHtml(pl.id)}" ${isChecked ? 'checked' : ''} aria-label="Seleccionar ${escapeHtml(pl.name)}" />
+            <label class="explorer-pl-check-label" title="${escapeHtml(st('check_transfer_title'))}">
+              <input type="checkbox" class="explorer-pl-check" data-pl-id="${escapeHtml(pl.id)}" ${isChecked ? 'checked' : ''} aria-label="${escapeHtml(st('check_transfer_aria', { name: pl.name }))}" />
             </label>
             <div class="explorer-card-main">
               <div class="explorer-card-title" title="${escapeHtml(pl.name)}">
                 <span class="studio-fmt-chip is-detected">${escapeHtml(def?.badge || pl.format)}</span>
                 <span class="explorer-name">${escapeHtml(pl.name)}</span>
               </div>
-              <div class="explorer-card-meta">${pl.tracks.length} pistas${pl.folderPath ? ` · ${escapeHtml(pl.folderPath)}` : ''}</div>
+              <div class="explorer-card-meta">${pl.tracks.length} ${escapeHtml(st('tracks_word'))}${pl.folderPath ? ` · ${escapeHtml(pl.folderPath)}` : ''}</div>
             </div>
             <div class="explorer-card-actions">
-              <button type="button" class="mac-btn mac-btn-xs" data-pl-action="load" data-pl-id="${escapeHtml(pl.id)}" title="${escapeHtml(st('load_editor'))}">Abrir</button>
+              <button type="button" class="mac-btn mac-btn-xs" data-pl-action="load" data-pl-id="${escapeHtml(pl.id)}" title="${escapeHtml(st('load_editor'))}">${escapeHtml(st('open_pl_btn'))}</button>
               <button type="button" class="mac-btn mac-btn-xs" data-pl-action="append" data-pl-id="${escapeHtml(pl.id)}" title="${escapeHtml(st('append_editor'))}">+</button>
             </div>
           </div>
@@ -968,13 +826,13 @@ class StudioController {
           added++;
         }
       }
-      showToast(`Añadidas ${added} pistas de "${pl.name}"`, 'success');
+      showToast(st('toast_added_from_pl', { n: added, name: pl.name }), 'success');
     } else {
       this.playlistTracks = hydrated;
       this.playlistTitle = pl.name;
       const titleInput = document.getElementById('studio-playlist-title');
       if (titleInput) titleInput.value = pl.name;
-      showToast(`Playlist "${pl.name}" cargada (${hydrated.length} pistas)`, 'info');
+      showToast(st('toast_loaded_pl', { name: pl.name, n: hydrated.length }), 'info');
     }
 
     this.renderPlaylistTable();
@@ -999,7 +857,7 @@ class StudioController {
     ).slice(0, 250);
 
     if (!filtered.length) {
-      listEl.innerHTML = `<p class="studio-muted">${tracks.length ? 'Sin resultados para ese filtro.' : 'Escanea un USB para explorar todas sus pistas.'}</p>`;
+      listEl.innerHTML = `<p class="studio-muted">${escapeHtml(tracks.length ? st('tracks_none_match') : st('tracks_need_usb'))}</p>`;
       return;
     }
 
@@ -1012,8 +870,8 @@ class StudioController {
             <div class="explorer-card-meta">${escapeHtml(t.artist)}${t.bpm > 0 ? ` · ${t.bpm.toFixed(1)} BPM` : ''}${t.musicalKey ? ` · ${escapeHtml(t.musicalKey)}` : ''}</div>
           </div>
           <div class="explorer-card-actions">
-            <button type="button" class="mac-btn mac-btn-xs" data-ut-play="${escapeHtml(t.id)}" title="Preescuchar">▶</button>
-            <button type="button" class="mac-btn mac-btn-xs" data-ut-add="${escapeHtml(t.id)}" title="Añadir al setlist">+</button>
+            <button type="button" class="mac-btn mac-btn-xs" data-ut-play="${escapeHtml(t.id)}" title="${escapeHtml(st('preview_play_title'))}">▶</button>
+            <button type="button" class="mac-btn mac-btn-xs" data-ut-add="${escapeHtml(t.id)}" title="${escapeHtml(st('add_to_setlist_title'))}">+</button>
           </div>
         </div>
       `
@@ -1033,7 +891,7 @@ class StudioController {
         this.playlistTracks.push({ ...tr, id: this.nextTrackUid(`ed:${tr.id}`) });
         this.renderPlaylistTable();
         this.drawCurve();
-        showToast(`Añadida "${tr.title}" al setlist`, 'success', 2600);
+        showToast(st('toast_added_single', { title: tr.title }), 'success', 2600);
       });
     });
   }
@@ -1043,7 +901,7 @@ class StudioController {
     if (!mapEl) return;
     const s = this.usbSummary;
     if (!s || !s.folderStats.length) {
-      mapEl.innerHTML = '<p class="studio-muted">Sin mapa de carpetas aún.</p>';
+      mapEl.innerHTML = `<p class="studio-muted">${escapeHtml(st('map_empty'))}</p>`;
       return;
     }
     const maxBytes = Math.max(1, ...s.folderStats.map((f) => f.totalBytes));
@@ -1057,10 +915,10 @@ class StudioController {
           <div class="usb-folder-card">
             <div class="usb-folder-head">
               <strong>📁 ${escapeHtml(f.folder)}</strong>
-              <span>${f.trackCount} pistas · ${formatBytesHuman(f.totalBytes)}</span>
+              <span>${escapeHtml(st('folder_card_meta', { n: f.trackCount, size: formatBytesHuman(f.totalBytes) }))}</span>
             </div>
             <div class="usb-folder-bar"><div class="usb-folder-fill" style="width:${pct}%"></div></div>
-            <div class="usb-folder-chips">${chips || '<span class="studio-muted">Sin índice DB</span>'}</div>
+            <div class="usb-folder-chips">${chips || `<span class="studio-muted">${escapeHtml(st('map_no_db'))}</span>`}</div>
           </div>
         `;
       })
@@ -1115,10 +973,10 @@ class StudioController {
         this.playlistTracks.push(...tracks);
         this.renderPlaylistTable();
         this.drawCurve();
-        showToast(`${tracks.length} pistas añadidas al setlist`, 'success');
+        showToast(st('toast_added_count', { n: tracks.length }), 'success');
       }
     } catch (err) {
-      showToast(`Error leyendo audio: ${err}`, 'error');
+      showToast(st('read_audio_err', { err }), 'error');
     }
   }
 
@@ -1129,12 +987,12 @@ class StudioController {
         this.playlistTracks.push(...tracks);
         this.renderPlaylistTable();
         this.drawCurve();
-        showToast(`${tracks.length} archivos añadidos por arrastre`, 'success');
+        showToast(st('toast_dropped_count', { n: tracks.length }), 'success');
       } else {
-        showToast('No se encontraron archivos de audio válidos en el arrastre.', 'warning');
+        showToast(st('toast_dropped_none'), 'warning');
       }
     } catch (err) {
-      showToast(`Error procesando archivos arrastrados: ${err}`, 'error');
+      showToast(st('dropped_err', { err }), 'error');
     }
   }
 
@@ -1143,16 +1001,16 @@ class StudioController {
     try {
       filePath = await this.invoke('pick_playlist_file_cmd');
     } catch (err) {
-      showToast(`Error abriendo selector de lista: ${err}`, 'error');
+      showToast(st('picker_err', { err }), 'error');
       return;
     }
     if (!filePath) return;
 
     const usbRoot = getBridge()?.getCurrentRootPath?.() || null;
     this.openProgressModal({
-      title: 'Importar lista de reproducción',
-      msg: 'Leyendo archivo de playlist…',
-      initialLog: `Origen: ${filePath}`,
+      title: st('import_title'),
+      msg: st('import_reading_msg'),
+      initialLog: st('import_source_log', { path: filePath }),
     });
 
     try {
@@ -1160,10 +1018,10 @@ class StudioController {
       if (!res?.tracks?.length) {
         this.finishProgressModal({
           ok: false,
-          msg: '⚠️ La lista importada no contiene pistas reconocibles.',
+          msg: `⚠️ ${st('import_empty_warn')}`,
           level: 'warn',
         });
-        showToast('La lista importada no contiene pistas reconocibles.', 'warning');
+        showToast(st('import_empty_warn'), 'warning');
         return;
       }
       this.playlistTracks = res.tracks;
@@ -1174,37 +1032,38 @@ class StudioController {
       }
       this.renderPlaylistTable();
       this.drawCurve();
+      const plTitle = res.suggestedTitle || 'Playlist';
       this.finishProgressModal({
         ok: true,
-        msg: `✅ Importadas ${res.tracks.length} pistas (${res.suggestedTitle || 'Playlist'})`,
+        msg: st('import_done_msg', { n: res.tracks.length, title: plTitle }),
         level: 'ok',
-        resultHtml: `<p><strong>${res.tracks.length}</strong> pistas importadas en el setlist <strong>${escapeHtml(res.suggestedTitle || 'Playlist')}</strong>.</p>`,
+        resultHtml: st('import_done_html', { n: res.tracks.length, title: escapeHtml(plTitle) }),
       });
       getBridge()?.appendLog?.(
-        `Importada playlist "${res.suggestedTitle || 'Playlist'}" (${res.tracks.length} pistas).`,
+        st('import_done_log', { title: plTitle, n: res.tracks.length }),
         true
       );
-      showToast(`Importadas ${res.tracks.length} pistas (${res.suggestedTitle})`, 'success');
+      showToast(st('import_done_toast', { n: res.tracks.length, title: plTitle }), 'success');
     } catch (err) {
-      const msg = String(err || 'Error desconocido');
-      const cancelled = msg.toLowerCase().includes('cancelad');
+      const msg = String(err || st('common.unknown'));
+      const cancelled = msg.toLowerCase().includes('cancel');
       this.finishProgressModal({
         ok: false,
         cancelled,
-        msg: cancelled ? '⏹ Importación cancelada por el usuario.' : `❌ Error importando playlist: ${msg}`,
+        msg: cancelled ? st('import_cancel_log') : st('import_err_log', { err: msg }),
         level: cancelled ? 'cancel' : 'error',
       });
       if (cancelled) {
-        showToast('Importación cancelada', 'warning');
+        showToast(st('toast_import_cancel'), 'warning');
       } else {
-        showToast(`Error importando playlist: ${msg}`, 'error');
+        showToast(st('import_err_log', { err: msg }), 'error');
       }
     }
   }
 
   handleHarmonicSort() {
     if (this.playlistTracks.length < 2) {
-      showToast('Añade al menos 2 pistas para ordenar armónicamente.', 'info');
+      showToast(st('toast_need_2_harmonic'), 'info');
       return;
     }
     const anchorId = this.deck?.currentTrack?.id || null;
@@ -1214,8 +1073,8 @@ class StudioController {
       .forEach((h) => h.removeAttribute('aria-sort'));
     this.renderPlaylistTable();
     this.drawCurve();
-    this.announceStatus('Playlist ordenada por rueda Camelot y flujo de BPM');
-    showToast('Setlist optimizado armónicamente (Camelot + BPM)', 'success');
+    this.announceStatus(st('harmonic_live_status'));
+    showToast(st('toast_harmonic_ok'), 'success');
   }
 
   async generateSingleTrackAiCues(track, btn = null) {
@@ -1265,13 +1124,13 @@ class StudioController {
         const cnt = res.generatedCount || 0;
         showToast(
           cnt > 0
-            ? `IA: ${cnt} Hot Cues generados para "${track.title || track.filename}"`
-            : 'Se conservan tus cues existentes (sin huecos libres).',
+            ? st('ai_single_row_ok', { n: cnt, title: track.title || track.filename })
+            : st('ai_single_row_kept'),
           cnt > 0 ? 'success' : 'info'
         );
       }
     } catch (err) {
-      showToast(`Error generando Auto-Cues: ${err}`, 'error');
+      showToast(st('ai_single_err', { err }), 'error');
     } finally {
       if (btn && btn.isConnected) {
         btn.disabled = false;
@@ -1282,14 +1141,14 @@ class StudioController {
 
   async generatePlaylistAiCues() {
     if (!this.playlistTracks.length) {
-      showToast('Añade pistas o carga una playlist para detectar Hot Cues con IA.', 'info');
+      showToast(st('toast_need_tracks_ai'), 'info');
       return;
     }
     const usbRoot = getBridge()?.getCurrentRootPath?.() || null;
     this.openProgressModal({
-      title: 'Hot Cues estructurales con IA local',
-      msg: 'Analizando sub-graves, breaks, drops y transientes…',
-      initialLog: `Pistas en setlist: ${this.playlistTracks.length} (tus cues manuales se conservan)`,
+      title: st('ai_batch_title'),
+      msg: st('ai_batch_msg'),
+      initialLog: st('ai_batch_init_log', { n: this.playlistTracks.length }),
     });
     try {
       const cueSuffix = getBridge()?.getAutoCueSuffix?.() ?? 'IA';
@@ -1340,22 +1199,22 @@ class StudioController {
       this.drawCurve();
       this.finishProgressModal({
         ok: true,
-        msg: `✨ Análisis IA completado: ${totalAdded} Hot Cues añadidos en ${updatedTracks} pistas.`,
+        msg: st('ai_batch_done_log', { cues: totalAdded, tracks: updatedTracks }),
         level: 'ok',
-        resultHtml: `<p>Detectados <strong>${totalAdded}</strong> Hot Cues adaptados a la estructura real y transients de cada tema (<em>A–H</em>) en <strong>${updatedTracks}</strong> pistas. Tus cues manuales anteriores se han conservado.</p>`,
+        resultHtml: st('ai_batch_done_html', { cues: totalAdded, tracks: updatedTracks }),
       });
       getBridge()?.appendLog?.(
-        `IA Hot Cues en setlist: ${totalAdded} cues detectados en ${updatedTracks} pistas.`,
+        st('ai_batch_log', { cues: totalAdded, tracks: updatedTracks }),
         true
       );
-      showToast(`IA: ${totalAdded} Hot Cues añadidos en ${updatedTracks} pistas`, 'success');
+      showToast(st('toast_ai_batch_done', { cues: totalAdded, tracks: updatedTracks }), 'success');
     } catch (err) {
-      const msg = String(err || 'Error desconocido');
-      const cancelled = msg.toLowerCase().includes('cancelad');
+      const msg = String(err || st('common.unknown'));
+      const cancelled = msg.toLowerCase().includes('cancel');
       this.finishProgressModal({
         ok: false,
         cancelled,
-        msg: cancelled ? '⏹ Análisis cancelado.' : `❌ Error generando Hot Cues: ${msg}`,
+        msg: cancelled ? st('ai_cancel_log') : st('ai_err_log', { err: msg }),
         level: cancelled ? 'cancel' : 'error',
       });
     }
@@ -1374,13 +1233,13 @@ class StudioController {
     }
     const removed = this.playlistTracks.length - kept.length;
     if (removed === 0) {
-      showToast('No hay pistas duplicadas en este setlist.', 'info');
+      showToast(st('dedupe_none'), 'info');
       return;
     }
     this.playlistTracks = kept;
     this.renderPlaylistTable();
     this.drawCurve();
-    showToast(`Eliminados ${removed} duplicados del setlist.`, 'success');
+    showToast(st('dedupe_done', { n: removed }), 'success');
   }
 
   reorderTracksByIdList(orderedIds) {
@@ -1422,7 +1281,12 @@ class StudioController {
       : '-- BPM';
 
     if (statsEl) {
-      statsEl.textContent = `${this.playlistTracks.length} pistas · ${formatTime(totalSec)} · ${formatBytesHuman(totalBytes)} · ${bpmText}`;
+      statsEl.textContent = st('stats_summary', {
+        count: this.playlistTracks.length,
+        dur: formatTime(totalSec),
+        bytes: formatBytesHuman(totalBytes),
+        bpm: bpmText,
+      });
     }
 
     if (!this.playlistTracks.length) {
@@ -1451,7 +1315,7 @@ class StudioController {
       });
 
     if (!rowsToRender.length) {
-      tbody.innerHTML = `<tr><td colspan="9" class="studio-empty-state">No hay pistas que coincidan con "${escapeHtml(filterQ)}".</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="9" class="studio-empty-state">${escapeHtml(st('table_filter_empty', { q: filterQ }))}</td></tr>`;
       return;
     }
 
@@ -1476,18 +1340,18 @@ class StudioController {
         return `
           <tr class="studio-row ${isPlaying ? 'is-deck-active' : ''} ${isHarmonic ? 'is-harmonic-match' : ''}" data-track-id="${escapeHtml(tr.id)}">
             <td class="col-drag">
-              <button type="button" class="drag-handle" aria-label="Reordenar ${escapeHtml(tr.title)}" title="Arrastrar o usar flechas ↑/↓">⋮⋮</button>
+              <button type="button" class="drag-handle" aria-label="${escapeHtml(st('drag_handle_aria', { title: tr.title }))}" title="${escapeHtml(st('drag_handle_title'))}">⋮⋮</button>
             </td>
             <td class="studio-row-idx" data-sort-val="${idx + 1}">${idx + 1}</td>
             <td class="col-play">
-              <button type="button" class="studio-play-mini ${isPlaying ? 'active' : ''}" data-action="play" title="Preescuchar en Deck">▶</button>
+              <button type="button" class="studio-play-mini ${isPlaying ? 'active' : ''}" data-action="play" title="${escapeHtml(st('preview_deck_title'))}">▶</button>
             </td>
             <td class="col-title" data-sort-val="${escapeHtml(tr.artist + ' ' + tr.title)}">
               <div class="track-cell-main">
                 <div class="track-primary-line">
                   <span class="track-title-txt">${escapeHtml(tr.title || stem)}</span>
-                  ${cueCount > 0 ? `<span class="cue-count-badge" title="${cueCount} puntos Hot Cue guardados">${cueCount} CUE${cueCount > 1 ? 'S' : ''}</span>` : ''}
-                  ${isHarmonic ? `<span class="harm-match-badge" title="Compatible armónicamente con el Deck actual">${harmTag}</span>` : ''}
+                  ${cueCount > 0 ? `<span class="cue-count-badge" title="${escapeHtml(st('cues_saved_title', { n: cueCount }))}">${cueCount} CUE${cueCount > 1 ? 'S' : ''}</span>` : ''}
+                  ${isHarmonic ? `<span class="harm-match-badge" title="${escapeHtml(st('harm_match_title'))}">${harmTag}</span>` : ''}
                 </div>
                 <div class="track-sub-line">
                   <span class="track-artist-txt">${escapeHtml(tr.artist)}</span>
@@ -1625,12 +1489,12 @@ class StudioController {
     }
     this.renderPlaylistTable();
     this.drawCurve();
-    showToast(`Metadatos actualizados: ${t.title}`, 'success');
+    showToast(st('toast_edit_saved', { title: t.title }), 'success');
   }
 
   async exportStandalone(ext) {
     if (!this.playlistTracks.length) {
-      showToast('Añade al menos una pista antes de exportar.', 'warning');
+      showToast(st('toast_need_track_export'), 'warning');
       return;
     }
     try {
@@ -1640,10 +1504,10 @@ class StudioController {
         tracks: this.playlistTracks,
       });
       if (saved) {
-        showToast(`Playlist guardada en: ${saved}`, 'success');
+        showToast(st('toast_export_saved', { path: saved }), 'success');
       }
     } catch (err) {
-      showToast(`Error exportando .${ext}: ${err}`, 'error');
+      showToast(st('toast_export_err', { ext, err }), 'error');
     }
   }
 
@@ -1654,17 +1518,17 @@ class StudioController {
       return;
     }
     if (!this.playlistTitle.trim()) {
-      showToast('Escribe un nombre para la playlist antes de exportar.', 'warning');
+      showToast(st('toast_need_title'), 'warning');
       document.getElementById('studio-playlist-title')?.focus();
       return;
     }
     if (!this.playlistTracks.length) {
-      showToast('Añade al menos una pista al setlist.', 'warning');
+      showToast(st('toast_need_track_setlist'), 'warning');
       return;
     }
     const formats = [...this.selectedFormats];
     if (!formats.length) {
-      showToast('Selecciona al menos un formato DJ de destino.', 'warning');
+      showToast(st('toast_need_format'), 'warning');
       return;
     }
 
@@ -1681,7 +1545,7 @@ class StudioController {
       );
       this.openConflictModal(reports);
     } catch (err) {
-      showToast(`Error analizando exportación: ${err}`, 'error');
+      showToast(st('analyze_export_err', { err }), 'error');
     }
   }
 
@@ -1692,7 +1556,11 @@ class StudioController {
 
     const firstDiff = reports[0]?.diff;
     if (summaryBar && firstDiff) {
-      summaryBar.textContent = `Audio a copiar al USB: ${formatBytesHuman(firstDiff.bytesToCopy)} (${this.playlistTracks.length - firstDiff.reusedFilesCount} nuevos · ${firstDiff.reusedFilesCount} reutilizados sin duplicar)`;
+      summaryBar.textContent = st('conflict_summary', {
+        bytes: formatBytesHuman(firstDiff.bytesToCopy),
+        newCount: this.playlistTracks.length - firstDiff.reusedFilesCount,
+        reused: firstDiff.reusedFilesCount,
+      });
     }
 
     body.innerHTML = reports
@@ -1706,21 +1574,21 @@ class StudioController {
                 <strong>${escapeHtml(rep.formatLabel)}</strong>
                 <div class="conflict-sub">
                   ${hasConflict
-                    ? `⚠️ Ya existe "${escapeHtml(rep.existingPlaylist.name)}" (${rep.existingPlaylist.tracks.length} pistas)`
-                    : '✨ Playlist nueva en este formato'}
+                    ? escapeHtml(st('conflict_exists', { name: rep.existingPlaylist.name, n: rep.existingPlaylist.tracks.length }))
+                    : escapeHtml(st('conflict_new'))}
                 </div>
               </div>
               <select class="mac-select conflict-select" data-conflict-fmt="${escapeHtml(rep.format)}">
-                ${hasConflict ? `<option value="rename" ${curStrat === 'rename' ? 'selected' : ''}>Renombrar (${escapeHtml(rep.renamedTitle)})</option>` : ''}
-                <option value="update" ${curStrat === 'update' ? 'selected' : ''}>${hasConflict ? 'Sobrescribir / Actualizar' : 'Crear playlist'}</option>
-                ${hasConflict ? `<option value="merge" ${curStrat === 'merge' ? 'selected' : ''}>Combinar (añadir nuevas sin borrar)</option>` : ''}
-                <option value="skip" ${curStrat === 'skip' ? 'selected' : ''}>Omitir este formato</option>
+                ${hasConflict ? `<option value="rename" ${curStrat === 'rename' ? 'selected' : ''}>${escapeHtml(st('conflict_rename_full', { name: rep.renamedTitle }))}</option>` : ''}
+                <option value="update" ${curStrat === 'update' ? 'selected' : ''}>${escapeHtml(hasConflict ? st('conflict_update_opt') : st('conflict_create_opt'))}</option>
+                ${hasConflict ? `<option value="merge" ${curStrat === 'merge' ? 'selected' : ''}>${escapeHtml(st('conflict_merge_opt'))}</option>` : ''}
+                <option value="skip" ${curStrat === 'skip' ? 'selected' : ''}>${escapeHtml(st('conflict_skip_fmt'))}</option>
               </select>
             </div>
             <div class="conflict-diff-pills">
-              <span class="diff-pill diff-add">+${rep.diff.added.length} nuevas</span>
-              <span class="diff-pill diff-keep">=${rep.diff.kept.length} ya presentes</span>
-              ${rep.diff.removedFromExisting.length ? `<span class="diff-pill diff-rem">-${rep.diff.removedFromExisting.length} fuera si sobrescribes</span>` : ''}
+              <span class="diff-pill diff-add">${escapeHtml(st('conflict_added_pill', { n: rep.diff.added.length }))}</span>
+              <span class="diff-pill diff-keep">${escapeHtml(st('conflict_kept_pill', { n: rep.diff.kept.length }))}</span>
+              ${rep.diff.removedFromExisting.length ? `<span class="diff-pill diff-rem">${escapeHtml(st('conflict_rem_pill', { n: rep.diff.removedFromExisting.length }))}</span>` : ''}
             </div>
           </div>
         `;
@@ -1736,7 +1604,7 @@ class StudioController {
     document.getElementById('studio-conflict-dialog')?.showModal();
   }
 
-  openProgressModal({ title = st('progress_title'), msg = 'Preparando…', initialLog = '' } = {}) {
+  openProgressModal({ title = st('progress_title'), msg = st('progress_preparing'), initialLog = '' } = {}) {
     const progressDlg = document.getElementById('studio-progress-dialog');
     const titleEl = document.getElementById('studio-progress-title');
     const closeBtn = document.getElementById('studio-progress-close');
@@ -1754,7 +1622,7 @@ class StudioController {
     if (logEl) logEl.innerHTML = '';
     this.progressLogCount = 0;
     this._lastProgressLogMsg = '';
-    if (logCountEl) logCountEl.textContent = '0 eventos';
+    if (logCountEl) logCountEl.textContent = st('progress_events_zero');
 
     this.isExporting = true;
     this.cancelRequested = false;
@@ -1805,7 +1673,9 @@ class StudioController {
     this.progressLogCount += 1;
     const logCountEl = document.getElementById('studio-progress-log-count');
     if (logCountEl) {
-      logCountEl.textContent = `${this.progressLogCount} ${this.progressLogCount === 1 ? 'evento' : 'eventos'}`;
+      logCountEl.textContent = this.progressLogCount === 1
+        ? st('progress_event_one')
+        : st('progress_event_many', { n: this.progressLogCount });
     }
     logEl.scrollTop = logEl.scrollHeight;
   }
@@ -1836,7 +1706,7 @@ class StudioController {
     }
     if (msgEl && msg) msgEl.textContent = msg;
     if (countEl && ok) countEl.textContent = '100%';
-    else if (countEl && cancelled) countEl.textContent = 'Cancelado';
+    else if (countEl && cancelled) countEl.textContent = st('progress_cancelled');
     if (doneEl && resultHtml) {
       doneEl.hidden = false;
       doneEl.innerHTML = resultHtml;
@@ -1850,9 +1720,9 @@ class StudioController {
     const cancelBtn = document.getElementById('studio-progress-cancel');
     if (cancelBtn) {
       cancelBtn.disabled = true;
-      cancelBtn.textContent = 'Cancelando…';
+      cancelBtn.textContent = st('progress_cancelling');
     }
-    this.appendProgressLog('⏹ Cancelación solicitada; deteniendo tras el paso actual…', 'warn');
+    this.appendProgressLog(st('progress_cancel_log'), 'warn');
     try {
       await this.invoke('cancel_studio_operation_cmd');
     } catch (err) {
@@ -1869,7 +1739,7 @@ class StudioController {
     const current = Number(prog.current || 0);
     const phase = String(prog.phase || 'info');
 
-    if (msgEl) msgEl.textContent = prog.message || 'Procesando…';
+    if (msgEl) msgEl.textContent = prog.message || st('progress_processing');
     if (total > 0) {
       const pct = Math.min(100, Math.round((current / total) * 100));
       if (barEl) {
@@ -1879,7 +1749,7 @@ class StudioController {
       if (countEl) countEl.textContent = `${current} / ${total} (${pct}%)`;
     } else {
       if (barEl) barEl.removeAttribute('value');
-      if (countEl) countEl.textContent = 'Escaneando…';
+      if (countEl) countEl.textContent = st('progress_scanning');
     }
 
     const level =
@@ -1905,8 +1775,12 @@ class StudioController {
 
     this.openProgressModal({
       title: st('progress_title'),
-      msg: 'Analizando USB destino y preparando exportación…',
-      initialLog: `Exportando "${this.playlistTitle.trim()}" (${this.playlistTracks.length} pistas) hacia ${usbRoot}`,
+      msg: st('export_analyzing_log'),
+      initialLog: st('export_init_log', {
+        title: this.playlistTitle.trim(),
+        n: this.playlistTracks.length,
+        root: usbRoot,
+      }),
     });
 
     const strategiesObj = {};
@@ -1926,31 +1800,40 @@ class StudioController {
       });
 
       const resultHtml = `
-        <p><strong>${result.exportedFormats.length}</strong> formatos escritos · <strong>${result.copiedAudioFiles}</strong> archivos copiados · <strong>${result.reusedAudioFiles}</strong> reutilizados.</p>
-        ${result.backupFolder ? `<p class="studio-muted">Backup guardado en: <code>${escapeHtml(result.backupFolder)}</code></p>` : ''}
+        ${st('export_done_html', {
+          fmts: result.exportedFormats.length,
+          copied: result.copiedAudioFiles,
+          reused: result.reusedAudioFiles,
+        })}
+        ${result.backupFolder ? `<p class="studio-muted">${st('export_backup_line', { path: escapeHtml(result.backupFolder) })}</p>` : ''}
         <ul class="written-files-list">${result.writtenFiles.map((f) => `<li><code>${escapeHtml(f)}</code></li>`).join('')}</ul>
       `;
       this.finishProgressModal({
         ok: true,
-        msg: '✅ Exportación completada correctamente',
+        msg: st('export_done_log'),
         level: 'ok',
         resultHtml,
       });
 
       getBridge()?.appendLog?.(
-        `Playlist Studio exportó "${this.playlistTitle}" a [${result.exportedFormats.join(', ')}] (${result.copiedAudioFiles} copiados, ${result.reusedAudioFiles} reutilizados).`,
+        st('export_summary_log', {
+          title: this.playlistTitle,
+          formats: result.exportedFormats.join(', '),
+          copied: result.copiedAudioFiles,
+          reused: result.reusedAudioFiles,
+        }),
         true
       );
       getBridge()?.playDedupeSound?.('success');
       getBridge()?.refreshCurrentUsb?.();
       this.scanUsb(usbRoot);
     } catch (err) {
-      const msg = String(err || 'Error desconocido');
-      const cancelled = msg.toLowerCase().includes('cancelad');
+      const msg = String(err || st('common.unknown'));
+      const cancelled = msg.toLowerCase().includes('cancel');
       this.finishProgressModal({
         ok: false,
         cancelled,
-        msg: cancelled ? '⏹ Exportación cancelada por el usuario.' : `❌ Error: ${msg}`,
+        msg: cancelled ? st('export_cancel_log') : st('export_err_log', { err: msg }),
         level: cancelled ? 'cancel' : 'error',
       });
       getBridge()?.playDedupeSound?.(cancelled ? 'warning' : 'error');
@@ -2095,7 +1978,7 @@ class StudioController {
     } else {
       const emptyOpt = document.createElement('option');
       emptyOpt.value = '';
-      emptyOpt.textContent = '— Elige otro USB o pulsa Examinar… —';
+      emptyOpt.textContent = st('transfer.target_choose_opt');
       dstSelect.prepend(emptyOpt);
       dstSelect.value = '';
     }
@@ -2128,11 +2011,11 @@ class StudioController {
     const dst = this.transferState.targetRoot;
     const src = this.transferState.sourceRoot;
     if (!dst) {
-      meta.textContent = 'Elige el segundo USB o carpeta donde copiar las playlists.';
+      meta.textContent = st('transfer.target_placeholder_meta');
     } else if (src && dst === src) {
-      meta.textContent = '⚠️ Misma unidad que origen (útil para convertir formatos sin duplicar audio).';
+      meta.textContent = st('transfer.same_drive_warn');
     } else {
-      meta.textContent = `Destino: ${dst}`;
+      meta.textContent = st('transfer.dest_prefix', { dst });
     }
     this.resetTransferAnalysis();
   }
@@ -2141,7 +2024,7 @@ class StudioController {
     this.transferState.sourceRoot = rootPath;
     const meta = document.getElementById('transfer-source-meta');
     const scanBar = document.getElementById('transfer-scan-progress');
-    if (meta) meta.textContent = 'Escaneando playlists del origen…';
+    if (meta) meta.textContent = st('transfer.scanning_source');
     if (scanBar) {
       scanBar.hidden = false;
       scanBar.removeAttribute('value');
@@ -2162,14 +2045,18 @@ class StudioController {
       }
       this.transferState.selectedTypes = new Set(summary.detectedFormats || []);
       if (meta) {
-        meta.textContent = `${pls.length} playlists · ${summary.audioFilesCount} pistas (${summary.detectedFormats.length} formatos)`;
+        meta.textContent = st('transfer.source_stats', {
+          pls: pls.length,
+          tracks: summary.audioFilesCount,
+          fmts: summary.detectedFormats.length,
+        });
       }
       this.renderTransferTypeChips();
       this.renderTransferChecklist();
       this.updateTransferAllSummary();
       this.resetTransferAnalysis();
     } catch (err) {
-      if (meta) meta.textContent = `⚠ Error escaneando origen: ${err}`;
+      if (meta) meta.textContent = st('transfer.source_scan_err', { err });
     } finally {
       this.isTransferScanning = false;
       if (scanBar) scanBar.hidden = true;
@@ -2194,8 +2081,8 @@ class StudioController {
     const pls = this.transferState.sourceSummary?.existingPlaylists || [];
     const totalRefs = pls.reduce((acc, p) => acc + (p.tracks?.length || 0), 0);
     el.textContent = pls.length
-      ? `Se exportarán todas las ${pls.length} playlists completas (${totalRefs} referencias de pistas) copiando cada archivo de audio una sola vez.`
-      : 'No hay playlists detectadas en el USB de origen.';
+      ? st('transfer.all_summary', { pls: pls.length, refs: totalRefs })
+      : st('transfer.all_empty');
   }
 
   renderTransferTypeChips() {
@@ -2248,7 +2135,7 @@ class StudioController {
     if (!list) return;
     const filtered = this.getFilteredTransferPlaylists();
     if (!filtered.length) {
-      list.innerHTML = '<p class="studio-muted" style="padding:8px;">Sin playlists que mostrar en origen.</p>';
+      list.innerHTML = `<p class="studio-muted" style="padding:8px;">${escapeHtml(st('transfer.empty_checklist'))}</p>`;
       return;
     }
 
@@ -2263,7 +2150,7 @@ class StudioController {
               <span class="studio-fmt-chip is-detected">${escapeHtml(def?.badge || pl.format)}</span>
               <span class="transfer-check-name" title="${escapeHtml(pl.name)}">${escapeHtml(pl.name)}</span>
             </span>
-            <span class="studio-muted">${pl.tracks.length} pistas</span>
+            <span class="studio-muted">${escapeHtml(st('transfer.track_count', { n: pl.tracks.length }))}</span>
           </label>
         `;
       })
@@ -2336,20 +2223,20 @@ class StudioController {
 
   validateTransferInputs() {
     if (!this.transferState.sourceRoot) {
-      showToast('Selecciona un USB o carpeta de origen.', 'warning');
+      showToast(st('transfer.err_need_source'), 'warning');
       return null;
     }
     if (!this.transferState.targetRoot) {
-      showToast('Selecciona un USB o carpeta de destino diferente.', 'warning');
+      showToast(st('transfer.err_need_target'), 'warning');
       return null;
     }
     if (this.transferState.destMode === 'custom' && this.transferState.destFormats.size === 0) {
-      showToast('Marca al menos un formato DJ de destino.', 'warning');
+      showToast(st('transfer.err_need_fmt'), 'warning');
       return null;
     }
     const payload = this.buildTransferPlaylistPayload();
     if (!payload.length) {
-      showToast('No hay playlists seleccionadas en el modo elegido.', 'warning');
+      showToast(st('transfer.err_empty_sel'), 'warning');
       return null;
     }
     return payload;
@@ -2361,7 +2248,7 @@ class StudioController {
     const box = document.getElementById('transfer-analysis-box');
     if (box) {
       box.hidden = false;
-      box.textContent = `Analizando ${payload.length} playlists y pistas únicas…`;
+      box.textContent = st('transfer.analyzing_batch', { n: payload.length });
     }
     try {
       const rep = await this.invoke('analyze_usb_to_usb_transfer_cmd', {
@@ -2371,18 +2258,26 @@ class StudioController {
       });
       if (box) {
         const missingNote = rep.missingOnSourceCount
-          ? ` · ⚠️ ${rep.missingOnSourceCount} no encontradas en origen`
+          ? st('transfer.missing_note', { n: rep.missingOnSourceCount })
           : '';
+        const listStr = `${escapeHtml((rep.collidingPlaylists || []).slice(0, 6).join(', '))}${(rep.collidingPlaylists || []).length > 6 ? '…' : ''}`;
         const collideNote = rep.collidingPlaylists?.length
-          ? `<br>⚠️ Coincidencias en destino (${rep.collidingPlaylists.length}): ${escapeHtml(rep.collidingPlaylists.slice(0, 6).join(', '))}${rep.collidingPlaylists.length > 6 ? '…' : ''}`
+          ? st('transfer.collide_note', { n: rep.collidingPlaylists.length, list: listStr })
           : '';
         box.hidden = false;
-        box.innerHTML = `<strong>${rep.playlistCount}</strong> playlists · <strong>${rep.uniqueTracksCount}</strong> pistas únicas · Copiar <strong>${formatBytesHuman(rep.bytesToCopy)}</strong> (${rep.existingOnTargetCount} ya presentes en destino)${missingNote}${collideNote}`;
+        box.innerHTML = st('transfer.analysis_summary', {
+          pls: rep.playlistCount,
+          uniq: rep.uniqueTracksCount,
+          bytes: formatBytesHuman(rep.bytesToCopy),
+          existing: rep.existingOnTargetCount,
+          missing: missingNote,
+          collide: collideNote,
+        });
       }
     } catch (err) {
       if (box) {
         box.hidden = false;
-        box.textContent = `❌ Error analizando: ${err}`;
+        box.textContent = st('transfer.analysis_err', { err });
       }
     }
   }
@@ -2395,9 +2290,13 @@ class StudioController {
     transferDlg?.close('confirm');
 
     this.openProgressModal({
-      title: 'Transferencia de Playlists USB → USB',
-      msg: `Preparando transferencia de ${payload.length} playlists…`,
-      initialLog: `Origen: ${this.transferState.sourceRoot} → Destino: ${this.transferState.targetRoot} (${payload.length} playlists)`,
+      title: st('transfer.progress_title'),
+      msg: st('transfer.progress_msg', { n: payload.length }),
+      initialLog: st('transfer.progress_init_log', {
+        src: this.transferState.sourceRoot,
+        dst: this.transferState.targetRoot,
+        n: payload.length,
+      }),
     });
 
     try {
@@ -2417,31 +2316,41 @@ class StudioController {
         }
       }
       if (res.backupFolder) {
-        this.appendProgressLog(`🛡️ Backup guardado en ${res.backupFolder}`, 'info');
+        this.appendProgressLog(st('transfer.backup_log', { path: res.backupFolder }), 'info');
       }
       for (const wf of res.writtenFiles || []) {
-        this.appendProgressLog(`💾 Escrito: ${wf}`, 'db');
+        this.appendProgressLog(st('transfer.written_log', { path: wf }), 'db');
       }
 
       const warnHtml = res.warnings?.length
-        ? `<p class="studio-muted">⚠️ ${res.warnings.length} avisos (primeros 5): ${escapeHtml(res.warnings.slice(0, 5).join(' | '))}</p>`
+        ? st('transfer.warn_html', { n: res.warnings.length, list: escapeHtml(res.warnings.slice(0, 5).join(' | ')) })
         : '';
       const resultHtml = `
-        <p><strong>${res.exportedPlaylists}</strong> playlists exportadas en <strong>${res.exportedFormats.length}</strong> formatos · <strong>${res.copiedAudioFiles}</strong> pistas copiadas · <strong>${res.reusedAudioFiles}</strong> reutilizadas.</p>
-        ${res.skippedMissingTracks ? `<p class="studio-muted">Omitidas ${res.skippedMissingTracks} referencias sin audio en origen.</p>` : ''}
-        ${res.backupFolder ? `<p class="studio-muted">Backup en destino: <code>${escapeHtml(res.backupFolder)}</code></p>` : ''}
+        ${st('transfer.done_html', {
+          pls: res.exportedPlaylists,
+          fmts: res.exportedFormats.length,
+          copied: res.copiedAudioFiles,
+          reused: res.reusedAudioFiles,
+        })}
+        ${res.skippedMissingTracks ? st('transfer.skipped_html', { n: res.skippedMissingTracks }) : ''}
+        ${res.backupFolder ? st('transfer.backup_target_html', { path: escapeHtml(res.backupFolder) }) : ''}
         ${warnHtml}
         <ul class="written-files-list">${res.writtenFiles.map((f) => `<li><code>${escapeHtml(f)}</code></li>`).join('')}</ul>
       `;
       this.finishProgressModal({
         ok: true,
-        msg: '✅ Transferencia entre USB completada',
+        msg: st('transfer.done_msg'),
         level: 'ok',
         resultHtml,
       });
 
       getBridge()?.appendLog?.(
-        `Transferencia USB→USB: ${res.exportedPlaylists} playlists (${res.copiedAudioFiles} audios copiados, ${res.reusedAudioFiles} reutilizados) hacia ${this.transferState.targetRoot}.`,
+        st('transfer.done_app_log', {
+          pls: res.exportedPlaylists,
+          copied: res.copiedAudioFiles,
+          reused: res.reusedAudioFiles,
+          dst: this.transferState.targetRoot,
+        }),
         true
       );
       getBridge()?.playDedupeSound?.('success');
@@ -2452,12 +2361,12 @@ class StudioController {
         this.scanUsb(curRoot);
       }
     } catch (err) {
-      const msg = String(err || 'Error desconocido');
-      const cancelled = msg.toLowerCase().includes('cancelad');
+      const msg = String(err || st('common.unknown'));
+      const cancelled = msg.toLowerCase().includes('cancel');
       this.finishProgressModal({
         ok: false,
         cancelled,
-        msg: cancelled ? '⏹ Transferencia cancelada por el usuario.' : `❌ Error: ${msg}`,
+        msg: cancelled ? st('transfer.cancel_msg') : st('export_err_log', { err: msg }),
         level: cancelled ? 'cancel' : 'error',
       });
       getBridge()?.playDedupeSound?.(cancelled ? 'warning' : 'error');
@@ -2465,9 +2374,14 @@ class StudioController {
   }
 
   applyLanguage() {
+    const titleInp = document.getElementById('studio-playlist-title');
+    const defaultTitles = new Set(['Mi Setlist DJ', 'My DJ Setlist', 'Mon Setlist DJ']);
+    if (titleInp && defaultTitles.has(titleInp.value.trim())) {
+      const nextDefault = st('default_setlist_title');
+      titleInp.value = nextDefault;
+      this.playlistTitle = nextDefault;
+    }
     const mapText = [
-      ['#tab-dedupe .ws-tab-label', st('tab_dedupe')],
-      ['#tab-studio .ws-tab-label', st('tab_studio')],
       ['label[for="studio-usb-select"]', st('usb_target')],
       ['#studio-btn-rescan .btn-txt', st('usb_rescan')],
       ['#exp-tab-playlists', st('explorer_playlists')],
@@ -2512,7 +2426,6 @@ class StudioController {
     if (plSearch) plSearch.placeholder = st('search_playlists_ph');
     const trSearch = document.getElementById('studio-search-usb-tracks');
     if (trSearch) trSearch.placeholder = st('search_tracks_ph');
-    const titleInp = document.getElementById('studio-playlist-title');
     if (titleInp) titleInp.placeholder = st('title_ph');
     const setFilter = document.getElementById('studio-filter-setlist');
     if (setFilter) setFilter.placeholder = st('filter_setlist_ph');
@@ -2521,7 +2434,11 @@ class StudioController {
     const deckAiBtn = document.getElementById('vfd-btn-ai-cues');
     if (deckAiBtn) deckAiBtn.title = st('ai_cues_deck_title');
     this.renderUsbSummary();
+    this.renderExplorerPlaylists();
+    this.renderExplorerTracks();
+    this.renderExplorerMap();
     this.renderPlaylistTable();
+    this.drawCurve();
   }
 }
 

@@ -3,6 +3,24 @@ use crate::audio::AudioMetadata;
 use crate::matching::DuplicateGroup;
 use serde::{Deserialize, Serialize};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum UiLang {
+    #[default]
+    Es,
+    En,
+    Fr,
+}
+
+impl UiLang {
+    pub fn from_opt(raw: Option<&str>) -> Self {
+        match raw.unwrap_or("").trim().to_ascii_lowercase().as_str() {
+            s if s.starts_with("en") => Self::En,
+            s if s.starts_with("fr") => Self::Fr,
+            _ => Self::Es,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DedupeCriterion {
     /// Prioriza la mayor calidad técnica (Lossless > MP3 320k > Bitrate > Sample Rate)
@@ -23,18 +41,26 @@ pub struct DedupeDecision {
     pub keep: AudioMetadata,
     pub discard: Vec<DiscardItem>,
     pub summary_reason: String,
+    #[serde(default)]
+    pub reason_kind: String,
 }
 
 pub struct DecisionEngine {
     pub criterion: DedupeCriterion,
     pub protect_dj_cues: bool,
+    pub lang: UiLang,
 }
 
 impl DecisionEngine {
     pub fn new(criterion: DedupeCriterion, protect_dj_cues: bool) -> Self {
+        Self::with_lang(criterion, protect_dj_cues, UiLang::Es)
+    }
+
+    pub fn with_lang(criterion: DedupeCriterion, protect_dj_cues: bool, lang: UiLang) -> Self {
         Self {
             criterion,
             protect_dj_cues,
+            lang,
         }
     }
 
@@ -89,9 +115,13 @@ impl DecisionEngine {
 
         let winner = sorted.remove(0);
         let mut discard_items = Vec::new();
+        let mut first_kind: Option<&'static str> = None;
 
         for discarded in sorted {
-            let reason = self.explain_discard(&winner, &discarded);
+            let (reason, kind) = self.explain_discard(&winner, &discarded);
+            if first_kind.is_none() {
+                first_kind = Some(kind);
+            }
             discard_items.push(DiscardItem {
                 track: discarded,
                 reason,
@@ -101,7 +131,11 @@ impl DecisionEngine {
         let summary_reason = if let Some(first) = discard_items.first() {
             first.reason.clone()
         } else {
-            "Duplicado identificado".to_string()
+            match self.lang {
+                UiLang::Es => "Duplicado identificado".to_string(),
+                UiLang::En => "Duplicate identified".to_string(),
+                UiLang::Fr => "Doublon identifié".to_string(),
+            }
         };
 
         Some(DedupeDecision {
@@ -109,35 +143,111 @@ impl DecisionEngine {
             keep: winner,
             discard: discard_items,
             summary_reason,
+            reason_kind: first_kind.unwrap_or("quality").to_string(),
         })
     }
 
-    fn explain_discard(&self, winner: &AudioMetadata, discarded: &AudioMetadata) -> String {
+    fn explain_discard(&self, winner: &AudioMetadata, discarded: &AudioMetadata) -> (String, &'static str) {
         let acoustic_defect_reason = discarded.acoustic.as_ref().and_then(|ac| match ac.verdict {
-            AcousticVerdict::FakeLossless => Some(format!(
-                "Calidad real verificada por IA: descartado {} por falso lossless (corte {:.1} kHz)",
-                discarded.extension.to_uppercase(),
-                ac.cutoff_hz as f32 / 1000.0
-            )),
-            AcousticVerdict::TranscodedLossless => Some(format!(
-                "Calidad real verificada por IA: descartado {} transcodificado ({:.1} kHz)",
-                discarded.extension.to_uppercase(),
-                ac.cutoff_hz as f32 / 1000.0
-            )),
-            AcousticVerdict::FakeHighBitrate => Some(format!(
-                "Calidad real verificada por IA: descartado falso {}k ({:.1} kHz)",
-                discarded.bitrate_kbps,
-                ac.cutoff_hz as f32 / 1000.0
-            )),
-            AcousticVerdict::MinorClipping => Some(format!(
-                "Audio más limpio (IA): descartado por clipping digital ({:.0} clip/M)",
-                ac.clipped_per_million
-            )),
-            AcousticVerdict::LowDynamicOrCorrupt => Some(
-                "Archivo sano conservado frente a pista casi muda o corrupta (IA)".to_string(),
-            ),
+            AcousticVerdict::FakeLossless => Some(match self.lang {
+                UiLang::Es => format!(
+                    "Calidad real verificada por IA: descartado {} por falso lossless (corte {:.1} kHz)",
+                    discarded.extension.to_uppercase(),
+                    ac.cutoff_hz as f32 / 1000.0
+                ),
+                UiLang::En => format!(
+                    "AI spectral check: discarded {} fake lossless (cutoff {:.1} kHz)",
+                    discarded.extension.to_uppercase(),
+                    ac.cutoff_hz as f32 / 1000.0
+                ),
+                UiLang::Fr => format!(
+                    "Analyse spectrale IA : {} faux lossless écarté (coupure {:.1} kHz)",
+                    discarded.extension.to_uppercase(),
+                    ac.cutoff_hz as f32 / 1000.0
+                ),
+            }),
+            AcousticVerdict::TranscodedLossless => Some(match self.lang {
+                UiLang::Es => format!(
+                    "Calidad real verificada por IA: descartado {} transcodificado ({:.1} kHz)",
+                    discarded.extension.to_uppercase(),
+                    ac.cutoff_hz as f32 / 1000.0
+                ),
+                UiLang::En => format!(
+                    "AI spectral check: discarded transcoded {} ({:.1} kHz)",
+                    discarded.extension.to_uppercase(),
+                    ac.cutoff_hz as f32 / 1000.0
+                ),
+                UiLang::Fr => format!(
+                    "Analyse spectrale IA : {} transcodé écarté ({:.1} kHz)",
+                    discarded.extension.to_uppercase(),
+                    ac.cutoff_hz as f32 / 1000.0
+                ),
+            }),
+            AcousticVerdict::FakeHighBitrate => Some(match self.lang {
+                UiLang::Es => format!(
+                    "Calidad real verificada por IA: descartado falso {}k ({:.1} kHz)",
+                    discarded.bitrate_kbps,
+                    ac.cutoff_hz as f32 / 1000.0
+                ),
+                UiLang::En => format!(
+                    "AI spectral check: discarded fake {}k ({:.1} kHz)",
+                    discarded.bitrate_kbps,
+                    ac.cutoff_hz as f32 / 1000.0
+                ),
+                UiLang::Fr => format!(
+                    "Analyse spectrale IA : faux {}k écarté ({:.1} kHz)",
+                    discarded.bitrate_kbps,
+                    ac.cutoff_hz as f32 / 1000.0
+                ),
+            }),
+            AcousticVerdict::MinorClipping => Some(match self.lang {
+                UiLang::Es => format!(
+                    "Audio más limpio (IA): descartado por clipping digital ({:.0} clip/M)",
+                    ac.clipped_per_million
+                ),
+                UiLang::En => format!(
+                    "Cleaner audio (AI): discarded for digital clipping ({:.0} clip/M)",
+                    ac.clipped_per_million
+                ),
+                UiLang::Fr => format!(
+                    "Audio plus propre (IA) : écarté pour clipping ({:.0} clip/M)",
+                    ac.clipped_per_million
+                ),
+            }),
+            AcousticVerdict::LowDynamicOrCorrupt => Some(match self.lang {
+                UiLang::Es => "Archivo sano conservado frente a pista casi muda o corrupta (IA)".to_string(),
+                UiLang::En => "Healthy track kept over near-silent or corrupt file (AI)".to_string(),
+                UiLang::Fr => "Fichier sain conservé face à une piste quasi muette ou corrompue (IA)".to_string(),
+            }),
             AcousticVerdict::VerifiedClean => None,
         });
+
+        let tr_dj = |w: u32, d: u32| -> (String, &'static str) {
+            let msg = match self.lang {
+                UiLang::Es => format!("Mayor integración DJ (Cues/Playlists): {} vs {}", w, d),
+                UiLang::En => format!("Higher DJ integration (Cues/Playlists): {} vs {}", w, d),
+                UiLang::Fr => format!("Meilleure intégration DJ (Cues/Playlists) : {} vs {}", w, d),
+            };
+            (msg, "cues")
+        };
+
+        let tr_same_quality_newer = |date: String| -> (String, &'static str) {
+            let msg = match self.lang {
+                UiLang::Es => format!("Misma calidad, versión más reciente: {}", date),
+                UiLang::En => format!("Same quality, newer version: {}", date),
+                UiLang::Fr => format!("Même qualité, version plus récente : {}", date),
+            };
+            (msg, "recent")
+        };
+
+        let tr_equal_quality = || -> (String, &'static str) {
+            let msg = match self.lang {
+                UiLang::Es => "Calidad técnica superior o idéntica".to_string(),
+                UiLang::En => "Higher or equal technical quality".to_string(),
+                UiLang::Fr => "Qualité technique supérieure ou identique".to_string(),
+            };
+            (msg, "quality")
+        };
 
         match self.criterion {
             DedupeCriterion::HighestQuality => {
@@ -146,44 +256,134 @@ impl DecisionEngine {
                         && (winner.acoustic.as_ref().map(|a| a.verdict) == Some(AcousticVerdict::VerifiedClean)
                             || winner.effective_quality_score() > winner.quality_score() as i64 - 1000)
                 }) {
-                    return reason;
+                    return (reason, "quality");
                 }
                 if winner.is_lossless && !discarded.is_lossless {
-                    format!("Conservado Lossless ({}) vs Descartado con pérdida ({})", winner.extension, discarded.extension)
+                    let msg = match self.lang {
+                        UiLang::Es => format!("Conservado Lossless ({}) vs Descartado con pérdida ({})", winner.extension, discarded.extension),
+                        UiLang::En => format!("Kept Lossless ({}) vs Discarded lossy ({})", winner.extension, discarded.extension),
+                        UiLang::Fr => format!("Lossless conservé ({}) vs Lossy écarté ({})", winner.extension, discarded.extension),
+                    };
+                    (msg, "quality")
                 } else if winner.bitrate_kbps > discarded.bitrate_kbps {
-                    format!("Mayor bitrate: {} kbps vs {} kbps", winner.bitrate_kbps, discarded.bitrate_kbps)
+                    let msg = match self.lang {
+                        UiLang::Es => format!("Mayor bitrate: {} kbps vs {} kbps", winner.bitrate_kbps, discarded.bitrate_kbps),
+                        UiLang::En => format!("Higher bitrate: {} kbps vs {} kbps", winner.bitrate_kbps, discarded.bitrate_kbps),
+                        UiLang::Fr => format!("Débit supérieur : {} kbps vs {} kbps", winner.bitrate_kbps, discarded.bitrate_kbps),
+                    };
+                    (msg, "quality")
                 } else if winner.sample_rate_hz > discarded.sample_rate_hz {
-                    format!("Mayor frecuencia de muestreo: {} Hz vs {} Hz", winner.sample_rate_hz, discarded.sample_rate_hz)
+                    let msg = match self.lang {
+                        UiLang::Es => format!("Mayor frecuencia de muestreo: {} Hz vs {} Hz", winner.sample_rate_hz, discarded.sample_rate_hz),
+                        UiLang::En => format!("Higher sample rate: {} Hz vs {} Hz", winner.sample_rate_hz, discarded.sample_rate_hz),
+                        UiLang::Fr => format!("Fréquence supérieure : {} Hz vs {} Hz", winner.sample_rate_hz, discarded.sample_rate_hz),
+                    };
+                    (msg, "quality")
                 } else if let (Some(wa), Some(da)) = (&winner.acoustic, &discarded.acoustic) {
                     if wa.acoustic_score > da.acoustic_score {
-                        format!(
-                            "Mayor calidad espectral real: {} vs {}",
-                            wa.summary, da.summary
-                        )
+                        let msg = match self.lang {
+                            UiLang::Es => format!("Mayor calidad espectral real: {} vs {}", wa.summary, da.summary),
+                            UiLang::En => format!("Higher spectral audio quality: {} vs {}", wa.summary, da.summary),
+                            UiLang::Fr => format!("Qualité spectrale supérieure : {} vs {}", wa.summary, da.summary),
+                        };
+                        (msg, "quality")
                     } else if winner.dj_info.dj_importance_score() > discarded.dj_info.dj_importance_score() {
-                        format!("Mayor integración DJ (Cues/Playlists): {} vs {}", winner.dj_info.dj_importance_score(), discarded.dj_info.dj_importance_score())
+                        tr_dj(winner.dj_info.dj_importance_score(), discarded.dj_info.dj_importance_score())
                     } else if winner.modified_time > discarded.modified_time {
-                        format!("Misma calidad, versión más reciente: {}", winner.modified_time.format("%Y-%m-%d"))
+                        tr_same_quality_newer(winner.modified_time.format("%Y-%m-%d").to_string())
                     } else {
-                        "Calidad técnica superior o idéntica".to_string()
+                        tr_equal_quality()
                     }
                 } else if winner.dj_info.dj_importance_score() > discarded.dj_info.dj_importance_score() {
-                    format!("Mayor integración DJ (Cues/Playlists): {} vs {}", winner.dj_info.dj_importance_score(), discarded.dj_info.dj_importance_score())
+                    tr_dj(winner.dj_info.dj_importance_score(), discarded.dj_info.dj_importance_score())
                 } else if winner.modified_time > discarded.modified_time {
-                    format!("Misma calidad, versión más reciente: {}", winner.modified_time.format("%Y-%m-%d"))
+                    tr_same_quality_newer(winner.modified_time.format("%Y-%m-%d").to_string())
                 } else {
-                    "Calidad técnica superior o idéntica".to_string()
+                    tr_equal_quality()
                 }
             }
             DedupeCriterion::LatestVersion => {
                 if winner.modified_time > discarded.modified_time {
-                    format!("Fecha más reciente: {} vs {}", winner.modified_time.format("%Y-%m-%d"), discarded.modified_time.format("%Y-%m-%d"))
+                    let msg = match self.lang {
+                        UiLang::Es => format!("Fecha más reciente: {} vs {}", winner.modified_time.format("%Y-%m-%d"), discarded.modified_time.format("%Y-%m-%d")),
+                        UiLang::En => format!("Newer file date: {} vs {}", winner.modified_time.format("%Y-%m-%d"), discarded.modified_time.format("%Y-%m-%d")),
+                        UiLang::Fr => format!("Date plus récente : {} vs {}", winner.modified_time.format("%Y-%m-%d"), discarded.modified_time.format("%Y-%m-%d")),
+                    };
+                    (msg, "recent")
                 } else if winner.effective_quality_score() > discarded.effective_quality_score() {
-                    format!("Misma fecha, mayor calidad real: {} kbps ({})", winner.bitrate_kbps, winner.extension)
+                    let msg = match self.lang {
+                        UiLang::Es => format!("Misma fecha, mayor calidad real: {} kbps ({})", winner.bitrate_kbps, winner.extension),
+                        UiLang::En => format!("Same date, higher real quality: {} kbps ({})", winner.bitrate_kbps, winner.extension),
+                        UiLang::Fr => format!("Même date, meilleure qualité : {} kbps ({})", winner.bitrate_kbps, winner.extension),
+                    };
+                    (msg, "quality")
                 } else {
-                    "Versión más reciente seleccionada".to_string()
+                    let msg = match self.lang {
+                        UiLang::Es => "Versión más reciente seleccionada".to_string(),
+                        UiLang::En => "Latest version selected".to_string(),
+                        UiLang::Fr => "Version la plus récente sélectionnée".to_string(),
+                    };
+                    (msg, "recent")
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::audio::AudioFormatTier;
+    use chrono::Utc;
+    use std::path::PathBuf;
+
+    fn dummy_track(path: &str, tier: AudioFormatTier, bitrate: u32, is_lossless: bool) -> AudioMetadata {
+        AudioMetadata {
+            path: PathBuf::from(path),
+            filename: path.to_string(),
+            extension: if is_lossless { "flac".into() } else { "mp3".into() },
+            title: Some("Track".into()),
+            artist: Some("Artist".into()),
+            album: None,
+            duration_seconds: 240.0,
+            bitrate_kbps: bitrate,
+            sample_rate_hz: 44100,
+            bit_depth: Some(16),
+            file_size_bytes: 10_000_000,
+            modified_time: Utc::now(),
+            quality_tier: tier,
+            is_lossless,
+            dj_info: Default::default(),
+            acoustic: None,
+        }
+    }
+
+    #[test]
+    fn test_decision_reasons_localized_es_en_fr() {
+        let group = DuplicateGroup {
+            key: "artist - track".into(),
+            tracks: vec![
+                dummy_track("a.flac", AudioFormatTier::Lossless, 0, true),
+                dummy_track("b.mp3", AudioFormatTier::LossyHigh, 320, false),
+            ],
+        };
+
+        let es = DecisionEngine::with_lang(DedupeCriterion::HighestQuality, true, UiLang::Es)
+            .decide(&group)
+            .unwrap();
+        assert_eq!(es.reason_kind, "quality");
+        assert!(es.summary_reason.contains("Lossless"));
+
+        let en = DecisionEngine::with_lang(DedupeCriterion::HighestQuality, true, UiLang::En)
+            .decide(&group)
+            .unwrap();
+        assert_eq!(en.reason_kind, "quality");
+        assert!(en.summary_reason.starts_with("Kept Lossless"));
+
+        let fr = DecisionEngine::with_lang(DedupeCriterion::HighestQuality, true, UiLang::Fr)
+            .decide(&group)
+            .unwrap();
+        assert_eq!(fr.reason_kind, "quality");
+        assert!(fr.summary_reason.starts_with("Lossless conservé"));
     }
 }

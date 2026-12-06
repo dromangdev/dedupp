@@ -6,6 +6,17 @@ El formato está basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1
 
 ---
 
+## [0.6.1] - 2026-12-06
+### Añadido & Mejorado
+- **Arquitectura Multilenguaje Unificada (`i18n.js`, `locales/{es,en,fr}.js` y atributos declarativos `[data-i18n*]`)**:
+  - Centralización de las 671 claves de interfaz en archivos modulares por idioma (`Español`, `English`, `Français`), lista para incorporar nuevos idiomas creando un único archivo de locale.
+  - **Detección automática de idioma del sistema (`auto`)** en el primer arranque mediante `navigator.languages` junto con el selector manual en **Ajustes → Idioma**.
+  - **Cobertura completa del 100% de la aplicación**: traducidos el asistente **Transferir USB → USB**, **Editor de Metadatos**, **Deck VFD**, controles y tooltips de **Hot Cues / BeatGrid**, mensajes del auto-actualizador, alertas de ejecución y curva Camelot.
+- **Backend Rust Localizado (`UiLang` en `decision.rs`, `lib.rs` y `updater.rs`)**:
+  - Motivos de selección/descarte en detección de duplicados (`DecisionEngine::with_lang` + `reason_kind` agnóstico al idioma), nombres de unidades y mensajes de actualización/purga adaptados dinámicamente a `ES / EN / FR`.
+
+---
+
 ## [0.6.0] - 2026-12-06
 ### Añadido
 - **Nuevo Espacio de Trabajo “Pre-Flight Cabina” (`preflight.rs`, `preflight_commands.rs`, `preflight.css` / `preflight.js`)**:

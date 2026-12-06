@@ -41,15 +41,15 @@
         </div>
       </div>
 
-      <div class="workspace-tabs" id="workspace-tablist" role="tablist" aria-label="Modos de trabajo" data-tauri-drag-region="false">
+      <div class="workspace-tabs" id="workspace-tablist" role="tablist" aria-label="Modos de trabajo" data-i18n-aria="workspace_tabs_aria" data-tauri-drag-region="false">
         <button type="button" class="ws-tab-btn" id="tab-dedupe" role="tab" aria-selected="true" data-panel="workspace-dedupe">
-          <span class="ws-tab-label">Limpieza &amp; Duplicados</span>
+          <span class="ws-tab-label" data-i18n="tab_dedupe">Limpieza &amp; Duplicados</span>
         </button>
         <button type="button" class="ws-tab-btn" id="tab-studio" role="tab" aria-selected="false" data-panel="workspace-studio" tabindex="-1">
-          <span class="ws-tab-label">Playlist Studio &amp; USB</span>
+          <span class="ws-tab-label" data-i18n="tab_studio">Playlist Studio &amp; USB</span>
         </button>
         <button type="button" class="ws-tab-btn" id="tab-preflight" role="tab" aria-selected="false" data-panel="workspace-preflight" tabindex="-1">
-          <span class="ws-tab-label">Pre-Flight Cabina</span>
+          <span class="ws-tab-label" data-i18n="tab_preflight">Pre-Flight Cabina</span>
           <span id="pf-tab-badge" class="pf-tab-badge" hidden></span>
         </button>
       </div>
@@ -66,14 +66,14 @@
             <span class="mac-dot"></span> Rekordbox
           </div>
         </div>
-        <button id="btn-engine-clean" class="mac-btn mac-toolbar-btn mac-btn-engine" style="display: none;" title="Gestionar base de datos y pistas rojas de Engine DJ">
+        <button id="btn-engine-clean" class="mac-btn mac-toolbar-btn mac-btn-engine" style="display: none;" title="Gestionar base de datos y pistas rojas de Engine DJ" data-i18n-title="btn_engine_clean_title">
           <svg class="mac-svg-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"></path>
           </svg>
           <span>Limpiar Engine DJ</span>
           <span id="engine-toolbar-count" class="mac-badge-count">0</span>
         </button>
-        <button id="btn-rekordbox-clean" class="mac-btn mac-toolbar-btn mac-btn-rekordbox" style="display: none;" title="Gestionar exportación CDJ/Pioneer y limpiar pistas huérfanas en cabina">
+        <button id="btn-rekordbox-clean" class="mac-btn mac-toolbar-btn mac-btn-rekordbox" style="display: none;" title="Gestionar exportación CDJ/Pioneer y limpiar pistas huérfanas en cabina" data-i18n-title="btn_rekordbox_clean_title">
           <svg class="mac-svg-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="10"></circle>
             <circle cx="12" cy="12" r="3"></circle>
@@ -81,11 +81,11 @@
           <span>Cabina Rekordbox</span>
           <span id="rekordbox-toolbar-count" class="mac-badge-count">0</span>
         </button>
-        <button type="button" id="btn-update-available" class="mac-btn mac-toolbar-btn mac-btn-update" hidden title="Hay una nueva versión disponible">
+        <button type="button" id="btn-update-available" class="mac-btn mac-toolbar-btn mac-btn-update" hidden title="Hay una nueva versión disponible" data-i18n-title="btn_update_title">
           <span aria-hidden="true">⬆️</span>
-          <span id="btn-update-available-text">Actualizar</span>
+          <span id="btn-update-available-text" data-i18n="btn_update_short">Actualizar</span>
         </button>
-        <button id="btn-open-settings" class="mac-btn mac-toolbar-btn" title="Configuración y Efectos de Sonido">
+        <button id="btn-open-settings" class="mac-btn mac-toolbar-btn" title="Configuración y Efectos de Sonido" data-i18n-title="btn_settings_title">
           <svg class="mac-svg-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="3"></circle>
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
@@ -96,14 +96,14 @@
       </div>
     </header>
 
-    <div id="update-notify-banner" class="update-notify-banner" role="region" aria-label="Aviso de actualización" hidden>
+    <div id="update-notify-banner" class="update-notify-banner" role="region" aria-label="Aviso de actualización" data-i18n-aria="update_banner_aria" hidden>
       <div class="update-notify-left">
         <span class="update-notify-badge" id="update-banner-version">NEW</span>
-        <span id="update-banner-text">Hay una nueva versión disponible.</span>
+        <span id="update-banner-text" data-i18n="update_banner_default">Hay una nueva versión disponible.</span>
       </div>
       <div class="update-notify-actions">
-        <button type="button" id="btn-banner-update-now" class="mac-btn mac-btn-update-cta">Actualizar ahora</button>
-        <button type="button" id="btn-banner-dismiss" class="mac-btn">Más tarde</button>
+        <button type="button" id="btn-banner-update-now" class="mac-btn mac-btn-update-cta" data-i18n="btn_install_update">Actualizar ahora</button>
+        <button type="button" id="btn-banner-dismiss" class="mac-btn" data-i18n="update_banner_later">Más tarde</button>
       </div>
     </div>
 
@@ -126,7 +126,7 @@
                   <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
                 </svg>
               </button>
-              <button id="btn-browse-folder" class="btn btn-secondary mac-btn-folder" title="Elegir una subcarpeta específica dentro de esta unidad">
+              <button id="btn-browse-folder" class="btn btn-secondary mac-btn-folder" title="Elegir una subcarpeta específica dentro de esta unidad" data-i18n-title="btn_browse_folder_title">
                 <svg class="mac-svg-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
                 </svg>
@@ -154,19 +154,19 @@
                 <span id="storage-badge-type" class="badge-tag">USB</span>
               </div>
               <div class="storage-card-values">
-                <span id="storage-free-val"><strong>--</strong> libres</span> de <span id="storage-total-val">--</span>
+                <span id="storage-free-val"><strong>--</strong></span> <span data-i18n="storage_of_word">de</span> <span id="storage-total-val">--</span>
                 <span id="storage-used-pct" class="storage-pct-pill">--%</span>
               </div>
             </div>
             <div class="storage-bar-track">
               <div id="storage-bar-used" class="storage-bar-used" style="width: 0%;"></div>
-              <div id="storage-bar-reclaim" class="storage-bar-reclaim" style="width: 0%;" title="Espacio que se recuperará"></div>
+              <div id="storage-bar-reclaim" class="storage-bar-reclaim" style="width: 0%;" title="Espacio que se recuperará" data-i18n-title="storage_reclaim_title"></div>
             </div>
             <div class="storage-card-footer">
               <span id="storage-freed-pill" class="storage-freed-pill" style="display: none;">
-                <span id="storage-freed-text">0 MB recuperables</span>
+                <span id="storage-freed-text">0 MB</span>
               </span>
-              <button id="btn-refresh-storage" class="btn-subtle" title="Actualizar lectura de espacio libre">Actualizar espacio</button>
+              <button id="btn-refresh-storage" class="btn-subtle" title="Actualizar lectura de espacio libre" data-i18n-title="storage_refresh_title" data-i18n="storage_refresh">Actualizar espacio</button>
             </div>
           </div>
         </div>
@@ -179,13 +179,13 @@
               <div class="tolerance-row">
                 <div class="tolerance-box">
                   <input type="number" id="tolerance-input" value="3.5" step="0.5" min="0" max="15" />
-                  <span>seg</span>
+                  <span data-i18n="tolerance_sec">seg</span>
                 </div>
-                <span class="tolerance-hint">Margen para temas idénticos</span>
+                <span class="tolerance-hint" data-i18n="tolerance_hint">Margen para temas idénticos</span>
               </div>
             </div>
 
-            <div class="field-group smart-policy-group" title="Criterio inteligente unificado: Prioriza mayor calidad técnica (Lossless > 320k), protege Cues DJ y desempata por fecha más reciente">
+            <div class="field-group smart-policy-group" title="Criterio inteligente unificado: Prioriza mayor calidad técnica (Lossless > 320k), protege Cues DJ y desempata por fecha más reciente" data-i18n-title="smart_policy_title">
               <label>Criterio Automático:</label>
               <div class="policy-pill">
                 <span>💎 Calidad</span>
@@ -215,12 +215,12 @@
               <span class="mac-checkbox-custom"></span>
               <span>Proteger pistas con <strong>Hot Cues, Loops o Playlists</strong> de DJ</span>
             </label>
-            <label class="checkbox-label mac-checkbox" for="analyze-acoustics" title="Analiza con IA la señal real de audio de los duplicados para detectar falsos lossless, transcodificaciones y clipping">
+            <label class="checkbox-label mac-checkbox" for="analyze-acoustics" title="Analiza con IA la señal real de audio de los duplicados para detectar falsos lossless, transcodificaciones y clipping" data-i18n-title="analyze_acoustics_title">
               <input type="checkbox" id="analyze-acoustics" checked />
               <span class="mac-checkbox-custom"></span>
-              <span>Análisis inteligente de calidad real con <strong>IA</strong></span>
+              <span data-i18n-html="analyze_acoustics_label">Análisis inteligente de calidad real con <strong>IA</strong></span>
             </label>
-            <div class="info-tip" title="Temas con duraciones distintas se conservan automáticamente">
+            <div class="info-tip" title="Temas con duraciones distintas se conservan automáticamente" data-i18n-title="versions_hint_title">
               Diferentes versiones (Radio vs Extended) se conservan.
             </div>
           </div>
@@ -287,7 +287,7 @@
       <div class="results-header">
         <div class="results-title-group">
           <h2>Resultados del Análisis</h2>
-          <div id="results-filter-bar" class="results-filter-bar" role="group" aria-label="Filtrar resultados por criterio" hidden>
+          <div id="results-filter-bar" class="results-filter-bar" role="group" aria-label="Filtrar resultados por criterio" data-i18n-aria="results_filter_aria" hidden>
             <button type="button" class="filter-pill is-active" data-filter="all" aria-pressed="true">
               <span>Todos</span>
               <span class="filter-count" id="filter-count-all">0</span>
@@ -327,9 +327,9 @@
       </div>
 
       <!-- Reproductor Comparador A/B (sin controles DJ) -->
-      <section id="dedupe-player-bar" class="dedupe-player-bar" hidden aria-label="Reproductor comparador de duplicados">
+      <section id="dedupe-player-bar" class="dedupe-player-bar" hidden aria-label="Reproductor comparador de duplicados" data-i18n-aria="ab_bar_aria">
         <div class="dp-left">
-          <button type="button" id="dp-btn-play" class="dp-play-btn" title="Reproducir o pausar" aria-label="Reproducir o pausar">▶</button>
+          <button type="button" id="dp-btn-play" class="dp-play-btn" title="Reproducir o pausar" aria-label="Reproducir o pausar" data-i18n-title="ab_play_title" data-i18n-aria="ab_play_title">▶</button>
           <div class="dp-track-info">
             <div class="dp-title-row">
               <span id="dp-role-pill" class="status-pill pill-keep">CONSERVAR</span>
@@ -342,15 +342,15 @@
           <span id="dp-time-cur" class="dp-time">0:00</span>
           <div class="dp-wave-slider">
             <canvas id="dp-wave-canvas" class="dp-wave-canvas" height="28"></canvas>
-            <input type="range" id="dp-seek-slider" class="dp-seek-slider" min="0" max="100" step="0.1" value="0" aria-label="Posición de reproducción" />
+            <input type="range" id="dp-seek-slider" class="dp-seek-slider" min="0" max="100" step="0.1" value="0" aria-label="Posición de reproducción" data-i18n-aria="ab_seek_aria" />
           </div>
           <span id="dp-time-dur" class="dp-time">0:00</span>
         </div>
         <div class="dp-actions">
-          <button type="button" id="dp-btn-switch-ab" class="btn btn-secondary dp-ab-btn" title="Cambiar en el mismo segundo exacto a la otra copia del grupo">
+          <button type="button" id="dp-btn-switch-ab" class="btn btn-secondary dp-ab-btn" title="Cambiar en el mismo segundo exacto a la otra copia del grupo" data-i18n-title="ab_switch_title" data-i18n="ab_switch_btn">
             ⇄ Comparar otra copia
           </button>
-          <button type="button" id="dp-btn-close" class="btn-subtle dp-close-btn" title="Cerrar reproductor" aria-label="Cerrar reproductor">✕</button>
+          <button type="button" id="dp-btn-close" class="btn-subtle dp-close-btn" title="Cerrar reproductor" aria-label="Cerrar reproductor" data-i18n-title="ab_close_title" data-i18n-aria="ab_close_title">✕</button>
         </div>
       </section>
 
@@ -376,7 +376,7 @@
               <span class="btn-txt">Reescanear USB</span>
             </button>
             <button type="button" id="studio-btn-usb-transfer" class="mac-btn">
-              <span class="btn-txt">Transferir USB → USB…</span>
+              <span class="btn-txt" data-i18n="studio.usb_transfer_btn">Transferir USB → USB…</span>
             </button>
           </div>
           <div id="studio-usb-telemetry" class="studio-usb-telemetry">
@@ -387,10 +387,10 @@
         <div id="studio-app-warning" class="studio-app-warning" hidden></div>
 
         <!-- VFD Fluorescent Waveform Preview Deck -->
-        <section id="studio-vfd-deck" class="studio-vfd-deck" aria-label="Deck de Preescucha Audio">
+        <section id="studio-vfd-deck" class="studio-vfd-deck" aria-label="Deck de Preescucha Audio" data-i18n-aria="deck.aria">
           <div class="vfd-media-bay">
             <div class="vfd-artwork-box">
-              <img id="vfd-artwork" alt="Portada" hidden />
+              <img id="vfd-artwork" alt="Portada" data-i18n-aria="deck.artwork_alt" hidden />
               <svg class="vfd-cassette-svg" viewBox="0 0 64 42" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
                 <rect x="2" y="2" width="60" height="38" rx="4" />
                 <line x1="12" y1="34" x2="52" y2="34" />
@@ -408,8 +408,8 @@
               </svg>
             </div>
             <div class="vfd-meta-block">
-              <div id="vfd-track-title" class="vfd-track-title">DECK VACÍO — SELECCIONA UNA PISTA</div>
-              <div id="vfd-track-artist" class="vfd-track-artist">Haz clic en ▶ en cualquier fila o arrastra archivos</div>
+              <div id="vfd-track-title" class="vfd-track-title" data-i18n="deck.empty_title">DECK VACÍO — SELECCIONA UNA PISTA</div>
+              <div id="vfd-track-artist" class="vfd-track-artist" data-i18n="deck.empty_subtitle">Haz clic en ▶ en cualquier fila o arrastra archivos</div>
               <div class="vfd-badges-row">
                 <span id="vfd-bpm" class="vfd-badge-pill">--- BPM</span>
                 <span id="vfd-key" class="vfd-badge-pill vfd-badge-key">KEY --</span>
@@ -421,21 +421,21 @@
 
           <div class="vfd-wave-center">
             <div class="vfd-canvases">
-              <canvas id="vfd-waveform-canvas" title="Clic para saltar · Rueda para zoom 1x–8x · Arrastra banderas de cue"></canvas>
+              <canvas id="vfd-waveform-canvas" title="Clic para saltar · Rueda para zoom 1x–8x · Arrastra banderas de cue" data-i18n-title="deck.wave_title"></canvas>
               <canvas id="vfd-vu-canvas" aria-hidden="true"></canvas>
             </div>
             <div class="vfd-transport-bar">
-              <button type="button" id="vfd-btn-prev" class="vfd-btn" title="Pista anterior">⏮</button>
-              <button type="button" id="vfd-btn-back15" class="vfd-btn" title="Retroceder 15s (-15s)">-15s</button>
-              <button type="button" id="vfd-btn-play" class="vfd-btn vfd-btn-play" aria-pressed="false" title="Play / Pause (Espacio)">
+              <button type="button" id="vfd-btn-prev" class="vfd-btn" title="Pista anterior" data-i18n-title="deck.prev_title">⏮</button>
+              <button type="button" id="vfd-btn-back15" class="vfd-btn" title="Retroceder 15s (-15s)" data-i18n-title="deck.back15_title">-15s</button>
+              <button type="button" id="vfd-btn-play" class="vfd-btn vfd-btn-play" aria-pressed="false" title="Play / Pause (Espacio)" data-i18n-title="deck.play_title">
                 <span class="vfd-play-icon">▶</span>
               </button>
-              <button type="button" id="vfd-btn-fwd15" class="vfd-btn" title="Avanzar 15s (+15s)">+15s</button>
-              <button type="button" id="vfd-btn-next" class="vfd-btn" title="Siguiente pista">⏭</button>
-              <button type="button" id="vfd-btn-automix" class="vfd-btn vfd-btn-automix" aria-pressed="false" title="Continuar automáticamente con la siguiente pista al terminar">Auto-Mix</button>
-              <button type="button" id="vfd-btn-keylock" class="vfd-btn vfd-btn-keylock" aria-pressed="false" title="Key Lock (Master Tempo: mantiene la tonalidad al cambiar Pitch)">KEY LOCK</button>
-              <button type="button" id="vfd-btn-loop" class="vfd-btn vfd-btn-loop" aria-pressed="false" title="Bucle de 4 tiempos en el cursor actual">LOOP 4B</button>
-              <div class="vfd-zoom-group" id="vfd-zoom-group" role="group" aria-label="Zoom de forma de onda">
+              <button type="button" id="vfd-btn-fwd15" class="vfd-btn" title="Avanzar 15s (+15s)" data-i18n-title="deck.fwd15_title">+15s</button>
+              <button type="button" id="vfd-btn-next" class="vfd-btn" title="Siguiente pista" data-i18n-title="deck.next_title">⏭</button>
+              <button type="button" id="vfd-btn-automix" class="vfd-btn vfd-btn-automix" aria-pressed="false" title="Continuar automáticamente con la siguiente pista al terminar" data-i18n-title="deck.automix_title">Auto-Mix</button>
+              <button type="button" id="vfd-btn-keylock" class="vfd-btn vfd-btn-keylock" aria-pressed="false" title="Key Lock (Master Tempo: mantiene la tonalidad al cambiar Pitch)" data-i18n-title="deck.keylock_title">KEY LOCK</button>
+              <button type="button" id="vfd-btn-loop" class="vfd-btn vfd-btn-loop" aria-pressed="false" title="Bucle de 4 tiempos en el cursor actual" data-i18n-title="deck.loop_title">LOOP 4B</button>
+              <div class="vfd-zoom-group" id="vfd-zoom-group" role="group" aria-label="Zoom de forma de onda" data-i18n-aria="deck.zoom_aria">
                 <span class="vfd-zoom-tag">ZOOM</span>
                 <button type="button" class="vfd-btn vfd-zoom-btn active" data-wave-zoom="1" aria-pressed="true">1×</button>
                 <button type="button" class="vfd-btn vfd-zoom-btn" data-wave-zoom="2" aria-pressed="false">2×</button>
@@ -451,43 +451,43 @@
             <div class="vfd-pitch-top">
               <span>PITCH</span>
               <span id="vfd-pitch-val">0.0%</span>
-              <button type="button" id="vfd-pitch-reset" class="mac-btn mac-btn-xs" title="Reset Pitch 0%">0%</button>
+              <button type="button" id="vfd-pitch-reset" class="mac-btn mac-btn-xs" title="Reset Pitch 0%" data-i18n-title="deck.pitch_reset_title">0%</button>
             </div>
-            <input type="range" id="vfd-pitch-slider" min="-10" max="10" step="0.1" value="0" aria-label="Ajuste de Pitch %" />
+            <input type="range" id="vfd-pitch-slider" min="-10" max="10" step="0.1" value="0" aria-label="Ajuste de Pitch %" data-i18n-aria="deck.pitch_aria" />
             <div class="vfd-vol-row">
               <label for="vfd-volume-slider">VOL</label>
-              <input type="range" id="vfd-volume-slider" min="0" max="100" step="1" value="90" aria-label="Volumen de preescucha %" />
+              <input type="range" id="vfd-volume-slider" min="0" max="100" step="1" value="90" aria-label="Volumen de preescucha %" data-i18n-aria="deck.vol_aria" />
               <span id="vfd-volume-val">90%</span>
             </div>
-            <div class="vfd-dsp-strip" title="Doble clic en cualquier deslizador para restablecer">
+            <div class="vfd-dsp-strip" title="Doble clic en cualquier deslizador para restablecer" data-i18n-title="deck.dsp_title">
               <label class="vfd-dsp-col">
                 <span>LOW</span>
-                <input type="range" id="vfd-eq-low" min="0" max="1.5" step="0.02" value="1" aria-label="Ecualizador graves" />
+                <input type="range" id="vfd-eq-low" min="0" max="1.5" step="0.02" value="1" aria-label="Ecualizador graves" data-i18n-aria="deck.eq_low_aria" />
               </label>
               <label class="vfd-dsp-col">
                 <span>MID</span>
-                <input type="range" id="vfd-eq-mid" min="0" max="1.5" step="0.02" value="1" aria-label="Ecualizador medios" />
+                <input type="range" id="vfd-eq-mid" min="0" max="1.5" step="0.02" value="1" aria-label="Ecualizador medios" data-i18n-aria="deck.eq_mid_aria" />
               </label>
               <label class="vfd-dsp-col">
                 <span>HI</span>
-                <input type="range" id="vfd-eq-high" min="0" max="1.5" step="0.02" value="1" aria-label="Ecualizador agudos" />
+                <input type="range" id="vfd-eq-high" min="0" max="1.5" step="0.02" value="1" aria-label="Ecualizador agudos" data-i18n-aria="deck.eq_high_aria" />
               </label>
               <label class="vfd-dsp-col">
                 <span>FILT</span>
-                <input type="range" id="vfd-filter-slider" min="-1" max="1" step="0.02" value="0" aria-label="Filtro paso bajo / paso alto" />
+                <input type="range" id="vfd-filter-slider" min="-1" max="1" step="0.02" value="0" aria-label="Filtro paso bajo / paso alto" data-i18n-aria="deck.filter_aria" />
               </label>
             </div>
             <div class="vfd-output-row">
-              <select id="vfd-output-select" class="mac-select vfd-output-select" aria-label="Salida de audio nativa">
-                <option value="">Salida del sistema (CoreAudio/Audio)</option>
+              <select id="vfd-output-select" class="mac-select vfd-output-select" aria-label="Salida de audio nativa" data-i18n-aria="deck.output_aria">
+                <option value="" data-i18n="deck.output_default">Salida del sistema (Audio)</option>
               </select>
             </div>
           </div>
 
           <div class="vfd-cues-dock" id="vfd-cues-dock">
             <div class="vfd-cues-head">
-              <span class="vfd-cues-label">HOT CUES · PADS 1–8</span>
-              <span class="vfd-cues-hint">Clic o teclas 1–8 marcar/saltar · Shift+Clic borrar · Arrastra bandera en onda</span>
+              <span class="vfd-cues-label" data-i18n="deck.cues_heading">HOT CUES · PADS 1–8</span>
+              <span class="vfd-cues-hint" data-i18n="deck.cues_hint">Clic o teclas 1–8 marcar/saltar · Shift+Clic borrar · Arrastra bandera en onda</span>
               <div class="vfd-cues-actions">
                 <button type="button" id="vfd-btn-ai-cues" class="vfd-btn vfd-btn-xs vfd-btn-ai" title="Detectar con IA los puntos A–H y transients solo para la pista cargada en el deck (respeta tus cues manuales)" disabled>
                   <span class="btn-txt-pre">Auto</span>
@@ -500,20 +500,20 @@
                     </svg>
                   </span>
                 </button>
-                <button type="button" id="vfd-btn-clear-cues" class="vfd-btn vfd-btn-xs vfd-btn-danger" title="Limpiar los 8 Hot Cues de esta pista" disabled>Limpiar cues</button>
-                <button type="button" id="vfd-btn-add-cue" class="vfd-btn vfd-btn-add-cue" title="Añadir Hot Cue en el cursor actual">+ Cue aquí</button>
+                <button type="button" id="vfd-btn-clear-cues" class="vfd-btn vfd-btn-xs vfd-btn-danger" title="Limpiar los 8 Hot Cues de esta pista" data-i18n-title="studio.clear_cues_title" disabled>Limpiar cues</button>
+                <button type="button" id="vfd-btn-add-cue" class="vfd-btn vfd-btn-add-cue" title="Añadir Hot Cue en el cursor actual" data-i18n-title="studio.add_cue_title">+ Cue aquí</button>
               </div>
             </div>
-            <div id="vfd-cue-pads" class="vfd-cue-pads" role="group" aria-label="Hot Cue Pads 1 a 8"></div>
+            <div id="vfd-cue-pads" class="vfd-cue-pads" role="group" aria-label="Hot Cue Pads 1 a 8" data-i18n-aria="deck.cues_pads_aria"></div>
             <div id="vfd-cue-editor" class="vfd-cue-editor" hidden>
               <span id="vfd-cue-editor-badge" class="vfd-cue-editor-badge">PAD 1</span>
-              <input type="text" id="vfd-cue-name-input" class="vfd-cue-name-input" maxlength="32" placeholder="Nombre (Intro, Drop, Break...)" aria-label="Nombre del cue" />
-              <div id="vfd-cue-swatches" class="vfd-cue-swatches" role="group" aria-label="Color del cue"></div>
+              <input type="text" id="vfd-cue-name-input" class="vfd-cue-name-input" maxlength="32" placeholder="Nombre (Intro, Drop, Break...)" aria-label="Nombre del cue" data-i18n-placeholder="deck.cue_name_ph" data-i18n-aria="deck.cue_name_aria" />
+              <div id="vfd-cue-swatches" class="vfd-cue-swatches" role="group" aria-label="Color del cue" data-i18n-aria="deck.cue_color_aria"></div>
               <button type="button" id="vfd-cue-nudge-back" class="vfd-btn vfd-btn-xs" title="-50 ms">-50ms</button>
               <button type="button" id="vfd-cue-nudge-fwd" class="vfd-btn vfd-btn-xs" title="+50 ms">+50ms</button>
-              <button type="button" id="vfd-cue-snap" class="vfd-btn vfd-btn-xs" title="Mover al cursor de reproducción">Aquí</button>
-              <button type="button" id="vfd-cue-editor-del" class="vfd-btn vfd-btn-xs vfd-btn-danger" title="Borrar cue">Borrar</button>
-              <button type="button" id="vfd-cue-editor-close" class="vfd-btn vfd-btn-xs" title="Cerrar editor">✓</button>
+              <button type="button" id="vfd-cue-snap" class="vfd-btn vfd-btn-xs" title="Mover al cursor de reproducción" data-i18n-title="deck.cue_snap_title" data-i18n="deck.cue_snap">Aquí</button>
+              <button type="button" id="vfd-cue-editor-del" class="vfd-btn vfd-btn-xs vfd-btn-danger" title="Borrar cue" data-i18n-title="deck.cue_del_title" data-i18n="deck.cue_del">Borrar</button>
+              <button type="button" id="vfd-cue-editor-close" class="vfd-btn vfd-btn-xs" title="Cerrar editor" data-i18n-title="deck.cue_close_title">✓</button>
             </div>
           </div>
         </section>
@@ -523,7 +523,7 @@
           <!-- Left Sidebar: Explorer + Target Pads -->
           <div class="studio-sidebar-col">
             <section class="studio-card">
-              <div class="studio-explorer-tabs" id="studio-explorer-tablist" role="tablist" aria-label="Explorador del USB">
+              <div class="studio-explorer-tabs" id="studio-explorer-tablist" role="tablist" aria-label="Explorador del USB" data-i18n-aria="studio.explorer_aria">
                 <button type="button" class="exp-tab-btn" id="exp-tab-playlists" data-exp-tab="playlists" role="tab" aria-selected="true" data-panel="exp-panel-playlists">Listas</button>
                 <button type="button" class="exp-tab-btn" id="exp-tab-tracks" data-exp-tab="tracks" role="tab" aria-selected="false" data-panel="exp-panel-tracks" tabindex="-1">Pistas USB</button>
                 <button type="button" class="exp-tab-btn" id="exp-tab-map" data-exp-tab="map" role="tab" aria-selected="false" data-panel="exp-panel-map" tabindex="-1">Mapa USB</button>
@@ -540,9 +540,9 @@
                 <div class="explorer-batch-bar" id="studio-pl-batch-bar">
                   <span id="studio-pl-sel-count" class="studio-muted">0 seleccionadas</span>
                   <div class="explorer-batch-actions">
-                    <button type="button" id="studio-pl-select-all" class="mac-btn mac-btn-xs">Todas</button>
-                    <button type="button" id="studio-pl-select-none" class="mac-btn mac-btn-xs">Limpiar</button>
-                    <button type="button" id="studio-btn-transfer-selected" class="mac-btn mac-btn-xs">Exportar a USB…</button>
+                    <button type="button" id="studio-pl-select-all" class="mac-btn mac-btn-xs" data-i18n="studio.pl_select_all">Todas</button>
+                    <button type="button" id="studio-pl-select-none" class="mac-btn mac-btn-xs" data-i18n="studio.pl_select_none">Limpiar</button>
+                    <button type="button" id="studio-btn-transfer-selected" class="mac-btn mac-btn-xs" data-i18n="studio.pl_transfer_sel">Exportar a USB…</button>
                   </div>
                 </div>
                 <div id="studio-explorer-playlists" class="explorer-scroll"></div>
@@ -592,13 +592,13 @@
           <!-- Right Column: Active Playlist Editor -->
           <section class="studio-card">
             <div class="studio-editor-header">
-              <input type="text" id="studio-playlist-title" class="studio-title-input" value="Mi Setlist DJ" placeholder="Nombre de la playlist..." aria-label="Nombre de la playlist" />
+              <input type="text" id="studio-playlist-title" class="studio-title-input" value="Mi Setlist DJ" placeholder="Nombre de la playlist..." aria-label="Nombre de la playlist" data-i18n-aria="studio.title_aria" />
               <search class="studio-search-wrap studio-setlist-search">
                 <svg class="studio-search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <circle cx="11" cy="11" r="7.5"></circle>
                   <line x1="20.5" y1="20.5" x2="16.4" y2="16.4"></line>
                 </svg>
-                <input type="search" id="studio-filter-setlist" class="studio-search-input studio-setlist-filter" placeholder="Filtrar setlist..." aria-label="Filtrar pistas del setlist" autocorrect="off" autocapitalize="none" spellcheck="false" />
+                <input type="search" id="studio-filter-setlist" class="studio-search-input studio-setlist-filter" placeholder="Filtrar setlist..." aria-label="Filtrar pistas del setlist" data-i18n-aria="studio.filter_setlist_aria" autocorrect="off" autocapitalize="none" spellcheck="false" />
               </search>
               <div id="studio-playlist-stats" class="studio-stats-pill">0 pistas · 00:00 · 0 B · -- BPM</div>
             </div>
@@ -610,7 +610,7 @@
               <button type="button" id="studio-btn-import-pl" class="mac-btn">
                 <span class="btn-txt">Importar lista</span>
               </button>
-              <button type="button" id="studio-btn-harmonic-sort" class="mac-btn" title="Ordenar por rueda Camelot + BPM compatible">
+              <button type="button" id="studio-btn-harmonic-sort" class="mac-btn" title="Ordenar por rueda Camelot + BPM compatible" data-i18n-title="studio.sort_harmonic_title">
                 <span class="btn-txt">Orden Armónico</span>
               </button>
               <button type="button" id="studio-btn-ai-cues" class="mac-btn mac-btn-ai" title="Generar Auto CUE IA (A–H) para TODAS las canciones de la playlist actual conservando tus cues manuales">
@@ -634,7 +634,7 @@
             </div>
 
             <div class="studio-curve-wrap">
-              <canvas id="studio-energy-canvas" aria-label="Curva de BPM y armonía Camelot"></canvas>
+              <canvas id="studio-energy-canvas" aria-label="Curva de BPM y armonía Camelot" data-i18n-aria="studio.curve_aria"></canvas>
               <div id="studio-curve-tooltip" class="studio-curve-tooltip" hidden></div>
             </div>
 
@@ -642,13 +642,13 @@
               ➕ Arrastra archivos o carpetas de audio desde Finder/Explorador o haz clic aquí para añadir pistas
             </div>
 
-            <div class="studio-table-scroll" role="region" aria-label="Pistas de la playlist" tabindex="0">
+            <div class="studio-table-scroll" role="region" aria-label="Pistas de la playlist" data-i18n-aria="studio.table_aria" tabindex="0">
               <table id="studio-playlist-table">
                 <thead>
                   <tr>
-                    <th scope="col" aria-label="Orden manual"></th>
+                    <th scope="col" aria-label="Orden manual" data-i18n-aria="studio.col_order_aria"></th>
                     <th scope="col" data-sort-col="1" data-type="number"><button type="button" class="th-sort-btn">#</button></th>
-                    <th scope="col" aria-label="Preescuchar"></th>
+                    <th scope="col" aria-label="Preescuchar" data-i18n-aria="studio.col_play_aria"></th>
                     <th scope="col" data-sort-col="3" data-type="string"><button type="button" class="th-sort-btn">Pista / Artista</button></th>
                     <th scope="col" data-sort-col="4" data-type="number"><button type="button" class="th-sort-btn">BPM</button></th>
                     <th scope="col" data-sort-col="5" data-type="string"><button type="button" class="th-sort-btn">Clave</button></th>
@@ -673,7 +673,7 @@
     <!-- Pre-Flight Cabina Workspace -->
     <div id="workspace-preflight" class="workspace-panel" role="tabpanel" aria-labelledby="tab-preflight" hidden>
       <div class="pf-shell">
-        <section class="pf-control-bay" aria-label="Configuración Pre-Flight Cabina">
+        <section class="pf-control-bay" aria-label="Configuración Pre-Flight Cabina" data-i18n-aria="pf.control_aria">
           <div class="pf-top-row">
             <div class="pf-source-group">
               <label for="pf-usb-select" class="pf-field-label">Unidad USB o Carpeta:</label>
@@ -736,7 +736,7 @@
           </div>
         </section>
 
-        <section id="pf-progress-card" class="pf-progress-card" hidden aria-label="Progreso del análisis Pre-Flight">
+        <section id="pf-progress-card" class="pf-progress-card" hidden aria-label="Progreso del análisis Pre-Flight" data-i18n-aria="pf.progress_aria">
           <div class="pf-progress-head">
             <div class="pf-progress-status" role="status" aria-live="polite">
               <span class="mac-spinner" aria-hidden="true"></span>
@@ -751,10 +751,10 @@
           <progress id="pf-progress-bar" class="pf-progress-bar" max="100" aria-labelledby="pf-progress-text"></progress>
         </section>
 
-        <section id="pf-hero-grid" class="pf-hero-grid" hidden aria-label="Resumen Club-Ready">
+        <section id="pf-hero-grid" class="pf-hero-grid" hidden aria-label="Resumen Club-Ready" data-i18n-aria="pf.hero_aria">
           <div class="pf-ring-panel">
             <div class="pf-progress-ring-wrap">
-              <progress id="pf-score-ring" class="pf-sr-only" value="0" max="100" aria-label="Puntuación Club-Ready"></progress>
+              <progress id="pf-score-ring" class="pf-sr-only" value="0" max="100" aria-label="Puntuación Club-Ready" data-i18n-aria="pf.ring_aria"></progress>
               <div id="pf-score-ring-visual" class="pf-score-ring-visual is-ready" aria-hidden="true"></div>
               <div class="pf-ring-center" aria-hidden="true">
                 <span id="pf-ring-num" class="pf-ring-num">0</span>
@@ -794,22 +794,22 @@
           </div>
         </section>
 
-        <section id="pf-player-bar" class="pf-player-bar" hidden aria-label="Preescucha rápida Pre-Flight">
+        <section id="pf-player-bar" class="pf-player-bar" hidden aria-label="Preescucha rápida Pre-Flight" data-i18n-aria="pf.player_aria">
           <button type="button" id="pf-player-toggle" class="dp-play-btn" aria-label="Play / Pause">▶</button>
           <div class="pf-player-meta">
             <div id="pf-player-title" class="pf-player-title">-</div>
             <div id="pf-player-sub" class="pf-player-sub">-</div>
           </div>
           <div class="pf-player-seek">
-            <input type="range" id="pf-player-seek-slider" min="0" max="100" step="0.5" value="0" aria-label="Posición de audio" />
+            <input type="range" id="pf-player-seek-slider" min="0" max="100" step="0.5" value="0" aria-label="Posición de audio" data-i18n-aria="pf.player_seek_aria" />
             <span id="pf-player-time" class="pf-player-time">00:00 / 00:00</span>
           </div>
-          <button type="button" id="pf-player-close" class="mac-btn mac-btn-xs" aria-label="Cerrar preescucha">✕</button>
+          <button type="button" id="pf-player-close" class="mac-btn mac-btn-xs" aria-label="Cerrar preescucha" data-i18n-aria="pf.player_close_aria">✕</button>
         </section>
 
         <section class="pf-results-card">
           <div id="pf-results-toolbar" class="pf-results-toolbar" hidden>
-            <div class="pf-filter-pills" role="group" aria-label="Filtrar resultados Pre-Flight">
+            <div class="pf-filter-pills" role="group" aria-label="Filtrar resultados Pre-Flight" data-i18n-aria="pf.filters_aria">
               <button type="button" class="filter-pill pf-filter-pill is-active" data-pf-filter="all" aria-pressed="true">
                 <span id="pf-filter-all-txt">Todos</span>
                 <span id="pf-cnt-all" class="filter-count">0</span>
@@ -856,7 +856,7 @@
             <p id="pf-empty-desc">Elige tu equipo destino arriba (CDJ-2000NXS2, CDJ-3000, Denon Prime o Portátil) y pulsa Ejecutar Pre-Flight. Detecta FAT32/exFAT, sample rates E-8305, archivos corruptos, falsos lossless y pistas sin tags.</p>
           </div>
 
-          <div id="pf-table-wrap" class="pf-table-wrap" role="region" aria-label="Diagnóstico de pistas del USB" tabindex="0" hidden>
+          <div id="pf-table-wrap" class="pf-table-wrap" role="region" aria-label="Diagnóstico de pistas del USB" data-i18n-aria="pf.table_aria" tabindex="0" hidden>
             <table class="pf-table">
               <colgroup>
                 <col class="pf-col-status" />
@@ -974,9 +974,9 @@
           <span class="modal-icon">⚙️</span>
           <h3>Configuración & Preferencias</h3>
         </div>
-        <button id="btn-x-settings" class="modal-close-btn" title="Cerrar sin guardar (Esc)">✕</button>
+        <button id="btn-x-settings" class="modal-close-btn" title="Cerrar sin guardar (Esc)" data-i18n-title="settings_close_title">✕</button>
       </div>
-      <div class="settings-tabs" id="settings-tabs" role="tablist" aria-label="Secciones de configuración">
+      <div class="settings-tabs" id="settings-tabs" role="tablist" aria-label="Secciones de configuración" data-i18n-aria="settings_tabs_aria">
         <button type="button" class="settings-tab is-active" id="settings-tab-cleaner" role="tab" aria-selected="true" aria-controls="settings-panel-cleaner" data-settings-tab="cleaner">
           🧹 Limpiador & General
         </button>
@@ -1007,7 +1007,7 @@
                   <option value="marimba">🎵 Acorde Armónico (Major 7th Marimba)</option>
                   <option value="pop">🕹️ Arcade Pop / Burbuja</option>
                 </select>
-                <button id="btn-test-sound" class="btn btn-secondary" title="Escuchar muestra del sonido">
+                <button id="btn-test-sound" class="btn btn-secondary" title="Escuchar muestra del sonido" data-i18n-title="btn_test_sound_title">
                   ▶️ Probar Sonido
                 </button>
               </div>
@@ -1042,9 +1042,10 @@
               <label for="setting-language-choice" class="setting-title-label">Idioma de la aplicación:</label>
               <div class="sound-select-row">
                 <select id="setting-language-choice" class="sound-dropdown">
-                  <option value="es">🇪🇸 Español</option>
-                  <option value="en">🇬🇧 English</option>
-                  <option value="fr">🇫🇷 Français</option>
+                  <option value="auto" data-i18n="lang_opt_auto">🌐 Automático (Idioma del sistema)</option>
+                  <option value="es" data-i18n="lang_opt_es">🇪🇸 Español</option>
+                  <option value="en" data-i18n="lang_opt_en">🇬🇧 English</option>
+                  <option value="fr" data-i18n="lang_opt_fr">🇫🇷 Français</option>
                 </select>
               </div>
             </div>
@@ -1055,7 +1056,7 @@
             <h4>🚀 Actualizaciones de la Aplicación</h4>
             <div class="update-meta-row">
               <span class="setting-title-label" id="setting-current-version-label">Versión instalada:</span>
-              <code id="setting-current-version" class="update-version-pill">v0.6.0</code>
+              <code id="setting-current-version" class="update-version-pill">v0.6.1</code>
             </div>
             <div class="setting-item">
               <label class="switch-wrap" for="setting-auto-update-check">
@@ -1065,11 +1066,11 @@
               </label>
             </div>
             <div id="update-status-box" class="update-status-box" aria-live="polite">
-              <span id="update-status-text">Pulsa “Buscar actualización” para comprobar GitHub Releases.</span>
+              <span id="update-status-text" data-i18n="update_status_idle">Pulsa “Buscar actualización” para comprobar GitHub Releases.</span>
             </div>
             <div id="update-progress-wrap" class="update-progress-wrap" hidden>
               <progress id="update-download-progress" class="update-progress-bar" max="100" value="0"></progress>
-              <span id="update-progress-text" class="update-progress-text">Preparando descarga…</span>
+              <span id="update-progress-text" class="update-progress-text" data-i18n="update_progress_prep">Preparando descarga…</span>
             </div>
             <div class="update-actions-row">
               <button type="button" id="btn-check-update" class="btn btn-secondary">🔍 Buscar actualización</button>
@@ -1087,7 +1088,7 @@
               <label for="setting-auto-cue-suffix" class="setting-title-label">Sufijo tras la letra (sustituye a “IA”):</label>
               <div class="sound-select-row">
                 <input type="text" id="setting-auto-cue-suffix" class="sound-dropdown setting-text-input" maxlength="12" value="IA" placeholder="IA (o déjalo vacío)" />
-                <button type="button" id="btn-reset-cue-suffix" class="btn btn-secondary" title="Restaurar sufijo predeterminado IA">Usar “IA”</button>
+                <button type="button" id="btn-reset-cue-suffix" class="btn btn-secondary" title="Restaurar sufijo predeterminado IA" data-i18n-title="btn_reset_cue_suffix_title">Usar “IA”</button>
               </div>
               <div class="cue-preview-box" id="setting-cue-preview" aria-live="polite"></div>
               <p class="setting-legend">Estilo Rekordbox (<code>A</code>–<code>H</code>): se colocan dinámicamente según los cambios reales y transients de cada canción.</p>
@@ -1113,7 +1114,7 @@
             <span class="engine-modal-subtitle">Eliminación de pistas rojas y re-vinculación de playlists</span>
           </div>
         </div>
-        <button id="btn-x-engine" class="modal-close-btn" title="Cerrar (Esc)">✕</button>
+        <button id="btn-x-engine" class="modal-close-btn" title="Cerrar (Esc)" data-i18n-title="btn_close_esc">✕</button>
       </div>
 
       <div class="modal-body engine-modal-body">
@@ -1208,7 +1209,7 @@
             <span class="engine-modal-subtitle">Limpieza de pistas inexistentes en USB (export.pdb) para evitar errores "TRACK NOT FOUND" en CDJs</span>
           </div>
         </div>
-        <button id="btn-x-rekordbox" class="modal-close-btn" title="Cerrar (Esc)">✕</button>
+        <button id="btn-x-rekordbox" class="modal-close-btn" title="Cerrar (Esc)" data-i18n-title="btn_close_esc">✕</button>
       </div>
 
       <div class="modal-body engine-modal-body">
@@ -1296,44 +1297,44 @@
   <dialog id="studio-track-dialog" class="studio-dialog" aria-labelledby="edit-track-heading">
     <div class="studio-dialog-head">
       <h3 id="edit-track-heading">Editar Metadatos de Pista</h3>
-      <button type="button" id="edit-track-close" class="modal-close-btn" aria-label="Cerrar">✕</button>
+      <button type="button" id="edit-track-close" class="modal-close-btn" aria-label="Cerrar" data-i18n-aria="common.close">✕</button>
     </div>
     <form id="edit-track-form">
       <div class="studio-dialog-body">
         <div class="studio-form-grid">
           <label class="studio-form-field">
-            <span>Título</span>
+            <span data-i18n="studio.edit_title_lbl">Título</span>
             <input type="text" id="edit-track-title" autofocus required />
           </label>
           <label class="studio-form-field">
-            <span>Artista</span>
+            <span data-i18n="studio.edit_artist_lbl">Artista</span>
             <input type="text" id="edit-track-artist" required />
           </label>
           <label class="studio-form-field">
-            <span>Álbum</span>
+            <span data-i18n="studio.edit_album_lbl">Álbum</span>
             <input type="text" id="edit-track-album" />
           </label>
           <label class="studio-form-field">
-            <span>Género</span>
+            <span data-i18n="studio.edit_genre_lbl">Género</span>
             <input type="text" id="edit-track-genre" />
           </label>
           <label class="studio-form-field">
-            <span>BPM</span>
+            <span data-i18n="studio.edit_bpm_lbl">BPM</span>
             <div class="bpm-input-row">
               <input type="number" step="0.01" min="20" max="300" id="edit-track-bpm" style="flex:1" />
               <button type="button" id="edit-track-tap-bpm" class="mac-btn">Tap BPM</button>
             </div>
           </label>
           <label class="studio-form-field">
-            <span>Clave Musical (Camelot / Estándar)</span>
-            <input type="text" id="edit-track-key" placeholder="Ej. 8A o Am" />
+            <span data-i18n="studio.edit_key_lbl">Clave Musical (Camelot / Estándar)</span>
+            <input type="text" id="edit-track-key" placeholder="Ej. 8A o Am" data-i18n-placeholder="studio.edit_key_ph" />
           </label>
           <label class="studio-form-field">
-            <span>Año</span>
+            <span data-i18n="studio.edit_year_lbl">Año</span>
             <input type="number" min="1900" max="2099" id="edit-track-year" />
           </label>
           <label class="studio-form-field">
-            <span>Comentario</span>
+            <span data-i18n="studio.edit_comment_lbl">Comentario</span>
             <input type="text" id="edit-track-comment" />
           </label>
         </div>
@@ -1349,7 +1350,7 @@
   <dialog id="studio-conflict-dialog" class="studio-dialog" aria-labelledby="studio-conflict-title">
     <div class="studio-dialog-head">
       <h3 id="studio-conflict-title">Revisión Previa y Resolución de Conflictos</h3>
-      <button type="button" id="conflict-close" class="modal-close-btn" aria-label="Cerrar">✕</button>
+      <button type="button" id="conflict-close" class="modal-close-btn" aria-label="Cerrar" data-i18n-aria="common.close">✕</button>
     </div>
     <div class="studio-dialog-body">
       <div id="conflict-transfer-summary" class="engine-safety-note"></div>
@@ -1368,14 +1369,14 @@
     </div>
     <div class="studio-dialog-body">
       <div class="modal-progress-text" style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;">
-        <span id="studio-progress-msg" role="status" aria-live="polite">Preparando…</span>
+        <span id="studio-progress-msg" role="status" aria-live="polite" data-i18n="studio.progress_preparing">Preparando…</span>
         <strong id="studio-progress-count">0 / 0</strong>
       </div>
       <progress id="studio-progress-bar" class="studio-progress-bar" max="100" aria-labelledby="studio-progress-msg"></progress>
       <div class="studio-progress-log-wrap">
         <div class="studio-progress-log-head">
-          <span>REGISTRO DE OPERACIÓN</span>
-          <span id="studio-progress-log-count">0 eventos</span>
+          <span data-i18n="studio.progress_log_header">REGISTRO DE OPERACIÓN</span>
+          <span id="studio-progress-log-count" data-i18n="studio.progress_events_zero">0 eventos</span>
         </div>
         <div id="studio-progress-log" class="studio-progress-log" role="log" aria-live="off" tabindex="0"></div>
       </div>
@@ -1390,45 +1391,45 @@
   <!-- Playlist Studio: Transferir Playlists de USB a USB (<dialog> nativo) -->
   <dialog id="studio-usb-transfer-dialog" class="studio-dialog studio-transfer-dialog" aria-labelledby="usb-transfer-title">
     <div class="studio-dialog-head">
-      <h3 id="usb-transfer-title">Exportar Playlists de un USB a otro</h3>
-      <button type="button" id="transfer-close" class="modal-close-btn" aria-label="Cerrar">✕</button>
+      <h3 id="usb-transfer-title" data-i18n="transfer.title">Exportar Playlists de un USB a otro</h3>
+      <button type="button" id="transfer-close" class="modal-close-btn" aria-label="Cerrar" data-i18n-aria="common.close">✕</button>
     </div>
     <div class="studio-dialog-body transfer-dialog-body">
       <div class="transfer-usb-grid">
         <div class="transfer-usb-box">
-          <label for="transfer-source-select" class="transfer-label">USB / Librería Origen</label>
+          <label for="transfer-source-select" class="transfer-label" data-i18n="transfer.source_lbl">USB / Librería Origen</label>
           <div class="transfer-select-row">
             <select id="transfer-source-select" class="mac-select" autofocus></select>
-            <button type="button" id="transfer-source-browse" class="mac-btn mac-btn-xs">Examinar…</button>
+            <button type="button" id="transfer-source-browse" class="mac-btn mac-btn-xs" data-i18n="transfer.browse">Examinar…</button>
           </div>
-          <div id="transfer-source-meta" class="studio-muted">Selecciona el USB de origen.</div>
-          <progress id="transfer-scan-progress" class="studio-progress-bar studio-progress-bar-sm" aria-label="Escaneando USB origen" hidden></progress>
+          <div id="transfer-source-meta" class="studio-muted" data-i18n="transfer.source_placeholder_meta">Selecciona el USB de origen.</div>
+          <progress id="transfer-scan-progress" class="studio-progress-bar studio-progress-bar-sm" aria-label="Escaneando USB origen" data-i18n-aria="transfer.scanning_source" hidden></progress>
         </div>
         <div class="transfer-arrow" aria-hidden="true">→</div>
         <div class="transfer-usb-box">
-          <label for="transfer-target-select" class="transfer-label">USB / Carpeta Destino</label>
+          <label for="transfer-target-select" class="transfer-label" data-i18n="transfer.target_lbl">USB / Carpeta Destino</label>
           <div class="transfer-select-row">
             <select id="transfer-target-select" class="mac-select"></select>
-            <button type="button" id="transfer-target-browse" class="mac-btn mac-btn-xs">Examinar…</button>
+            <button type="button" id="transfer-target-browse" class="mac-btn mac-btn-xs" data-i18n="transfer.browse">Examinar…</button>
           </div>
-          <div id="transfer-target-meta" class="studio-muted">Elige otro USB o carpeta de destino.</div>
+          <div id="transfer-target-meta" class="studio-muted" data-i18n="transfer.target_placeholder_meta">Elige otro USB o carpeta de destino.</div>
         </div>
       </div>
 
       <fieldset class="transfer-fieldset">
-        <legend>¿Qué playlists quieres exportar?</legend>
-        <div class="transfer-mode-pills" role="radiogroup" aria-label="Modo de selección de playlists">
+        <legend data-i18n="transfer.which_legend">¿Qué playlists quieres exportar?</legend>
+        <div class="transfer-mode-pills" role="radiogroup" aria-label="Modo de selección de playlists" data-i18n-aria="transfer.mode_aria">
           <label class="transfer-mode-pill">
             <input type="radio" name="transfer-mode" value="selection" checked />
-            <span>Por selección</span>
+            <span data-i18n="transfer.mode_selection">Por selección</span>
           </label>
           <label class="transfer-mode-pill">
             <input type="radio" name="transfer-mode" value="all" />
-            <span>Todas completas</span>
+            <span data-i18n="transfer.mode_all">Todas completas</span>
           </label>
           <label class="transfer-mode-pill">
             <input type="radio" name="transfer-mode" value="by-type" />
-            <span>Por tipo DJ (Denon, Rekordbox, Serato, VDJ…)</span>
+            <span data-i18n="transfer.mode_by_type">Por tipo DJ (Denon, Rekordbox, Serato, VDJ…)</span>
           </label>
         </div>
 
@@ -1443,10 +1444,10 @@
                 <circle cx="11" cy="11" r="7.5"></circle>
                 <line x1="20.5" y1="20.5" x2="16.4" y2="16.4"></line>
               </svg>
-              <input type="search" id="transfer-search-input" class="studio-search-input" placeholder="Filtrar playlists del USB origen..." autocorrect="off" autocapitalize="none" spellcheck="false" />
+              <input type="search" id="transfer-search-input" class="studio-search-input" placeholder="Filtrar playlists del USB origen..." data-i18n-placeholder="transfer.filter_ph" autocorrect="off" autocapitalize="none" spellcheck="false" />
             </search>
-            <button type="button" id="transfer-sel-visible" class="mac-btn mac-btn-xs">Marcar visibles</button>
-            <button type="button" id="transfer-sel-clear" class="mac-btn mac-btn-xs">Limpiar</button>
+            <button type="button" id="transfer-sel-visible" class="mac-btn mac-btn-xs" data-i18n="transfer.sel_visible">Marcar visibles</button>
+            <button type="button" id="transfer-sel-clear" class="mac-btn mac-btn-xs" data-i18n="transfer.sel_clear">Limpiar</button>
           </div>
           <div id="transfer-playlists-checklist" class="transfer-checklist"></div>
         </div>
@@ -1457,15 +1458,15 @@
       </fieldset>
 
       <fieldset class="transfer-fieldset">
-        <legend>Formato de destino en el segundo USB</legend>
+        <legend data-i18n="transfer.dest_fmt_legend">Formato de destino en el segundo USB</legend>
         <div class="transfer-dest-modes">
           <label class="mac-checkbox">
             <input type="radio" name="transfer-dest-mode" value="keep-source" checked />
-            <span>Mantener el formato original de cada playlist (Denon → Denon, Rekordbox → Rekordbox, etc.)</span>
+            <span data-i18n="transfer.dest_keep_source">Mantener el formato original de cada playlist (Denon → Denon, Rekordbox → Rekordbox, etc.)</span>
           </label>
           <label class="mac-checkbox">
             <input type="radio" name="transfer-dest-mode" value="custom" />
-            <span>Convertir / exportar todas a los formatos DJ seleccionados:</span>
+            <span data-i18n="transfer.dest_convert_custom">Convertir / exportar todas a los formatos DJ seleccionados:</span>
           </label>
         </div>
         <div id="transfer-dest-formats-grid" class="transfer-dest-formats" hidden></div>
@@ -1473,29 +1474,29 @@
 
       <div class="transfer-options-row">
         <div class="studio-form-field transfer-conflict-field">
-          <label for="transfer-conflict-strategy">Si la playlist ya existe en destino</label>
+          <label for="transfer-conflict-strategy" data-i18n="transfer.conflict_lbl">Si la playlist ya existe en destino</label>
           <select id="transfer-conflict-strategy" name="transferConflictStrategy" class="mac-select">
-            <option value="rename" selected>Renombrar (añadir sufijo (2))</option>
-            <option value="update">Sobrescribir / Actualizar</option>
-            <option value="merge">Combinar pistas nuevas sin borrar</option>
-            <option value="skip">Omitir existentes</option>
+            <option value="rename" selected data-i18n="transfer.conflict_rename">Renombrar (añadir sufijo (2))</option>
+            <option value="update" data-i18n="transfer.conflict_update">Sobrescribir / Actualizar</option>
+            <option value="merge" data-i18n="transfer.conflict_merge">Combinar pistas nuevas sin borrar</option>
+            <option value="skip" data-i18n="transfer.conflict_skip">Omitir existentes</option>
           </select>
         </div>
         <div class="studio-form-field transfer-conflict-field">
-          <label for="transfer-cues-mode">Hot Cues al transferir</label>
+          <label for="transfer-cues-mode" data-i18n="transfer.cues_lbl">Hot Cues al transferir</label>
           <select id="transfer-cues-mode" name="transferCuesMode" class="mac-select">
-            <option value="include-all" selected>Conservar todos los Hot Cues</option>
-            <option value="strip-all">Limpiar cues en destino (8 pads libres)</option>
+            <option value="include-all" selected data-i18n="transfer.cues_keep">Conservar todos los Hot Cues</option>
+            <option value="strip-all" data-i18n="transfer.cues_strip">Limpiar cues en destino (8 pads libres)</option>
           </select>
         </div>
         <div class="transfer-checks-col">
           <label class="mac-checkbox">
             <input type="checkbox" id="transfer-skip-missing" checked />
-            <span>Omitir pistas rotas sin detener el lote</span>
+            <span data-i18n="transfer.skip_missing">Omitir pistas rotas sin detener el lote</span>
           </label>
           <label class="mac-checkbox">
             <input type="checkbox" id="transfer-backup-check" checked />
-            <span>Backup automático en destino (_dj_usb_sync_backup)</span>
+            <span data-i18n="transfer.backup_check">Backup automático en destino (_dj_usb_sync_backup)</span>
           </label>
         </div>
       </div>
@@ -1503,9 +1504,9 @@
       <div id="transfer-analysis-box" class="engine-safety-note" hidden></div>
     </div>
     <div class="studio-dialog-foot">
-      <button type="button" id="transfer-cancel" class="mac-btn" autofocus>Cancelar</button>
-      <button type="button" id="transfer-btn-analyze" class="mac-btn">Analizar lote</button>
-      <button type="button" id="transfer-btn-run" class="mac-btn mac-btn-primary">Exportar a USB Destino</button>
+      <button type="button" id="transfer-cancel" class="mac-btn" autofocus data-i18n="studio.cancel">Cancelar</button>
+      <button type="button" id="transfer-btn-analyze" class="mac-btn" data-i18n="transfer.btn_analyze">Analizar lote</button>
+      <button type="button" id="transfer-btn-run" class="mac-btn mac-btn-primary" data-i18n="transfer.btn_run">Exportar a USB Destino</button>
     </div>
   </dialog>
 
@@ -1514,6 +1515,10 @@
     <div id="studio-toast-sr" class="studio-sr-only" aria-live="polite" aria-atomic="true"></div>
   </div>
 
+  <script src="i18n.js"></script>
+  <script src="locales/es.js"></script>
+  <script src="locales/en.js"></script>
+  <script src="locales/fr.js"></script>
   <script src="app.js"></script>
   <script type="module" src="studio.js"></script>
   <script type="module" src="preflight.js"></script>

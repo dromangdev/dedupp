@@ -18,7 +18,7 @@ pub use auto_cues::{
     generate_auto_cues_for_file, generate_auto_cues_for_file_with_beatgrid, is_ai_cue_name,
     AutoCueAnalysisResult,
 };
-pub use decision::{DecisionEngine, DedupeCriterion, DedupeDecision, DiscardItem};
+pub use decision::{DecisionEngine, DedupeCriterion, DedupeDecision, DiscardItem, UiLang};
 pub use matching::{group_duplicates, DuplicateGroup};
 pub use preflight::{
     apply_preflight_tag_fixes, compute_preflight_verdict_and_score,

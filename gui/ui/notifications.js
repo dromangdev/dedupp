@@ -60,7 +60,7 @@ export function showToast(message, variant = 'info', durationMs = 4600) {
   closeBtn.className = 'studio-toast-close';
   closeBtn.setAttribute('popovertarget', id);
   closeBtn.setAttribute('popovertargetaction', 'hide');
-  closeBtn.setAttribute('aria-label', 'Cerrar notificación');
+  closeBtn.setAttribute('aria-label', window.DeduppI18n?.t('common.close_notification') || 'Close');
   closeBtn.innerHTML = CLOSE_SVG;
 
   toast.append(iconWrap, textEl, closeBtn);

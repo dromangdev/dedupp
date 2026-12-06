@@ -14,6 +14,10 @@ export const HOT_CUE_COLORS = [
   '#e64980',
 ];
 
+function dt(key, vars) {
+  return window.DeduppI18n ? window.DeduppI18n.t(key, vars) : key;
+}
+
 export function isEnergyCueName(name) {
   const trimmed = String(name || '').trim();
   if (!trimmed) return false;
@@ -143,6 +147,9 @@ export class WaveformDeckController {
       }
     };
     this._colorSchemeMq?.addEventListener?.('change', this._onColorSchemeChange);
+    window.addEventListener('dedupp-lang-changed', () => {
+      this.refreshLanguage();
+    });
 
     this.els.playBtn?.addEventListener('click', () => this.togglePlay());
     this.els.prevBtn?.addEventListener('click', () => this.stepTrack(-1));
@@ -392,6 +399,12 @@ export class WaveformDeckController {
     }
   }
 
+  refreshLanguage() {
+    this.mountCueUi();
+    this.syncCuePads();
+    this.updateTrackReadouts();
+  }
+
   syncNativeParams() {
     if (!this.nativeMode) return;
     this.invoke('player_set_params_cmd', {
@@ -563,9 +576,8 @@ export class WaveformDeckController {
   async generateAiCues() {
     if (!this.currentTrack || this._aiCuesBusy) return;
     const track = this.currentTrack;
-    const lang = (document.documentElement.lang || 'es').slice(0, 2);
-    const busyText = lang === 'en' ? '⏳ Analyzing AI…' : lang === 'fr' ? '⏳ Analyse IA…' : '⏳ Analizando IA…';
-    const preWord = 'Auto';
+    const busyText = dt('deck.ai_analyzing');
+    const preWord = dt('studio.ai_cues_pre');
     this._aiCuesBusy = true;
     if (this.els.aiCuesBtn) {
       this.els.aiCuesBtn.disabled = true;
@@ -681,7 +693,7 @@ export class WaveformDeckController {
         const mainBtn = document.createElement('button');
         mainBtn.type = 'button';
         mainBtn.className = 'vfd-cue-main';
-        mainBtn.title = `Pad ${slot + 1} (Tecla ${slot + 1}) · Shift+Clic para borrar`;
+        mainBtn.title = dt('deck.pad_title', { n: slot + 1 });
         mainBtn.innerHTML = `
           <span class="vfd-cue-top">
             <span class="vfd-cue-num">${slot + 1}</span>
@@ -712,7 +724,7 @@ export class WaveformDeckController {
         const editBtn = document.createElement('button');
         editBtn.type = 'button';
         editBtn.className = 'vfd-cue-mini';
-        editBtn.title = `Editar Cue ${slot + 1}`;
+        editBtn.title = dt('deck.edit_cue_title', { n: slot + 1 });
         editBtn.textContent = '✎';
         editBtn.addEventListener('click', (e) => {
           e.stopPropagation();
@@ -722,7 +734,7 @@ export class WaveformDeckController {
         const delBtn = document.createElement('button');
         delBtn.type = 'button';
         delBtn.className = 'vfd-cue-mini';
-        delBtn.title = `Borrar Cue ${slot + 1}`;
+        delBtn.title = `${dt('deck.cue_del')} Cue ${slot + 1}`;
         delBtn.textContent = '×';
         delBtn.addEventListener('click', (e) => {
           e.stopPropagation();
@@ -1078,15 +1090,15 @@ export class WaveformDeckController {
   updateTrackReadouts() {
     const t = this.currentTrack;
     if (!t) {
-      if (this.els.title) this.els.title.textContent = 'DECK VACÍO — SELECCIONA UNA PISTA';
-      if (this.els.artist) this.els.artist.textContent = 'Haz clic en ▶ en cualquier fila o arrastra archivos';
+      if (this.els.title) this.els.title.textContent = dt('deck.empty_title');
+      if (this.els.artist) this.els.artist.textContent = dt('deck.empty_subtitle');
       if (this.els.bpm) this.els.bpm.textContent = '--- BPM';
       if (this.els.key) this.els.key.textContent = 'KEY --';
       if (this.els.grid) this.els.grid.hidden = true;
       return;
     }
     if (this.els.title) this.els.title.textContent = t.title || t.filename;
-    if (this.els.artist) this.els.artist.textContent = `${t.artist || 'Unknown'} · ${t.genre || t.extension || 'AUDIO'}`;
+    if (this.els.artist) this.els.artist.textContent = `${t.artist || dt('common.unknown')} · ${t.genre || t.extension || 'AUDIO'}`;
     const effBpm = t.bpm > 0 ? (t.bpm * (1 + this.pitchPct / 100)).toFixed(1) : '---';
     if (this.els.bpm) this.els.bpm.textContent = `${effBpm} BPM`;
     if (this.els.key) this.els.key.textContent = t.musicalKey ? `KEY ${t.musicalKey}` : 'KEY --';
@@ -1101,15 +1113,15 @@ export class WaveformDeckController {
         if (src === 'dj') {
           this.els.grid.classList.add('is-dj');
           this.els.grid.textContent = 'GRID DJ';
-          this.els.grid.title = 'BeatGrid importado de Rekordbox / Engine DJ / Serato (usa Zoom ≥2× para verlo sobre la onda)';
+          this.els.grid.title = dt('deck.grid_dj_title');
         } else if (src === 'ia') {
           this.els.grid.classList.add('is-ia');
           this.els.grid.textContent = 'GRID IA';
-          this.els.grid.title = 'BeatGrid alineado al kick por Auto CUE IA (usa Zoom ≥2× para verlo sobre la onda)';
+          this.els.grid.title = dt('deck.grid_ia_title');
         } else {
           this.els.grid.classList.add('is-est');
           this.els.grid.textContent = 'GRID ~BPM';
-          this.els.grid.title = 'Rejilla estimada por BPM (pulsa Auto CUE para fijarla al kick real)';
+          this.els.grid.title = dt('deck.grid_est_title');
         }
       }
     }

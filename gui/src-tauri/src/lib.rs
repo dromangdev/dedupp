@@ -4,7 +4,7 @@ mod updater;
 
 use dedupp_core::{
     analyze_duplicate_groups_acoustics, group_duplicates, DecisionEngine, DedupeCriterion,
-    DedupeDecision, DiskSpaceInfo, DuplicateGroup, SafeActionExecutor, Scanner,
+    DedupeDecision, DiskSpaceInfo, DuplicateGroup, SafeActionExecutor, Scanner, UiLang,
 };
 use dj_libraries::engine_dj::{
     is_engine_dj_running, EngineCleanupResult, EngineDjDatabase, MissingEngineTrack,
@@ -78,7 +78,33 @@ fn has_dj_library_folders(path: &Path) -> bool {
 }
 
 #[tauri::command]
-fn list_available_drives() -> Vec<DriveItem> {
+fn list_available_drives(lang: Option<String>) -> Vec<DriveItem> {
+    let ui_lang = UiLang::from_opt(lang.as_deref());
+    let lbl_dj = |name: &str, ds: &Option<DiskSpaceInfo>| match (ui_lang, ds) {
+        (UiLang::En, Some(d)) => format!("🎧 DJ Drive: {} [{} free of {}]", name, d.free_formatted, d.total_formatted),
+        (UiLang::En, None) => format!("🎧 DJ Drive: {}", name),
+        (UiLang::Fr, Some(d)) => format!("🎧 Lecteur DJ : {} [{} libres sur {}]", name, d.free_formatted, d.total_formatted),
+        (UiLang::Fr, None) => format!("🎧 Lecteur DJ : {}", name),
+        (UiLang::Es, Some(d)) => format!("🎧 Unidad DJ: {} [{} libres de {}]", name, d.free_formatted, d.total_formatted),
+        (UiLang::Es, None) => format!("🎧 Unidad DJ: {}", name),
+    };
+    let lbl_usb = |name: &str, ds: &Option<DiskSpaceInfo>| match (ui_lang, ds) {
+        (UiLang::En, Some(d)) => format!("💾 USB / Drive: {} [{} free of {}]", name, d.free_formatted, d.total_formatted),
+        (UiLang::En, None) => format!("💾 USB / Drive: {}", name),
+        (UiLang::Fr, Some(d)) => format!("💾 USB / Disque : {} [{} libres sur {}]", name, d.free_formatted, d.total_formatted),
+        (UiLang::Fr, None) => format!("💾 USB / Disque : {}", name),
+        (UiLang::Es, Some(d)) => format!("💾 USB / Disco: {} [{} libres de {}]", name, d.free_formatted, d.total_formatted),
+        (UiLang::Es, None) => format!("💾 USB / Disco: {}", name),
+    };
+    #[allow(unused_variables)]
+    let lbl_main = |name: &str, ds: &Option<DiskSpaceInfo>| match (ui_lang, ds) {
+        (UiLang::En, Some(d)) => format!("🖥️ Main Disk ({}) [{} free of {}]", name, d.free_formatted, d.total_formatted),
+        (UiLang::En, None) => format!("🖥️ Main Disk ({})", name),
+        (UiLang::Fr, Some(d)) => format!("🖥️ Disque Principal ({}) [{} libres sur {}]", name, d.free_formatted, d.total_formatted),
+        (UiLang::Fr, None) => format!("🖥️ Disque Principal ({})", name),
+        (UiLang::Es, Some(d)) => format!("🖥️ Disco Principal ({}) [{} libres de {}]", name, d.free_formatted, d.total_formatted),
+        (UiLang::Es, None) => format!("🖥️ Disco Principal ({})", name),
+    };
     let mut drives = Vec::new();
 
     // 1. Detectar unidades montadas en macOS (/Volumes)
@@ -97,23 +123,11 @@ fn list_available_drives() -> Vec<DriveItem> {
                 let disk_space = DiskSpaceInfo::from_path(&p);
                 let has_dj = !is_root && has_dj_library_folders(&p);
                 let label = if is_root {
-                    if let Some(ref ds) = disk_space {
-                        format!("🖥️ Disco Principal ({}) [{} libres de {}]", name, ds.free_formatted, ds.total_formatted)
-                    } else {
-                        format!("🖥️ Disco Principal ({})", name)
-                    }
+                    lbl_main(&name, &disk_space)
                 } else if has_dj {
-                    if let Some(ref ds) = disk_space {
-                        format!("🎧 Unidad DJ: {} [{} libres de {}]", name, ds.free_formatted, ds.total_formatted)
-                    } else {
-                        format!("🎧 Unidad DJ: {}", name)
-                    }
+                    lbl_dj(&name, &disk_space)
                 } else {
-                    if let Some(ref ds) = disk_space {
-                        format!("💾 USB / Disco: {} [{} libres de {}]", name, ds.free_formatted, ds.total_formatted)
-                    } else {
-                        format!("💾 USB / Disco Externo: {}", name)
-                    }
+                    lbl_usb(&name, &disk_space)
                 };
 
                 drives.push(DriveItem {
@@ -138,23 +152,11 @@ fn list_available_drives() -> Vec<DriveItem> {
                 let has_dj = has_dj_library_folders(p);
 
                 let label = if is_c {
-                    if let Some(ref ds) = disk_space {
-                        format!("🖥️ Disco Principal ({}) [{} libres de {}]", root_str, ds.free_formatted, ds.total_formatted)
-                    } else {
-                        format!("🖥️ Disco Principal ({})", root_str)
-                    }
+                    lbl_main(&root_str, &disk_space)
                 } else if has_dj {
-                    if let Some(ref ds) = disk_space {
-                        format!("🎧 Unidad DJ ({}) [{} libres de {}]", root_str, ds.free_formatted, ds.total_formatted)
-                    } else {
-                        format!("🎧 Unidad DJ ({})", root_str)
-                    }
+                    lbl_dj(&root_str, &disk_space)
                 } else {
-                    if let Some(ref ds) = disk_space {
-                        format!("💾 Unidad de Disco ({}) [{} libres de {}]", root_str, ds.free_formatted, ds.total_formatted)
-                    } else {
-                        format!("💾 Unidad de Disco ({})", root_str)
-                    }
+                    lbl_usb(&root_str, &disk_space)
                 };
                 drives.push(DriveItem {
                     label,
@@ -194,15 +196,9 @@ fn list_available_drives() -> Vec<DriveItem> {
                         let has_dj = has_dj_library_folders(&p);
 
                         let label = if has_dj {
-                            if let Some(ref ds) = disk_space {
-                                format!("🎧 Unidad DJ: {} [{} libres de {}]", name, ds.free_formatted, ds.total_formatted)
-                            } else {
-                                format!("🎧 Unidad DJ: {}", name)
-                            }
-                        } else if let Some(ref ds) = disk_space {
-                            format!("💾 USB / Disco: {} [{} libres de {}]", name, ds.free_formatted, ds.total_formatted)
+                            lbl_dj(&name, &disk_space)
                         } else {
-                            format!("💾 USB / Disco: {}", name)
+                            lbl_usb(&name, &disk_space)
                         };
 
                         drives.push(DriveItem {
@@ -219,10 +215,13 @@ fn list_available_drives() -> Vec<DriveItem> {
         // Agregar también el disco raíz del sistema "/"
         let root_p = Path::new("/");
         let root_space = DiskSpaceInfo::from_path(root_p);
-        let root_label = if let Some(ref ds) = root_space {
-            format!("🖥️ Sistema Raíz (/) [{} libres de {}]", ds.free_formatted, ds.total_formatted)
-        } else {
-            "🖥️ Sistema Raíz (/)".to_string()
+        let root_label = match (ui_lang, &root_space) {
+            (UiLang::En, Some(ds)) => format!("🖥️ Root System (/) [{} free of {}]", ds.free_formatted, ds.total_formatted),
+            (UiLang::En, None) => "🖥️ Root System (/)".to_string(),
+            (UiLang::Fr, Some(ds)) => format!("🖥️ Système Racine (/) [{} libres sur {}]", ds.free_formatted, ds.total_formatted),
+            (UiLang::Fr, None) => "🖥️ Système Racine (/)".to_string(),
+            (UiLang::Es, Some(ds)) => format!("🖥️ Sistema Raíz (/) [{} libres de {}]", ds.free_formatted, ds.total_formatted),
+            (UiLang::Es, None) => "🖥️ Sistema Raíz (/)".to_string(),
         };
         drives.push(DriveItem {
             label: root_label,
@@ -237,10 +236,13 @@ fn list_available_drives() -> Vec<DriveItem> {
         let music_dir = Path::new(&home).join("Music");
         if music_dir.exists() {
             let disk_space = DiskSpaceInfo::from_path(&music_dir);
-            let label = if let Some(ref ds) = disk_space {
-                format!("🎵 Colección de Música (~/Music) [{} libres]", ds.free_formatted)
-            } else {
-                "🎵 Colección de Música (~/Music)".to_string()
+            let label = match (ui_lang, &disk_space) {
+                (UiLang::En, Some(ds)) => format!("🎵 Music Collection (~/Music) [{} free]", ds.free_formatted),
+                (UiLang::En, None) => "🎵 Music Collection (~/Music)".to_string(),
+                (UiLang::Fr, Some(ds)) => format!("🎵 Collection Musicale (~/Music) [{} libres]", ds.free_formatted),
+                (UiLang::Fr, None) => "🎵 Collection Musicale (~/Music)".to_string(),
+                (UiLang::Es, Some(ds)) => format!("🎵 Colección de Música (~/Music) [{} libres]", ds.free_formatted),
+                (UiLang::Es, None) => "🎵 Colección de Música (~/Music)".to_string(),
             };
             drives.push(DriveItem {
                 label,
@@ -255,8 +257,13 @@ fn list_available_drives() -> Vec<DriveItem> {
     if let Ok(cwd) = std::env::current_dir() {
         let name = cwd.file_name().unwrap_or_default().to_string_lossy().to_string();
         let disk_space = DiskSpaceInfo::from_path(&cwd);
+        let label = match ui_lang {
+            UiLang::En => format!("📂 Working Folder ({})", name),
+            UiLang::Fr => format!("📂 Dossier de Travail ({})", name),
+            UiLang::Es => format!("📂 Carpeta de Trabajo ({})", name),
+        };
         drives.push(DriveItem {
-            label: format!("📂 Carpeta de Trabajo ({})", name),
+            label,
             path: cwd.to_string_lossy().to_string(),
             is_usb: false,
             disk_space,
@@ -406,13 +413,14 @@ fn compute_decisions(
     groups: Vec<DuplicateGroup>,
     criterion: String,
     protect_cues: bool,
+    lang: Option<String>,
 ) -> Result<Vec<DedupeDecision>, String> {
     let crit = match criterion.as_str() {
         "latest" => DedupeCriterion::LatestVersion,
         _ => DedupeCriterion::HighestQuality,
     };
 
-    let engine = DecisionEngine::new(crit, protect_cues);
+    let engine = DecisionEngine::with_lang(crit, protect_cues, UiLang::from_opt(lang.as_deref()));
     let mut decisions = Vec::new();
 
     for g in &groups {
@@ -457,12 +465,18 @@ fn export_csv_report(
     root_dir: String,
     decisions: Vec<DedupeDecision>,
     output_path: String,
+    lang: Option<String>,
 ) -> Result<String, String> {
+    let ui_lang = UiLang::from_opt(lang.as_deref());
     let executor = SafeActionExecutor::new(&root_dir, true);
     executor
         .export_csv(&decisions, Path::new(&output_path))
-        .map_err(|e| format!("Error exportando CSV: {}", e))?;
-    Ok(format!("Informe guardado con éxito en {}", output_path))
+        .map_err(|e| format!("CSV export error: {}", e))?;
+    Ok(match ui_lang {
+        UiLang::En => format!("Report saved successfully to {}", output_path),
+        UiLang::Fr => format!("Rapport enregistré dans {}", output_path),
+        UiLang::Es => format!("Informe guardado con éxito en {}", output_path),
+    })
 }
 
 #[tauri::command]
@@ -596,15 +610,21 @@ async fn get_engine_missing_tracks(root_dir: String) -> Result<Vec<MissingEngine
 async fn purge_engine_missing_tracks(
     root_dir: String,
     track_ids: Option<Vec<i64>>,
+    lang: Option<String>,
 ) -> Result<EngineCleanupResult, String> {
+    let ui_lang = UiLang::from_opt(lang.as_deref());
     tauri::async_runtime::spawn_blocking(move || {
         if is_engine_dj_running() {
-            return Err("Engine DJ está abierto en este momento. Ciérralo completamente para poder purgar las pistas de forma segura sin corromper la base de datos.".to_string());
+            return Err(match ui_lang {
+                UiLang::En => "Engine DJ is currently open. Close it completely before purging tracks so the database stays safe.".to_string(),
+                UiLang::Fr => "Engine DJ est ouvert. Fermez-le complètement avant de purger les pistes en toute sécurité.".to_string(),
+                UiLang::Es => "Engine DJ está abierto en este momento. Ciérralo completamente para poder purgar las pistas de forma segura sin corromper la base de datos.".to_string(),
+            });
         }
 
         let p = Path::new(&root_dir);
         let db = EngineDjDatabase::find_in_root(p)
-            .ok_or_else(|| format!("No se encontró ninguna base de datos Engine DJ en {}", root_dir))?;
+            .ok_or_else(|| format!("Engine DJ database not found in {}", root_dir))?;
 
         let ids_to_purge = match track_ids {
             Some(ids) if !ids.is_empty() => ids,
@@ -626,10 +646,16 @@ async fn purge_engine_missing_tracks(
 async fn sync_engine_duplicates(
     root_dir: String,
     decisions: Vec<DedupeDecision>,
+    lang: Option<String>,
 ) -> Result<EngineCleanupResult, String> {
+    let ui_lang = UiLang::from_opt(lang.as_deref());
     tauri::async_runtime::spawn_blocking(move || {
         if is_engine_dj_running() {
-            return Err("Engine DJ está abierto en este momento. Ciérralo completamente para poder sincronizar las listas y pistas de forma segura.".to_string());
+            return Err(match ui_lang {
+                UiLang::En => "Engine DJ is currently open. Close it completely before syncing playlists and tracks.".to_string(),
+                UiLang::Fr => "Engine DJ est ouvert. Fermez-le complètement avant de synchroniser les playlists.".to_string(),
+                UiLang::Es => "Engine DJ está abierto en este momento. Ciérralo completamente para poder sincronizar las listas y pistas de forma segura.".to_string(),
+            });
         }
 
         let p = Path::new(&root_dir);
@@ -712,10 +738,16 @@ async fn get_rekordbox_missing_tracks(
 async fn purge_rekordbox_missing_tracks(
     root_dir: String,
     track_ids: Option<Vec<u32>>,
+    lang: Option<String>,
 ) -> Result<RekordboxCleanupResult, String> {
+    let ui_lang = UiLang::from_opt(lang.as_deref());
     tauri::async_runtime::spawn_blocking(move || {
         if is_rekordbox_running() {
-            return Err("Rekordbox está abierto en este momento. Ciérralo completamente para poder purgar las pistas de forma segura sin corromper la base de datos de cabina.".to_string());
+            return Err(match ui_lang {
+                UiLang::En => "Rekordbox is currently open. Close it completely before purging booth tracks so export.pdb stays safe.".to_string(),
+                UiLang::Fr => "Rekordbox est ouvert. Fermez-le complètement avant de purger la base export.pdb.".to_string(),
+                UiLang::Es => "Rekordbox está abierto en este momento. Ciérralo completamente para poder purgar las pistas de forma segura sin corromper la base de datos de cabina.".to_string(),
+            });
         }
 
         let p = Path::new(&root_dir);
@@ -747,10 +779,16 @@ async fn purge_rekordbox_missing_tracks(
 async fn sync_rekordbox_duplicates(
     root_dir: String,
     decisions: Vec<DedupeDecision>,
+    lang: Option<String>,
 ) -> Result<RekordboxCleanupResult, String> {
+    let ui_lang = UiLang::from_opt(lang.as_deref());
     tauri::async_runtime::spawn_blocking(move || {
         if is_rekordbox_running() {
-            return Err("Rekordbox está abierto en este momento. Ciérralo completamente para poder sincronizar las listas y pistas de cabina de forma segura.".to_string());
+            return Err(match ui_lang {
+                UiLang::En => "Rekordbox is currently open. Close it completely before syncing booth playlists.".to_string(),
+                UiLang::Fr => "Rekordbox est ouvert. Fermez-le complètement avant de synchroniser les playlists de cabine.".to_string(),
+                UiLang::Es => "Rekordbox está abierto en este momento. Ciérralo completamente para poder sincronizar las listas y pistas de cabina de forma segura.".to_string(),
+            });
         }
 
         let p = Path::new(&root_dir);
@@ -876,7 +914,7 @@ mod tests {
 
     #[test]
     fn test_list_drives() {
-        let drives = list_available_drives();
+        let drives = list_available_drives(None);
         assert!(!drives.is_empty());
     }
 }

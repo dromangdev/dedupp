@@ -206,7 +206,8 @@ export function renderEnergyCurve(canvas, tracks, selectedTrackId = null) {
     canvas._curvePts = [];
     ctx.fillStyle = isDark ? 'rgba(169, 186, 196, 0.75)' : 'rgba(63, 68, 80, 0.75)';
     ctx.font = '12px "JetBrains Mono", ui-monospace, monospace';
-    ctx.fillText('NO SIGNAL // AÑADE PISTAS PARA TRAZAR CURVA BPM / CAMELOT', 14, h / 2 + 4);
+    const emptyMsg = window.DeduppI18n?.t('studio.curve_empty') || 'NO SIGNAL // ADD TRACKS TO PLOT BPM / CAMELOT CURVE';
+    ctx.fillText(emptyMsg, 14, h / 2 + 4);
     ctx.restore();
     return;
   }
