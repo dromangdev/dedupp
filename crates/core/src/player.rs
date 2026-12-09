@@ -39,7 +39,7 @@ pub struct PlayerParams {
 impl Default for PlayerParams {
     fn default() -> Self {
         Self {
-            volume: 0.9,
+            volume: 0.75,
             pitch_pct: 0.0,
             key_lock: false,
             eq_low: 1.0,
@@ -503,19 +503,32 @@ fn open_cpal_stream(
         let vol = f32::from_bits(shared_cb.volume_bits.load(Ordering::Relaxed));
 
         let sr32 = device_sr as f32;
-        let out_l = (dsp_l.process(raw_l, sr32, eq_low, eq_mid, eq_high, filter) * vol).clamp(-0.99, 0.99);
-        let out_r = (dsp_r.process(raw_r, sr32, eq_low, eq_mid, eq_high, filter) * vol).clamp(-0.99, 0.99);
+        let gain = vol.clamp(0.0, 1.0).powf(1.6) * 0.68;
+        #[inline]
+        fn soft_limit(x: f32) -> f32 {
+            let ax = x.abs();
+            if ax <= 0.85 {
+                x
+            } else {
+                let over = (ax - 0.85) / 0.13;
+                x.signum() * (0.85 + 0.13 * over.tanh())
+            }
+        }
+        let raw_out_l = dsp_l.process(raw_l, sr32, eq_low, eq_mid, eq_high, filter) * gain;
+        let raw_out_r = dsp_r.process(raw_r, sr32, eq_low, eq_mid, eq_high, filter) * gain;
+        let out_l = soft_limit(raw_out_l);
+        let out_r = soft_limit(raw_out_r);
 
-        // Update 12-band visual VU levels cleanly without locks
+        // Update 12-band visual VU levels scaled to post-gain output headroom (green/amber clean, red > 0.82)
         let mono_out = (out_l + out_r) * 0.5;
-        let lo_e = dsp_l.lp_low2.abs().min(1.0);
-        let mid_e = (dsp_l.lp_mid2 - dsp_l.lp_low2).abs().min(1.0);
-        let hi_e = (mono_out - dsp_l.lp_mid2).abs().min(1.0) * 1.4;
+        let lo_e = (dsp_l.lp_low2 * gain * 0.90).abs().min(1.0);
+        let mid_e = ((dsp_l.lp_mid2 - dsp_l.lp_low2) * gain * 0.95).abs().min(1.0);
+        let hi_e = (mono_out - dsp_l.lp_mid2 * gain).abs().min(1.0);
         for (i, slot) in shared_cb.vu_bits.iter().enumerate() {
             let target = match i {
                 0..=3 => lo_e * (1.0 - (i as f32) * 0.08),
-                4..=7 => mid_e * (1.05 - ((i - 4) as f32) * 0.08),
-                _ => hi_e * (1.1 - ((i - 8) as f32) * 0.1),
+                4..=7 => mid_e * (1.02 - ((i - 4) as f32) * 0.08),
+                _ => hi_e * (1.05 - ((i - 8) as f32) * 0.1),
             }
             .clamp(0.0, 1.0);
             vu_env[i] = if target > vu_env[i] {

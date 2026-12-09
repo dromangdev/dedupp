@@ -67,18 +67,22 @@ fn filter_valid_hot_cues(cues: &[StudioCuePoint]) -> Vec<StudioCuePoint> {
     out
 }
 
-fn build_pcob_hotcue_tag(cues: &[StudioCuePoint]) -> Vec<u8> {
-    let valid = filter_valid_hot_cues(cues);
+fn build_pcob_tag(cues: &[StudioCuePoint], cue_list_type: u32) -> Vec<u8> {
+    let valid = if cue_list_type == 1 {
+        filter_valid_hot_cues(cues)
+    } else {
+        Vec::new()
+    };
     let entry_len = 56usize;
     let total_len = 24 + valid.len() * entry_len;
     let mut out = vec![0u8; total_len];
     out[0..4].copy_from_slice(b"PCOB");
     out[4..8].copy_from_slice(&24u32.to_be_bytes());
     out[8..12].copy_from_slice(&(total_len as u32).to_be_bytes());
-    out[12..16].copy_from_slice(&1u32.to_be_bytes()); // cue_list_type::hot_cues = 1
+    out[12..16].copy_from_slice(&cue_list_type.to_be_bytes()); // 1 = hot_cues, 0 = memory_cues
     out[16..18].copy_from_slice(&0u16.to_be_bytes());
     out[18..20].copy_from_slice(&(valid.len() as u16).to_be_bytes());
-    out[20..24].copy_from_slice(&0u32.to_be_bytes()); // memory_count
+    out[20..24].copy_from_slice(&0xffff_ffffu32.to_be_bytes()); // memory_count (-1 when unused)
 
     for (idx, cue) in valid.iter().enumerate() {
         let base = 24 + idx * entry_len;
@@ -87,20 +91,24 @@ fn build_pcob_hotcue_tag(cues: &[StudioCuePoint]) -> Vec<u8> {
         out[base + 4..base + 8].copy_from_slice(&28u32.to_be_bytes()); // len_header
         out[base + 8..base + 12].copy_from_slice(&(entry_len as u32).to_be_bytes());
         out[base + 12..base + 16].copy_from_slice(&((cue.slot as u32) + 1).to_be_bytes());
-        out[base + 16..base + 20].copy_from_slice(&1u32.to_be_bytes()); // enabled
+        out[base + 16..base + 20].copy_from_slice(&4u32.to_be_bytes()); // active hot cue
         out[base + 20..base + 24].copy_from_slice(&0x0001_0000u32.to_be_bytes());
         out[base + 24..base + 26].copy_from_slice(&0xffffu16.to_be_bytes());
         out[base + 26..base + 28].copy_from_slice(&0xffffu16.to_be_bytes());
         out[base + 28] = 1; // single cue point
         out[base + 29..base + 32].copy_from_slice(&[0x00, 0x03, 0xe8]);
         out[base + 32..base + 36].copy_from_slice(&time_ms.to_be_bytes());
-        out[base + 36..base + 40].copy_from_slice(&0u32.to_be_bytes());
+        out[base + 36..base + 40].copy_from_slice(&0xffff_ffffu32.to_be_bytes());
     }
     out
 }
 
-fn build_pco2_hotcue_tag(cues: &[StudioCuePoint]) -> Vec<u8> {
-    let valid = filter_valid_hot_cues(cues);
+fn build_pco2_tag(cues: &[StudioCuePoint], cue_list_type: u32) -> Vec<u8> {
+    let valid = if cue_list_type == 1 {
+        filter_valid_hot_cues(cues)
+    } else {
+        Vec::new()
+    };
     let mut entries_bytes = Vec::new();
     for cue in &valid {
         let label = if cue.name.trim().is_empty() {
@@ -125,18 +133,20 @@ fn build_pco2_hotcue_tag(cues: &[StudioCuePoint]) -> Vec<u8> {
 
         let mut e = vec![0u8; entry_len];
         e[0..4].copy_from_slice(b"PCP2");
-        e[4..8].copy_from_slice(&40u32.to_be_bytes()); // fixed header before len_comment
+        // Rekordbox 7 CMusicAnalyzeFile::read_pmai_ext_cue_ext_fixed_data requires len_header == 16 (0x10).
+        e[4..8].copy_from_slice(&16u32.to_be_bytes());
         e[8..12].copy_from_slice(&(entry_len as u32).to_be_bytes());
         e[12..16].copy_from_slice(&((cue.slot as u32) + 1).to_be_bytes());
         e[16] = 1; // single cue point
         e[17..20].copy_from_slice(&[0x00, 0x03, 0xe8]);
         e[20..24].copy_from_slice(&time_ms.to_be_bytes());
-        e[24..28].copy_from_slice(&0u32.to_be_bytes());
+        e[24..28].copy_from_slice(&0xffff_ffffu32.to_be_bytes());
         e[28] = 0;
         // 29..36 reserved zero, 36..40 loop numerator/denominator zero
         e[40..44].copy_from_slice(&(len_comment as u32).to_be_bytes());
         e[44..44 + len_comment].copy_from_slice(&comment_utf16be);
-        e[44 + len_comment] = 1; // color_code
+        // color_id = 0 lets Rekordbox resolve nearest palette entry from (r, g, b)
+        e[44 + len_comment] = 0;
         e[45 + len_comment] = r;
         e[46 + len_comment] = g;
         e[47 + len_comment] = b;
@@ -148,10 +158,35 @@ fn build_pco2_hotcue_tag(cues: &[StudioCuePoint]) -> Vec<u8> {
     out[0..4].copy_from_slice(b"PCO2");
     out[4..8].copy_from_slice(&20u32.to_be_bytes());
     out[8..12].copy_from_slice(&(total_len as u32).to_be_bytes());
-    out[12..16].copy_from_slice(&1u32.to_be_bytes()); // hot cues
+    out[12..16].copy_from_slice(&cue_list_type.to_be_bytes()); // 1 = hot cues, 0 = memory cues
     out[16..18].copy_from_slice(&(valid.len() as u16).to_be_bytes());
     out[18..20].copy_from_slice(&0u16.to_be_bytes());
     out[20..].copy_from_slice(&entries_bytes);
+    out
+}
+
+fn build_pvbr_tag() -> Vec<u8> {
+    // Rekordbox 7 CMusicAnalyzeFile::read_pmai_vbr requires PVBR right after PPTH (1620 bytes total).
+    let total_len = 16usize + 0x640 + 4;
+    let mut out = vec![0u8; total_len];
+    out[0..4].copy_from_slice(b"PVBR");
+    out[4..8].copy_from_slice(&16u32.to_be_bytes());
+    out[8..12].copy_from_slice(&(total_len as u32).to_be_bytes());
+    out
+}
+
+fn build_pwv2_tag() -> Vec<u8> {
+    // Rekordbox 7 CMusicAnalyzeFile::read_pmai_wave100pt requires PWV2 (100-point tiny waveform) after PWAV.
+    let total_len = 20usize + 100;
+    let mut out = vec![0u8; total_len];
+    out[0..4].copy_from_slice(b"PWV2");
+    out[4..8].copy_from_slice(&20u32.to_be_bytes());
+    out[8..12].copy_from_slice(&(total_len as u32).to_be_bytes());
+    out[12..16].copy_from_slice(&100u32.to_be_bytes());
+    out[16..20].copy_from_slice(&0x0001_0000u32.to_be_bytes());
+    for i in 0..100usize {
+        out[20 + i] = (((i as f64 * 0.3).sin() * 5.0 + 9.0).round().clamp(1.0, 15.0) as u8) & 0x0f;
+    }
     out
 }
 
@@ -163,6 +198,8 @@ fn wrap_pmai_sections(sections: &[Vec<u8>]) -> Vec<u8> {
     out[4..8].copy_from_slice(&28u32.to_be_bytes());
     out[8..12].copy_from_slice(&(file_len as u32).to_be_bytes());
     out[12..16].copy_from_slice(&1u32.to_be_bytes());
+    out[16..20].copy_from_slice(&0x0001_0000u32.to_be_bytes());
+    out[20..24].copy_from_slice(&0x0001_0000u32.to_be_bytes());
     let mut offset = 28;
     for sec in sections {
         out[offset..offset + sec.len()].copy_from_slice(sec);
@@ -286,26 +323,29 @@ pub fn build_rekordbox_anlz_dat_with_cues_and_grid(
     pwav[4..8].copy_from_slice(&20u32.to_be_bytes());
     pwav[8..12].copy_from_slice(&(pwav_total_len as u32).to_be_bytes());
     pwav[12..16].copy_from_slice(&400u32.to_be_bytes());
+    pwav[16..20].copy_from_slice(&0x0001_0000u32.to_be_bytes());
     for i in 0..400usize {
         let energy = ((i as f64 * 0.15).sin() * 10.0 + 16.0).round().clamp(1.0, 31.0) as u8;
         let whiteness = if i % 8 == 0 { 5u8 } else { 3u8 };
         pwav[20 + i] = ((whiteness & 0x7) << 5) | (energy & 0x1f);
     }
 
-    let mut sections = vec![ppth, pqtz, pwav];
-    if !filter_valid_hot_cues(cues).is_empty() {
-        sections.push(build_pcob_hotcue_tag(cues));
-    }
+    let pvbr = build_pvbr_tag();
+    let pwv2 = build_pwv2_tag();
+    let pcob_hot = build_pcob_tag(cues, 1);
+    let pcob_mem = build_pcob_tag(&[], 0);
+    let sections = vec![ppth, pvbr, pqtz, pwav, pwv2, pcob_hot, pcob_mem];
     wrap_pmai_sections(&sections)
 }
 
-/// Builds an `ANLZ0000.EXT` container with `PPTH` and `PCO2`/`PCP2` hot cues (labels + RGB colors).
+/// Builds an `ANLZ0000.EXT` container with `PPTH`, `PCOB`, and `PCO2`/`PCP2` hot cues (labels + RGB colors).
 pub fn build_rekordbox_anlz_ext_with_cues(usb_path: &str, cues: &[StudioCuePoint]) -> Vec<u8> {
     let ppth = build_ppth_tag(usb_path);
-    let mut sections = vec![ppth];
-    if !filter_valid_hot_cues(cues).is_empty() {
-        sections.push(build_pco2_hotcue_tag(cues));
-    }
+    let pcob_hot = build_pcob_tag(cues, 1);
+    let pcob_mem = build_pcob_tag(&[], 0);
+    let pco2_hot = build_pco2_tag(cues, 1);
+    let pco2_mem = build_pco2_tag(&[], 0);
+    let sections = vec![ppth, pcob_hot, pcob_mem, pco2_hot, pco2_mem];
     wrap_pmai_sections(&sections)
 }
 
@@ -534,5 +574,37 @@ mod tests {
         assert_eq!(grid[1].beat_number, 2);
         assert_eq!(grid[4].beat_number, 1);
         assert!((grid[4].position_sec - (4.0 * 60.0 / 128.0)).abs() < 0.002);
+
+        // Verify strict section layout & header invariants expected by Rekordbox 7
+        fn collect_tags(bytes: &[u8]) -> Vec<([u8; 4], usize, usize)> {
+            let hlen = u32::from_be_bytes(bytes[4..8].try_into().unwrap()) as usize;
+            let mut off = hlen;
+            let mut tags = Vec::new();
+            while off + 12 <= bytes.len() {
+                let tag: [u8; 4] = bytes[off..off + 4].try_into().unwrap();
+                let slen = u32::from_be_bytes(bytes[off + 8..off + 12].try_into().unwrap()) as usize;
+                tags.push((tag, off, slen));
+                off += slen;
+            }
+            tags
+        }
+
+        let dat_tags = collect_tags(&dat);
+        let dat_names: Vec<&[u8; 4]> = dat_tags.iter().map(|t| &t.0).collect();
+        assert_eq!(dat_names, vec![b"PPTH", b"PVBR", b"PQTZ", b"PWAV", b"PWV2", b"PCOB", b"PCOB"]);
+        // PCOB memory_count = -1 (0xffffffff)
+        let pcob_hot_off = dat_tags[5].1;
+        assert_eq!(&dat[pcob_hot_off + 20..pcob_hot_off + 24], &0xffff_ffffu32.to_be_bytes());
+        assert_eq!(&dat[pcob_hot_off + 12..pcob_hot_off + 16], &1u32.to_be_bytes());
+        let pcob_mem_off = dat_tags[6].1;
+        assert_eq!(&dat[pcob_mem_off + 12..pcob_mem_off + 16], &0u32.to_be_bytes());
+
+        let ext_tags = collect_tags(&ext);
+        let ext_names: Vec<&[u8; 4]> = ext_tags.iter().map(|t| &t.0).collect();
+        assert_eq!(ext_names, vec![b"PPTH", b"PCOB", b"PCOB", b"PCO2", b"PCO2"]);
+        let pco2_off = ext_tags[3].1;
+        // First PCP2 entry must have header_len == 16 (0x10), not 40
+        assert_eq!(&ext[pco2_off + 20..pco2_off + 24], b"PCP2");
+        assert_eq!(u32::from_be_bytes(ext[pco2_off + 24..pco2_off + 28].try_into().unwrap()), 16);
     }
 }

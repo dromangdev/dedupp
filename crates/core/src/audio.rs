@@ -877,7 +877,7 @@ fn estimate_bpm_from_chunks(chunks: &[BandBucket], chunk_hz: f64) -> Option<f64>
         prev = e;
     }
 
-    let mut best_bpm = 0.0f64;
+    let mut best_lag = 0usize;
     let mut best_score = 0.0f64;
     let mut bpm = 78.0f64;
     while bpm <= 165.0 {
@@ -889,18 +889,20 @@ fn estimate_bpm_from_chunks(chunks: &[BandBucket], chunk_hz: f64) -> Option<f64>
             for i in 0..count {
                 sum += onset[i] * onset[i + lag];
             }
+            let exact_bpm = (60.0 * chunk_hz) / lag as f64;
             // Slight perceptual prior favoring DJ 110..145 BPM over half/double tempo ambiguity
-            let prior = if (105.0..=148.0).contains(&bpm) { 1.06 } else { 1.0 };
+            let prior = if (105.0..=148.0).contains(&exact_bpm) { 1.06 } else { 1.0 };
             let score = (sum / count as f64) * prior;
             if score > best_score {
                 best_score = score;
-                best_bpm = bpm;
+                best_lag = lag;
             }
         }
         bpm += 0.5;
     }
 
-    if best_bpm > 0.0 && best_score > 1e-6 {
+    if best_lag > 0 && best_score > 1e-6 {
+        let best_bpm = (60.0 * chunk_hz) / best_lag as f64;
         Some((best_bpm * 10.0).round() / 10.0)
     } else {
         None

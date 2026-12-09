@@ -1,6 +1,6 @@
 [package]
 name = "dedupp-gui"
-version = "0.6.1"
+version = "0.6.2"
 description = "Dedupp Desktop GUI"
 authors = ["Dedupp Team"]
 license = "MIT"

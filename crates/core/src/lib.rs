@@ -16,7 +16,8 @@ pub use acoustic::{
 pub use audio::{AudioFormatTier, AudioMetadata};
 pub use auto_cues::{
     generate_auto_cues_for_file, generate_auto_cues_for_file_with_beatgrid, is_ai_cue_name,
-    AutoCueAnalysisResult,
+    preanalyze_beatgrids_batch, preanalyze_track_beatgrid, AutoCueAnalysisResult,
+    PreanalyzeGridInput, PreanalyzeGridResult,
 };
 pub use decision::{DecisionEngine, DedupeCriterion, DedupeDecision, DiscardItem, UiLang};
 pub use matching::{group_duplicates, DuplicateGroup};

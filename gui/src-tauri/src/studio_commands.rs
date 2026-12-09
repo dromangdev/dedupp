@@ -11,7 +11,8 @@ use dedupp_core::audio::{
     compute_waveform_data, preview_waveform_bins, read_extended_audio_tags, WaveformData,
 };
 use dedupp_core::auto_cues::{
-    generate_auto_cues_batch, generate_auto_cues_for_file_with_beatgrid, BatchAutoCueInput,
+    generate_auto_cues_batch, generate_auto_cues_for_file_with_beatgrid,
+    preanalyze_beatgrids_batch, BatchAutoCueInput, PreanalyzeGridInput, PreanalyzeGridResult,
     TrackAutoCuesResult,
 };
 use dedupp_core::player::{
@@ -815,4 +816,49 @@ pub async fn generate_playlist_ai_cues_cmd(
     })
     .await
     .map_err(|e| format!("Error analizando setlist con IA: {e}"))?
+}
+
+/// Pre-analyzes BeatGrid and BPM in parallel for tracks without generating Hot Cues.
+#[tauri::command]
+pub async fn preanalyze_studio_tracks_cmd(
+    app: tauri::AppHandle,
+    tracks: Vec<StudioTrack>,
+    usb_root: Option<String>,
+    emit_progress: Option<bool>,
+    state: State<'_, StudioState>,
+) -> Result<Vec<PreanalyzeGridResult>, String> {
+    let emit_prog = emit_progress.unwrap_or(false);
+    if emit_prog {
+        state.operation_cancel.store(false, Ordering::SeqCst);
+    }
+    let cancel = Arc::clone(&state.operation_cancel);
+    let batch: Vec<PreanalyzeGridInput> = tracks
+        .into_iter()
+        .map(|tr| PreanalyzeGridInput {
+            abs_path: resolve_track_abs_path(tr.local_path, usb_root.clone(), tr.usb_relative_path),
+            track_id: tr.id,
+            title: tr.title,
+            duration_sec: tr.duration_sec,
+            bpm: tr.bpm,
+            beat_grid: tr.beat_grid,
+        })
+        .collect();
+
+    tauri::async_runtime::spawn_blocking(move || {
+        preanalyze_beatgrids_batch(&batch, emit_prog.then_some(cancel.as_ref()), |current, total, title| {
+            if emit_prog {
+                let _ = app.emit(
+                    "studio-export-progress",
+                    StudioExportProgress {
+                        phase: "preanalyze-grid".to_string(),
+                        current,
+                        total,
+                        message: format!("Analizando BeatGrid PCM: {title}"),
+                    },
+                );
+            }
+        })
+    })
+    .await
+    .map_err(|e| format!("Error pre-analizando BeatGrid: {e}"))?
 }

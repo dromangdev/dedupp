@@ -58,6 +58,30 @@ pub struct TrackAutoCuesResult {
     pub beat_grid_source: Option<String>,
 }
 
+/// Input track descriptor for parallel BeatGrid pre-analysis (without generating cues).
+#[derive(Debug, Clone)]
+pub struct PreanalyzeGridInput {
+    pub track_id: String,
+    pub title: String,
+    pub abs_path: Option<PathBuf>,
+    pub duration_sec: u32,
+    pub bpm: f64,
+    pub beat_grid: Vec<BeatGridMarker>,
+}
+
+/// Output of BeatGrid pre-analysis for one track (`detected_bpm`, `beat_grid`, and source `"dj"`/`"ia"`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreanalyzeGridResult {
+    pub track_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detected_bpm: Option<f64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub beat_grid: Vec<BeatGridMarker>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub beat_grid_source: Option<String>,
+}
+
 /// Formats a pad letter (`A`..`H`) with the user-configured suffix (default `"IA"`).
 pub fn format_auto_cue_label(letter: &str, suffix: Option<&str>) -> String {
     let resolved = suffix.unwrap_or("IA").trim();
@@ -308,6 +332,117 @@ where
                     detected_bpm: None,
                     beat_grid: item.beat_grid.clone(),
                     beat_grid_source: (!item.beat_grid.is_empty()).then(|| "dj".to_string()),
+                }
+            };
+
+            let cur = done.fetch_add(1, Ordering::Relaxed) + 1;
+            on_progress(cur, total, &item.title);
+            Some(res)
+        })
+        .collect();
+
+    if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+        return Err("Operación cancelada por el usuario.".to_string());
+    }
+
+    Ok(results.into_iter().flatten().collect())
+}
+
+/// Pre-analyzes a single audio file's exact PCM BeatGrid and BPM (reusing any existing DJ BeatGrid).
+pub fn preanalyze_track_beatgrid(
+    path: &Path,
+    dur_hint_sec: Option<f64>,
+    bpm_hint: Option<f64>,
+    user_beat_grid: Option<&[BeatGridMarker]>,
+) -> (Option<f64>, Vec<BeatGridMarker>, Option<String>) {
+    let need_tags = dur_hint_sec.is_none_or(|d| d <= 4.0)
+        || bpm_hint.is_none_or(|b| b <= 0.0)
+        || user_beat_grid.is_none_or(|g| g.is_empty());
+    let tags = if need_tags {
+        Some(read_extended_audio_tags(path, false))
+    } else {
+        None
+    };
+
+    let dur_sec = dur_hint_sec
+        .filter(|&d| d > 4.0)
+        .or_else(|| tags.as_ref().map(|t| t.duration_sec as f64))
+        .unwrap_or(0.0);
+    if dur_sec <= 6.0 {
+        return (None, Vec::new(), None);
+    }
+
+    let eff_bpm = bpm_hint
+        .filter(|&b| b > 0.0)
+        .or_else(|| tags.as_ref().and_then(|t| t.bpm.filter(|&b| b > 0.0)));
+    let eff_grid = user_beat_grid
+        .filter(|g| !g.is_empty())
+        .or_else(|| {
+            tags.as_ref()
+                .and_then(|t| (!t.beat_grid.is_empty()).then_some(t.beat_grid.as_slice()))
+        });
+    let (eff_bpm, wide_bpm_search) = if eff_bpm.is_some() || eff_grid.is_some() {
+        (eff_bpm, false)
+    } else {
+        let wf = compute_waveform_data(path, preview_waveform_bins(dur_sec.round() as u32));
+        (wf.detected_bpm.filter(|b| (55.0..=210.0).contains(b)), true)
+    };
+
+    let grid = eff_grid
+        .and_then(|markers| build_grid_from_dj_markers(markers, dur_sec, eff_bpm))
+        .or_else(|| build_exact_pcm_beatgrid_with_mode(path, dur_sec, eff_bpm, wide_bpm_search));
+
+    let Some(ref g) = grid else {
+        return (eff_bpm, Vec::new(), None);
+    };
+    let detected_bpm = Some((6000.0 / g.beat_sec).round() / 100.0);
+    let exported = build_exported_beat_grid(g, eff_grid, &[]);
+    let source = Some(if g.from_dj_grid { "dj" } else { "ia" }.to_string());
+    (detected_bpm, exported, source)
+}
+
+/// Runs BeatGrid & BPM pre-analysis in parallel across a list of tracks without generating cues.
+pub fn preanalyze_beatgrids_batch<F>(
+    items: &[PreanalyzeGridInput],
+    cancel: Option<&AtomicBool>,
+    on_progress: F,
+) -> Result<Vec<PreanalyzeGridResult>, String>
+where
+    F: Fn(usize, usize, &str) + Sync + Send,
+{
+    let total = items.len();
+    let done = AtomicUsize::new(0);
+
+    let results: Vec<Option<PreanalyzeGridResult>> = items
+        .par_iter()
+        .map(|item| {
+            if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+                return None;
+            }
+            let res = if !item.beat_grid.is_empty() {
+                PreanalyzeGridResult {
+                    track_id: item.track_id.clone(),
+                    detected_bpm: (item.bpm > 0.0).then_some(item.bpm),
+                    beat_grid: item.beat_grid.clone(),
+                    beat_grid_source: Some("dj".to_string()),
+                }
+            } else if let Some(abs_path) = item.abs_path.as_deref() {
+                let dur_hint = (item.duration_sec > 0).then_some(item.duration_sec as f64);
+                let bpm_hint = (item.bpm > 0.0).then_some(item.bpm);
+                let (detected_bpm, beat_grid, beat_grid_source) =
+                    preanalyze_track_beatgrid(abs_path, dur_hint, bpm_hint, None);
+                PreanalyzeGridResult {
+                    track_id: item.track_id.clone(),
+                    detected_bpm,
+                    beat_grid,
+                    beat_grid_source,
+                }
+            } else {
+                PreanalyzeGridResult {
+                    track_id: item.track_id.clone(),
+                    detected_bpm: (item.bpm > 0.0).then_some(item.bpm),
+                    beat_grid: Vec::new(),
+                    beat_grid_source: None,
                 }
             };
 
@@ -1032,6 +1167,15 @@ fn build_exact_pcm_beatgrid(
     dur_sec: f64,
     bpm_hint: Option<f64>,
 ) -> Option<BeatGrid> {
+    build_exact_pcm_beatgrid_with_mode(path, dur_sec, bpm_hint, false)
+}
+
+fn build_exact_pcm_beatgrid_with_mode(
+    path: &Path,
+    dur_sec: f64,
+    bpm_hint: Option<f64>,
+    wide_search: bool,
+) -> Option<BeatGrid> {
     use symphonia::core::codecs::audio::AudioDecoderOptions;
     use symphonia::core::errors::Error as SymphoniaError;
     use symphonia::core::formats::probe::Hint;
@@ -1188,8 +1332,20 @@ fn build_exact_pcm_beatgrid(
         }
     }
 
-    // Candidate BPMs: exact `base_bpm`, rounded integer, plus ±0.15 BPM micro-sweep
-    let mut cand_bpms = Vec::with_capacity(64);
+    // Candidate BPMs: optional coarse ±2.5 BPM sweep when BPM was auto-estimated, plus ±0.16 BPM micro-sweep
+    let mut cand_bpms = Vec::with_capacity(80);
+    if wide_search {
+        for step in -10i32..=10i32 {
+            let b = ((base_bpm + step as f64 * 0.25) * 100.0).round() / 100.0;
+            if (55.0..=210.0).contains(&b) {
+                cand_bpms.push(b);
+            }
+        }
+        let rounded = base_bpm.round();
+        if (rounded - base_bpm).abs() <= 2.5 {
+            cand_bpms.push(rounded);
+        }
+    }
     cand_bpms.push(base_bpm);
     let rounded = base_bpm.round();
     if (rounded - base_bpm).abs() > 0.002 && (rounded - base_bpm).abs() <= 0.16 {
@@ -2401,5 +2557,47 @@ mod tests {
         );
         assert_eq!(res.beat_grid_source.as_deref(), Some("dj"));
         assert_eq!(res.beat_grid, dj_grid);
+    }
+
+    #[test]
+    fn test_preanalyze_beatgrids_batch_detects_pcm_grid_and_preserves_dj_grid() {
+        let wav_path = write_extended_multi_drop_track_wav("preanalyze");
+        let existing_dj = vec![BeatGridMarker {
+            position_sec: 0.120,
+            bpm: 125.0,
+            beat_number: 1,
+        }];
+        let res = preanalyze_beatgrids_batch(
+            &[
+                PreanalyzeGridInput {
+                    track_id: "pcm".into(),
+                    title: "PCM Track".into(),
+                    abs_path: Some(wav_path.clone()),
+                    duration_sec: 132,
+                    bpm: 0.0,
+                    beat_grid: Vec::new(),
+                },
+                PreanalyzeGridInput {
+                    track_id: "dj".into(),
+                    title: "DJ Grid Track".into(),
+                    abs_path: Some(wav_path.clone()),
+                    duration_sec: 132,
+                    bpm: 125.0,
+                    beat_grid: existing_dj.clone(),
+                },
+            ],
+            None,
+            |_, _, _| {},
+        )
+        .expect("preanalyze batch should succeed");
+        let _ = std::fs::remove_file(&wav_path);
+
+        assert_eq!(res.len(), 2);
+        assert_eq!(res[0].beat_grid_source.as_deref(), Some("ia"));
+        assert!(!res[0].beat_grid.is_empty());
+        assert!((res[0].detected_bpm.unwrap_or(0.0) - 125.0).abs() <= 0.6);
+
+        assert_eq!(res[1].beat_grid_source.as_deref(), Some("dj"));
+        assert_eq!(res[1].beat_grid, existing_dj);
     }
 }

@@ -659,19 +659,32 @@ where
                     let anlz_dir = compute_rekordbox_anlz_dir(&t.usb_path);
                     let mut anlz_cues = Vec::new();
                     let mut anlz_grid = Vec::new();
+                    let resolve_anlz_rel = |ap: &str, force_ext: Option<&str>| {
+                        let clean = ap
+                            .trim()
+                            .replace('\\', "/")
+                            .trim_start_matches('/')
+                            .trim_start_matches(".PIONEER/")
+                            .trim_start_matches("PIONEER/")
+                            .to_string();
+                        let rel = match force_ext {
+                            Some(ext) => {
+                                let base = clean.strip_suffix(".DAT").unwrap_or(&clean);
+                                format!("{base}{ext}")
+                            }
+                            None => clean,
+                        };
+                        usb_root.join("PIONEER").join(rel)
+                    };
                     let ext_cand = t
                         .analyze_path
                         .as_deref()
-                        .map(|ap| {
-                            let stripped = ap.trim_start_matches('/');
-                            let base = stripped.strip_suffix(".DAT").unwrap_or(stripped);
-                            usb_root.join("PIONEER").join(format!("{base}.EXT"))
-                        })
+                        .map(|ap| resolve_anlz_rel(ap, Some(".EXT")))
                         .unwrap_or_else(|| usb_root.join(format!("{anlz_dir}/ANLZ0000.EXT")));
                     let dat_cand = t
                         .analyze_path
                         .as_deref()
-                        .map(|ap| usb_root.join("PIONEER").join(ap.trim_start_matches('/')))
+                        .map(|ap| resolve_anlz_rel(ap, None))
                         .unwrap_or_else(|| usb_root.join(format!("{anlz_dir}/ANLZ0000.DAT")));
                     for cand in [&ext_cand, &dat_cand] {
                         if cand.is_file() {
@@ -2107,7 +2120,9 @@ fn write_exported_playlist_to_format(
                         let _ = fs::remove_file(&anlz_ext_abs);
                     }
                 }
-                let stripped = anlz_rel.trim_start_matches("PIONEER/");
+                // Rekordbox modify_device_relPath_to_absPath prepends <mount_root> directly
+                // (e.g. /Volumes/USB), so analyze_path in export.pdb must include /PIONEER/...
+                let clean_anlz = anlz_rel.trim_start_matches('/');
                 rb_tracks.push(RekordboxBuildTrack {
                     usb_path: rel.clone(),
                     title: tr.title.clone(),
@@ -2122,7 +2137,7 @@ fn write_exported_playlist_to_format(
                     file_size: Some(tr.file_size),
                     year: (tr.year > 0).then_some(tr.year),
                     comment: (!tr.comment.is_empty()).then(|| tr.comment.clone()),
-                    analyze_path: Some(format!("/{stripped}")),
+                    analyze_path: Some(format!("/{clean_anlz}")),
                 });
             }
 
@@ -2135,6 +2150,21 @@ fn write_exported_playlist_to_format(
                 build_rekordbox_pdb(effective_title, &rb_tracks, existing_pdb.as_ref(), strategy);
             if let Some(parent) = pdb_abs.parent() {
                 fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                // Remove stale Rekordbox 7 Device Library Plus SQLite caches so RB7
+                // re-imports the freshly written export.pdb instead of serving old data.
+                for stale in [
+                    "exportLibrary.db",
+                    "exportLibrary.db-wal",
+                    "exportLibrary.db-shm",
+                    "exportSyncCore.db",
+                    "exportSyncCore.db-wal",
+                    "exportSyncCore.db-shm",
+                ] {
+                    let p = parent.join(stale);
+                    if p.exists() {
+                        let _ = fs::remove_file(p);
+                    }
+                }
             }
             fs::write(&pdb_abs, &out_bytes).map_err(|e| e.to_string())?;
             push_written(pdb_rel.to_string());

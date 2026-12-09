@@ -444,6 +444,14 @@
                 <button type="button" class="vfd-btn vfd-zoom-btn" data-wave-zoom="16" aria-pressed="false">16×</button>
                 <button type="button" class="vfd-btn vfd-zoom-btn" data-wave-zoom="32" aria-pressed="false">32×</button>
               </div>
+              <div class="vfd-grid-edit-group" id="vfd-grid-edit-group" role="group" aria-label="Ajuste manual de BeatGrid" data-i18n-aria="deck.grid_edit_aria">
+                <span class="vfd-zoom-tag">GRID</span>
+                <button type="button" id="vfd-grid-nudge-back" class="vfd-btn vfd-zoom-btn" title="Desplazar BeatGrid -10 ms (Shift: -1 ms)" data-i18n-title="deck.grid_back_title">◀</button>
+                <button type="button" id="vfd-grid-set-bar1" class="vfd-btn vfd-zoom-btn" title="Fijar compás 1.1 en el cursor actual" data-i18n-title="deck.grid_set1_title">1.1</button>
+                <button type="button" id="vfd-grid-nudge-fwd" class="vfd-btn vfd-zoom-btn" title="Desplazar BeatGrid +10 ms (Shift: +1 ms)" data-i18n-title="deck.grid_fwd_title">▶</button>
+                <button type="button" id="vfd-grid-half" class="vfd-btn vfd-zoom-btn" title="Dividir BPM del BeatGrid ÷2" data-i18n-title="deck.grid_half_title">÷2</button>
+                <button type="button" id="vfd-grid-double" class="vfd-btn vfd-zoom-btn" title="Multiplicar BPM del BeatGrid ×2" data-i18n-title="deck.grid_double_title">×2</button>
+              </div>
             </div>
           </div>
 
@@ -456,8 +464,8 @@
             <input type="range" id="vfd-pitch-slider" min="-10" max="10" step="0.1" value="0" aria-label="Ajuste de Pitch %" data-i18n-aria="deck.pitch_aria" />
             <div class="vfd-vol-row">
               <label for="vfd-volume-slider">VOL</label>
-              <input type="range" id="vfd-volume-slider" min="0" max="100" step="1" value="90" aria-label="Volumen de preescucha %" data-i18n-aria="deck.vol_aria" />
-              <span id="vfd-volume-val">90%</span>
+              <input type="range" id="vfd-volume-slider" min="0" max="100" step="1" value="75" aria-label="Volumen de preescucha %" data-i18n-aria="deck.vol_aria" />
+              <span id="vfd-volume-val">75%</span>
             </div>
             <div class="vfd-dsp-strip" title="Doble clic en cualquier deslizador para restablecer" data-i18n-title="deck.dsp_title">
               <label class="vfd-dsp-col">
@@ -612,6 +620,9 @@
               </button>
               <button type="button" id="studio-btn-harmonic-sort" class="mac-btn" title="Ordenar por rueda Camelot + BPM compatible" data-i18n-title="studio.sort_harmonic_title">
                 <span class="btn-txt">Orden Armónico</span>
+              </button>
+              <button type="button" id="studio-btn-analyze-grid" class="mac-btn" title="Pre-analizar BPM y BeatGrid PCM exacto de todas las pistas sin sobrescribir grids DJ existentes">
+                <span class="btn-txt">Analizar Grid</span>
               </button>
               <button type="button" id="studio-btn-ai-cues" class="mac-btn mac-btn-ai" title="Generar Auto CUE IA (A–H) para TODAS las canciones de la playlist actual conservando tus cues manuales">
                 <span class="btn-txt-pre">Auto</span>
@@ -1056,7 +1067,7 @@
             <h4>🚀 Actualizaciones de la Aplicación</h4>
             <div class="update-meta-row">
               <span class="setting-title-label" id="setting-current-version-label">Versión instalada:</span>
-              <code id="setting-current-version" class="update-version-pill">v0.6.1</code>
+              <code id="setting-current-version" class="update-version-pill">v0.6.2</code>
             </div>
             <div class="setting-item">
               <label class="switch-wrap" for="setting-auto-update-check">

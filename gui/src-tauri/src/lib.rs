@@ -25,7 +25,8 @@ use studio_commands::{
     get_track_preview_data_cmd, import_studio_playlist_cmd, inspect_local_audio_files_cmd,
     pick_audio_files_cmd, pick_playlist_file_cmd, pick_usb_directory_cmd, player_get_status_cmd,
     player_list_outputs_cmd, player_load_track_cmd, player_seek_cmd, player_set_output_device_cmd,
-    player_set_params_cmd, player_set_playing_cmd, scan_usb_studio_cmd, StudioState,
+    player_set_params_cmd, player_set_playing_cmd, preanalyze_studio_tracks_cmd,
+    scan_usb_studio_cmd, StudioState,
 };
 use preflight_commands::{
     cancel_preflight_cmd, clean_usb_junk_cmd, convert_preflight_tracks_cmd,
@@ -886,6 +887,7 @@ pub fn run() {
             get_track_preview_data_cmd,
             generate_track_ai_cues_cmd,
             generate_playlist_ai_cues_cmd,
+            preanalyze_studio_tracks_cmd,
             export_standalone_playlist_cmd,
             check_studio_running_apps_cmd,
             updater::get_app_version_cmd,

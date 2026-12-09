@@ -1217,21 +1217,28 @@ fn split_artist_title_dash(raw: &str) -> Option<(String, String)> {
 }
 
 fn resolve_usbanlz_exists(db_root: &Path, analyze_path: &str) -> bool {
-    let clean = analyze_path
+    let raw_clean = analyze_path
         .trim()
         .replace('\\', "/")
         .trim_start_matches('/')
         .to_string();
-    if clean.is_empty() {
+    if raw_clean.is_empty() {
         return false;
     }
-    let p = db_root.join(&clean);
-    if p.is_file() {
-        return true;
+    let clean = raw_clean
+        .trim_start_matches(".PIONEER/")
+        .trim_start_matches("PIONEER/")
+        .to_string();
+    for rel in [&clean, &raw_clean] {
+        if db_root.join(rel).is_file() {
+            return true;
+        }
+        let alt_dat = rel.replace(".EXT", ".DAT").replace(".ext", ".DAT");
+        if db_root.join(&alt_dat).is_file() {
+            return true;
+        }
     }
-    // Some DeviceSQL exports point to .DAT while .EXT or uppercase PIONEER exists
-    let alt_dat = clean.replace(".EXT", ".DAT").replace(".ext", ".DAT");
-    db_root.join(&alt_dat).is_file()
+    false
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

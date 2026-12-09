@@ -399,8 +399,8 @@ fn build_track_row(
     let strings: [&str; 21] = [
         "",               // 0 isrc
         "",               // 1 unknown1
-        "",               // 2 unknown2
-        "",               // 3 unknown3
+        "2",              // 2 unknown2
+        "2",              // 3 unknown3
         "",               // 4 unknown4
         "",               // 5 message
         "ON",             // 6 kuvo_public
@@ -424,8 +424,15 @@ fn build_track_row(
     let mut offsets = [0u16; 21];
     let base_header_len = 0x88usize;
     for (idx, s) in strings.iter().enumerate() {
-        offsets[idx] = (base_header_len + string_blob.len()) as u16;
-        string_blob.extend_from_slice(&encode_device_sql_string(s));
+        let enc = encode_device_sql_string(s);
+        let mut abs_pos = base_header_len + string_blob.len();
+        if !enc.is_empty() && (enc[0] & 1 == 0) && abs_pos % 4 != 0 {
+            let pad = 4 - (abs_pos % 4);
+            string_blob.extend(std::iter::repeat(0u8).take(pad));
+            abs_pos += pad;
+        }
+        offsets[idx] = abs_pos as u16;
+        string_blob.extend_from_slice(&enc);
     }
 
     let ext = filename.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
@@ -441,10 +448,12 @@ fn build_track_row(
     let mut row = vec![0u8; base_header_len];
     row[0x00..0x02].copy_from_slice(&0x0024u16.to_le_bytes());
     row[0x02..0x04].copy_from_slice(&index_shift.to_le_bytes());
-    row[0x04..0x08].copy_from_slice(&0x0c07_0000u32.to_le_bytes()); // bitmask
+    row[0x04..0x08].copy_from_slice(&0x000c_0700u32.to_le_bytes()); // bitmask
     row[0x08..0x0c].copy_from_slice(&(sample_rate.max(44100)).to_le_bytes());
     row[0x0c..0x10].copy_from_slice(&0u32.to_le_bytes()); // composer_id
     row[0x10..0x14].copy_from_slice(&file_size.to_le_bytes());
+    row[0x14..0x18].copy_from_slice(&(0x0010_0000u32 + id).to_le_bytes()); // unique non-zero u6
+    row[0x18..0x1c].copy_from_slice(&0x03dd_ae49u32.to_le_bytes()); // u7
     row[0x1c..0x20].copy_from_slice(&0u32.to_le_bytes()); // artwork_id
     row[0x20..0x24].copy_from_slice(&key_id.to_le_bytes());
     row[0x24..0x28].copy_from_slice(&0u32.to_le_bytes()); // original_artist_id
@@ -462,9 +471,11 @@ fn build_track_row(
     row[0x50..0x52].copy_from_slice(&year.to_le_bytes());
     row[0x52..0x54].copy_from_slice(&16u16.to_le_bytes()); // sample_depth
     row[0x54..0x56].copy_from_slice(&duration_sec.to_le_bytes());
-    row[0x56..0x58].copy_from_slice(&file_type.to_le_bytes());
+    row[0x56..0x58].copy_from_slice(&0x0029u16.to_le_bytes()); // unknown8 (standard RB Track row value)
     row[0x58] = 0; // color_id
     row[0x59] = 0; // rating
+    row[0x5a..0x5c].copy_from_slice(&file_type.to_le_bytes()); // file_type
+    row[0x5c..0x5e].copy_from_slice(&3u16.to_le_bytes());
     for (i, off) in offsets.iter().enumerate() {
         let p = 0x5e + 2 * i;
         row[p..p + 2].copy_from_slice(&off.to_le_bytes());
@@ -477,14 +488,200 @@ fn build_track_row(
     row
 }
 
-fn write_page_header(
+fn build_color_row(id: u16, name: &str) -> Vec<u8> {
+    let encoded = encode_device_sql_string(name);
+    let mut row = Vec::with_capacity(align4(8 + encoded.len()));
+    push_u32le(&mut row, 0);
+    row.push(id as u8);
+    push_u16le(&mut row, id);
+    row.push(0);
+    row.extend_from_slice(&encoded);
+    while row.len() % 4 != 0 {
+        row.push(0);
+    }
+    row
+}
+
+fn build_column_row(id: u16, code: u16, name: &str) -> Vec<u8> {
+    let wrapped = format!("\u{fffa}{name}\u{fffb}");
+    let encoded = encode_device_sql_string(&wrapped);
+    let mut row = Vec::with_capacity(align4(4 + encoded.len()));
+    push_u16le(&mut row, id);
+    push_u16le(&mut row, code);
+    row.extend_from_slice(&encoded);
+    while row.len() % 4 != 0 {
+        row.push(0);
+    }
+    row
+}
+
+fn build_pair_row(a: u32, b: u32) -> Vec<u8> {
+    let mut row = Vec::with_capacity(8);
+    push_u32le(&mut row, a);
+    push_u32le(&mut row, b);
+    row
+}
+
+fn build_default_colors_rows() -> Vec<Vec<u8>> {
+    const COLORS: [(u16, &str); 8] = [
+        (1, "Pink"),
+        (2, "Red"),
+        (3, "Orange"),
+        (4, "Yellow"),
+        (5, "Green"),
+        (6, "Aqua"),
+        (7, "Blue"),
+        (8, "Purple"),
+    ];
+    COLORS.iter().map(|&(id, name)| build_color_row(id, name)).collect()
+}
+
+fn build_default_columns_rows() -> Vec<Vec<u8>> {
+    const COLS: [(u16, u16, &str); 27] = [
+        (1, 0x80, "GENRE"),
+        (2, 0x81, "ARTIST"),
+        (3, 0x82, "ALBUM"),
+        (4, 0x83, "TRACK"),
+        (5, 0x85, "BPM"),
+        (6, 0x86, "RATING"),
+        (7, 0x87, "YEAR"),
+        (8, 0x88, "REMIXER"),
+        (9, 0x89, "LABEL"),
+        (10, 0x8a, "ORIGINAL ARTIST"),
+        (11, 0x8b, "KEY"),
+        (12, 0x8d, "CUE"),
+        (13, 0x8e, "COLOR"),
+        (14, 0x92, "TIME"),
+        (15, 0x93, "BITRATE"),
+        (16, 0x94, "FILE NAME"),
+        (17, 0x84, "PLAYLIST"),
+        (18, 0x98, "HOT CUE BANK"),
+        (19, 0x95, "HISTORY"),
+        (20, 0x91, "SEARCH"),
+        (21, 0x96, "COMMENTS"),
+        (22, 0x8c, "DATE ADDED"),
+        (23, 0x97, "DJ PLAY COUNT"),
+        (24, 0x90, "FOLDER"),
+        (25, 0xa1, "DEFAULT"),
+        (26, 0xa2, "ALPHABET"),
+        (27, 0xaa, "MATCHING"),
+    ];
+    COLS.iter()
+        .map(|&(id, code, name)| build_column_row(id, code, name))
+        .collect()
+}
+
+fn build_default_u17_rows() -> Vec<Vec<u8>> {
+    const ITEMS: [(u32, u32); 22] = [
+        (65537, 355),
+        (393221, 261),
+        (458758, 355),
+        (524295, 355),
+        (589832, 355),
+        (655369, 355),
+        (720906, 355),
+        (983053, 355),
+        (1245198, 260),
+        (1310735, 262),
+        (1376272, 355),
+        (1507346, 355),
+        (131074, 65538),
+        (196611, 131075),
+        (262148, 196609),
+        (786443, 262243),
+        (327697, 327779),
+        (1441811, 393315),
+        (1179668, 458851),
+        (1703963, 524899),
+        (1114136, 589923),
+        (1769494, 655459),
+    ];
+    ITEMS.iter().map(|&(a, b)| build_pair_row(a, b)).collect()
+}
+
+fn build_default_u18_rows() -> Vec<Vec<u8>> {
+    const ITEMS: [(u32, u32); 17] = [
+        (393217, 1),
+        (458773, 1),
+        (524302, 1),
+        (589832, 1),
+        (655369, 1),
+        (720906, 1),
+        (851983, 1),
+        (983053, 1),
+        (1048599, 1),
+        (1114134, 1),
+        (25, 256),
+        (65562, 512),
+        (131074, 768),
+        (196611, 1024),
+        (262149, 1280),
+        (327686, 1536),
+        (786443, 1792),
+    ];
+    ITEMS.iter().map(|&(a, b)| build_pair_row(a, b)).collect()
+}
+
+fn build_default_history_rows() -> Vec<Vec<u8>> {
+    let mut row = vec![0u8; 40];
+    row[0..2].copy_from_slice(&0x0280u16.to_le_bytes());
+    let d = encode_device_sql_string("2025-01-01");
+    row[12..12 + d.len()].copy_from_slice(&d);
+    row[23] = 25; // offset to "1000" string
+    row[24] = 30; // offset to trailing empty DeviceSQL string
+    let idx = encode_device_sql_string("1000");
+    row[25..25 + idx.len()].copy_from_slice(&idx);
+    row[30] = 0x03; // empty DeviceSQL string
+    vec![row]
+}
+
+#[inline]
+fn row_group_dir_bytes(num_rows: usize) -> usize {
+    if num_rows == 0 {
+        0
+    } else {
+        let full_groups = (num_rows - 1) / 16;
+        let last_count = ((num_rows - 1) % 16) + 1;
+        full_groups * ROW_GROUP_SIZE + (4 + 2 * last_count)
+    }
+}
+
+fn build_index_page(
+    page_index: u32,
+    table_type: u32,
+    next_page: u32,
+    first_data_page: Option<u32>,
+) -> Vec<u8> {
+    let mut page = vec![0u8; PAGE_SIZE];
+    page[0x04..0x08].copy_from_slice(&page_index.to_le_bytes());
+    page[0x08..0x0c].copy_from_slice(&table_type.to_le_bytes());
+    page[0x0c..0x10].copy_from_slice(&next_page.to_le_bytes());
+    page[0x10..0x14].copy_from_slice(&1u32.to_le_bytes());
+    page[0x1b] = 0x64;
+    page[0x20..0x22].copy_from_slice(&0x1fffu16.to_le_bytes());
+    page[0x22..0x24].copy_from_slice(&0x1fffu16.to_le_bytes());
+    page[0x24..0x26].copy_from_slice(&1004u16.to_le_bytes());
+
+    // Exact DeviceSQL 0x64 strange-page index table slots
+    page[0x28..0x2c].copy_from_slice(&page_index.to_le_bytes());
+    page[0x2c..0x30].copy_from_slice(&first_data_page.unwrap_or(0x03ff_ffff).to_le_bytes());
+    page[0x30..0x34].copy_from_slice(&0x03ff_ffffu32.to_le_bytes());
+    page[0x34..0x38].copy_from_slice(&0u32.to_le_bytes());
+    page[0x38..0x3c].copy_from_slice(&0x1fff_0000u32.to_le_bytes());
+    for slot in 0..1004usize {
+        let off = 0x3c + slot * 4;
+        page[off..off + 4].copy_from_slice(&0x1fff_fff8u32.to_le_bytes());
+    }
+    page
+}
+
+fn write_data_page_header(
     page: &mut [u8],
     page_index: u32,
     table_type: u32,
     next_page: u32,
     sequence: u32,
     num_rows: usize,
-    page_flags: u8,
     free_size: u16,
     used_size: u16,
 ) {
@@ -494,39 +691,25 @@ fn write_page_header(
     page[0x0c..0x10].copy_from_slice(&next_page.to_le_bytes());
     page[0x10..0x14].copy_from_slice(&sequence.to_le_bytes());
     page[0x14..0x18].copy_from_slice(&0u32.to_le_bytes());
-    page[0x18] = (num_rows & 0xff) as u8;
-    page[0x19] = ((num_rows >> 8) & 1) as u8;
-    page[0x1a] = 0;
-    page[0x1b] = page_flags;
+    let packed_rows = (((num_rows as u32) & 0x7ff) << 13) | ((num_rows as u32) & 0x1fff);
+    page[0x18..0x1c].copy_from_slice(&(packed_rows | (0x24u32 << 24)).to_le_bytes());
     page[0x1c..0x1e].copy_from_slice(&free_size.to_le_bytes());
     page[0x1e..0x20].copy_from_slice(&used_size.to_le_bytes());
-    page[0x20..0x22].copy_from_slice(&0u16.to_le_bytes());
-    page[0x22..0x24].copy_from_slice(&(num_rows as u16).to_le_bytes());
+    page[0x20..0x22].copy_from_slice(&(num_rows as u16).to_le_bytes());
+    page[0x22..0x24].copy_from_slice(&0u16.to_le_bytes());
     page[0x24..0x26].copy_from_slice(&0u16.to_le_bytes());
     page[0x26..0x28].copy_from_slice(&0u16.to_le_bytes());
 }
 
-fn pack_table_pages(table_type: u32, rows: &[Vec<u8>], next_page_index: &mut u32) -> (u32, u32, Vec<Vec<u8>>) {
+/// Packs table pages matching Pioneer DeviceSQL (`empty_candidate` blank page for empty tables).
+fn pack_table_pages(
+    table_type: u32,
+    rows: &[Vec<u8>],
+    next_page_index: &mut u32,
+) -> (u32, u32, Option<u32>, Vec<Vec<u8>>) {
     let mut pages = Vec::new();
     let index_page_idx = *next_page_index;
     *next_page_index += 1;
-
-    if rows.is_empty() {
-        let mut idx_page = vec![0u8; PAGE_SIZE];
-        write_page_header(
-            &mut idx_page,
-            index_page_idx,
-            table_type,
-            index_page_idx + 1,
-            1,
-            0,
-            0x64,
-            (PAGE_SIZE - PAGE_HEADER_SIZE) as u16,
-            0,
-        );
-        pages.push(idx_page);
-        return (index_page_idx, index_page_idx, pages);
-    }
 
     // Group rows into data pages (skipping any malformed row that exceeds a single page)
     let max_single_row_bytes = PAGE_SIZE - PAGE_HEADER_SIZE - ROW_GROUP_SIZE;
@@ -540,8 +723,7 @@ fn pack_table_pages(table_type: u32, rows: &[Vec<u8>], next_page_index: &mut u32
             continue;
         }
         let candidate_count = cur_chunk.len() + 1;
-        let num_groups = (candidate_count - 1) / 16 + 1;
-        let dir_bytes = num_groups * ROW_GROUP_SIZE;
+        let dir_bytes = row_group_dir_bytes(candidate_count);
         let need_new = !cur_chunk.is_empty()
             && (candidate_count > 511
                 || PAGE_HEADER_SIZE + cur_heap + row_len + dir_bytes > PAGE_SIZE);
@@ -558,51 +740,34 @@ fn pack_table_pages(table_type: u32, rows: &[Vec<u8>], next_page_index: &mut u32
     }
 
     if data_chunks.is_empty() {
-        let mut idx_page = vec![0u8; PAGE_SIZE];
-        write_page_header(
-            &mut idx_page,
-            index_page_idx,
-            table_type,
-            index_page_idx + 1,
-            1,
-            0,
-            0x64,
-            (PAGE_SIZE - PAGE_HEADER_SIZE) as u16,
-            0,
-        );
-        pages.push(idx_page);
-        return (index_page_idx, index_page_idx, pages);
+        let blank_idx = *next_page_index;
+        *next_page_index += 1;
+        pages.push(build_index_page(index_page_idx, table_type, blank_idx, None));
+        pages.push(vec![0u8; PAGE_SIZE]);
+        return (index_page_idx, index_page_idx, Some(blank_idx), pages);
     }
 
     let first_data_page = *next_page_index;
     let last_data_page = first_data_page + (data_chunks.len() as u32) - 1;
     *next_page_index += data_chunks.len() as u32;
 
-    let mut idx_page = vec![0u8; PAGE_SIZE];
-    write_page_header(
-        &mut idx_page,
+    pages.push(build_index_page(
         index_page_idx,
         table_type,
         first_data_page,
-        1,
-        0,
-        0x64,
-        (PAGE_SIZE - PAGE_HEADER_SIZE) as u16,
-        0,
-    );
-    pages.push(idx_page);
+        Some(first_data_page),
+    ));
 
     for (chunk_idx, chunk) in data_chunks.into_iter().enumerate() {
         let page_idx = first_data_page + chunk_idx as u32;
         let next_p = if page_idx == last_data_page {
-            last_data_page + 1
+            0
         } else {
             page_idx + 1
         };
         let mut page = vec![0u8; PAGE_SIZE];
         let num_rows = chunk.len();
-        let num_groups = (num_rows - 1) / 16 + 1;
-        let dir_bytes = num_groups * ROW_GROUP_SIZE;
+        let dir_bytes = row_group_dir_bytes(num_rows);
         let mut heap_end = PAGE_HEADER_SIZE;
 
         for (i, (rel_off, row_bytes)) in chunk.iter().enumerate() {
@@ -623,21 +788,20 @@ fn pack_table_pages(table_type: u32, rows: &[Vec<u8>], next_page_index: &mut u32
 
         let used_size = (heap_end - PAGE_HEADER_SIZE) as u16;
         let free_size = (PAGE_SIZE.saturating_sub(heap_end + dir_bytes)) as u16;
-        write_page_header(
+        write_data_page_header(
             &mut page,
             page_idx,
             table_type,
             next_p,
             (chunk_idx + 2) as u32,
             num_rows,
-            0x34,
             free_size,
             used_size,
         );
         pages.push(page);
     }
 
-    (index_page_idx, last_data_page, pages)
+    (index_page_idx, last_data_page, None, pages)
 }
 
 /// Builds a complete standalone Rekordbox `export.pdb` file from the given playlist and
@@ -722,7 +886,7 @@ pub fn build_rekordbox_pdb(
             if t.comment.is_some() {
                 slot.comment = t.comment.clone();
             }
-            if slot.analyze_path.is_none() && t.analyze_path.is_some() {
+            if t.analyze_path.is_some() {
                 slot.analyze_path = t.analyze_path.clone();
             }
             existing_id
@@ -816,11 +980,23 @@ pub fn build_rekordbox_pdb(
             .next()
             .unwrap_or("track.mp3")
             .to_string();
-        let analyze_rel = t.analyze_path.clone().unwrap_or_else(|| {
-            let dir = compute_rekordbox_anlz_dir(&t.usb_path);
-            let stripped = dir.trim_start_matches("PIONEER/");
-            format!("/{stripped}/ANLZ0000.DAT")
-        });
+        let analyze_rel = t
+            .analyze_path
+            .as_deref()
+            .map(|p| {
+                let clean = p.trim().replace('\\', "/");
+                if clean.starts_with("/USBANLZ/") || clean.starts_with("USBANLZ/") {
+                    format!("/PIONEER/{}", clean.trim_start_matches('/'))
+                } else if clean.starts_with('/') {
+                    clean
+                } else {
+                    format!("/{clean}")
+                }
+            })
+            .unwrap_or_else(|| {
+                let dir = compute_rekordbox_anlz_dir(&t.usb_path);
+                format!("/{}/ANLZ0000.DAT", dir.trim_start_matches('/'))
+            });
 
         track_rows.push(build_track_row(
             *tid,
@@ -968,8 +1144,15 @@ pub fn build_rekordbox_pdb(
         TableType::History,
     ];
 
+    let color_rows = build_default_colors_rows();
+    let column_rows = build_default_columns_rows();
+    let u17_rows = build_default_u17_rows();
+    let u18_rows = build_default_u18_rows();
+    let history_rows = build_default_history_rows();
+
     let mut next_page_index: u32 = 1;
     let mut dir_entries: Vec<(u32, u32, u32, u32)> = Vec::with_capacity(table_order.len());
+    let mut table_page_ranges: Vec<(bool, usize)> = Vec::with_capacity(table_order.len());
     let mut all_pages: Vec<Vec<u8>> = Vec::new();
 
     for table in table_order {
@@ -979,14 +1162,38 @@ pub fn build_rekordbox_pdb(
             TableType::Artists => &artist_rows,
             TableType::Albums => &album_rows,
             TableType::Keys => &key_rows,
+            TableType::Colors => &color_rows,
             TableType::PlaylistTree => &tree_rows,
             TableType::PlaylistEntries => &entry_rows,
+            TableType::Columns => &column_rows,
+            TableType::Unknown17 => &u17_rows,
+            TableType::Unknown18 => &u18_rows,
+            TableType::History => &history_rows,
             _ => &[],
         };
-        let (first_page, last_page, mut pages) =
+        let (first_page, last_page, blank_opt, mut pages) =
             pack_table_pages(table as u32, rows, &mut next_page_index);
-        dir_entries.push((table as u32, 0, first_page, last_page));
         all_pages.append(&mut pages);
+        let last_idx = all_pages.len() - 1;
+        table_page_ranges.push((blank_opt.is_none(), last_idx));
+        dir_entries.push((table as u32, blank_opt.unwrap_or(0), first_page, last_page));
+    }
+
+    // Assign each non-empty table an empty_candidate beyond total_allocated_pages and update last_page.next_page
+    let mut next_unused_page = next_page_index;
+    let mut colors_empty = 0u32;
+    for ((_, empty_cand, _, _), (has_data, last_idx)) in
+        dir_entries.iter_mut().zip(table_page_ranges.iter())
+    {
+        if *has_data {
+            let cand = next_unused_page;
+            next_unused_page += 1;
+            *empty_cand = cand;
+            all_pages[*last_idx][0x0c..0x10].copy_from_slice(&cand.to_le_bytes());
+        }
+    }
+    if let Some((_, empty_cand, _, _)) = dir_entries.iter().find(|d| d.0 == TableType::Colors as u32) {
+        colors_empty = *empty_cand;
     }
 
     // Page 0: File Header
@@ -994,9 +1201,9 @@ pub fn build_rekordbox_pdb(
     header_page[0x00..0x04].copy_from_slice(&0u32.to_le_bytes());
     header_page[0x04..0x08].copy_from_slice(&(PAGE_SIZE as u32).to_le_bytes());
     header_page[0x08..0x0c].copy_from_slice(&(dir_entries.len() as u32).to_le_bytes());
-    header_page[0x0c..0x10].copy_from_slice(&next_page_index.to_le_bytes());
+    header_page[0x0c..0x10].copy_from_slice(&next_unused_page.to_le_bytes());
     header_page[0x10..0x14].copy_from_slice(&1u32.to_le_bytes());
-    header_page[0x14..0x18].copy_from_slice(&0u32.to_le_bytes());
+    header_page[0x14..0x18].copy_from_slice(&colors_empty.to_le_bytes());
     header_page[0x18..0x1c].copy_from_slice(&0u32.to_le_bytes());
 
     for (i, (tt, empty, first_p, last_p)) in dir_entries.into_iter().enumerate() {
@@ -1067,6 +1274,14 @@ mod tests {
         assert_eq!(parsed.tracks[0].artist, "Carlita");
         assert_eq!(parsed.tracks[0].bpm, Some(128.5));
         assert_eq!(parsed.tracks[0].musical_key.as_deref(), Some("8A"));
+        assert!(
+            parsed.tracks[0]
+                .analyze_path
+                .as_deref()
+                .is_some_and(|p| p.starts_with("/PIONEER/USBANLZ/")),
+            "analyze_path should include /PIONEER/USBANLZ/ prefix, got {:?}",
+            parsed.tracks[0].analyze_path
+        );
         assert_eq!(parsed.tracks[1].title, "Café del Mar");
         assert_eq!(parsed.tracks[1].artist, "Énergie");
         assert_eq!(parsed.playlists.len(), 1);
@@ -1101,5 +1316,61 @@ mod tests {
         assert_eq!(parsed2.tracks[0].bpm, Some(129.0));
         assert_eq!(parsed2.tracks[0].musical_key.as_deref(), Some("9A"));
         assert_eq!(parsed2.playlists.len(), 2);
+
+        // Verify valid DeviceSQL table chaining & Pioneer page invariants
+        let num_tables = u32::from_le_bytes(pdb_bytes_2[0x08..0x0c].try_into().unwrap()) as usize;
+        let next_unused = u32::from_le_bytes(pdb_bytes_2[0x0c..0x10].try_into().unwrap());
+        let file_pages = (pdb_bytes_2.len() / PAGE_SIZE) as u32;
+        assert!(next_unused >= file_pages);
+        for i in 0..num_tables {
+            let off = 0x1c + i * 16;
+            let empty_cand = u32::from_le_bytes(pdb_bytes_2[off + 4..off + 8].try_into().unwrap());
+            let first_p = u32::from_le_bytes(pdb_bytes_2[off + 8..off + 12].try_into().unwrap());
+            let last_p = u32::from_le_bytes(pdb_bytes_2[off + 12..off + 16].try_into().unwrap());
+            assert!(empty_cand > 0 && empty_cand < next_unused);
+            let lp_off = (last_p as usize) * PAGE_SIZE;
+            let lp_next = u32::from_le_bytes(pdb_bytes_2[lp_off + 0x0c..lp_off + 0x10].try_into().unwrap());
+            assert_eq!(lp_next, empty_cand);
+            if first_p != last_p {
+                assert!(empty_cand >= file_pages);
+                // Verify packed num_rows_large bits 13..23 match 0x18 & 0x20
+                let nr_small = pdb_bytes_2[lp_off + 0x18] as u32 | (((pdb_bytes_2[lp_off + 0x19] & 0x1f) as u32) << 8);
+                let packed = u32::from_le_bytes(pdb_bytes_2[lp_off + 0x18..lp_off + 0x1c].try_into().unwrap());
+                assert_eq!((packed >> 13) & 0x7ff, nr_small);
+                assert_eq!(u16::from_le_bytes(pdb_bytes_2[lp_off + 0x20..lp_off + 0x22].try_into().unwrap()) as u32, nr_small);
+            } else {
+                assert_eq!(empty_cand, first_p + 1);
+            }
+            if i == 19 {
+                let hist_off = (last_p as usize) * PAGE_SIZE + 40;
+                assert_eq!(pdb_bytes_2[hist_off + 23], 25);
+                assert_eq!(pdb_bytes_2[hist_off + 24], 30);
+                assert_eq!(pdb_bytes_2[hist_off + 25], 0x0b);
+                assert_eq!(pdb_bytes_2[hist_off + 30], 0x03);
+            }
+        }
+
+        // Verify Track row fixed header places 0x0029 at 0x56..0x58 and file_type at 0x5a..0x5c
+        let track_row = build_track_row(
+            1,
+            "Track",
+            1,
+            0,
+            1,
+            1,
+            128.0,
+            200,
+            1411,
+            44100,
+            10_000_000,
+            2025,
+            "",
+            "/Music/Track.wav",
+            "Track.wav",
+            "/USBANLZ/P000/00000001/ANLZ0000.DAT",
+            0,
+        );
+        assert_eq!(u16::from_le_bytes(track_row[0x56..0x58].try_into().unwrap()), 0x0029);
+        assert_eq!(u16::from_le_bytes(track_row[0x5a..0x5c].try_into().unwrap()), 0x000b);
     }
 }

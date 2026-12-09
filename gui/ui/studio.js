@@ -157,6 +157,11 @@ class StudioController {
         this.syncTrackCuesAcrossLists(updatedTrack);
         this.renderPlaylistTable();
       },
+      onGridChange: (updatedTrack) => {
+        this.syncTrackCuesAcrossLists(updatedTrack);
+        this.renderPlaylistTable();
+        this.drawCurve();
+      },
       onAiCuesGenerated: (res, track) => {
         this.drawCurve();
         const cnt = res?.generatedCount || 0;
@@ -502,6 +507,7 @@ class StudioController {
 
     document.getElementById('studio-btn-import-pl')?.addEventListener('click', () => this.pickAndImportPlaylist());
     document.getElementById('studio-btn-harmonic-sort')?.addEventListener('click', () => this.handleHarmonicSort());
+    document.getElementById('studio-btn-analyze-grid')?.addEventListener('click', () => this.preanalyzePlaylistGrids());
     document.getElementById('studio-btn-ai-cues')?.addEventListener('click', () => this.generatePlaylistAiCues());
     document.getElementById('studio-btn-dedupe-pl')?.addEventListener('click', () => this.dedupePlaylist());
     document.getElementById('studio-btn-clear-pl')?.addEventListener('click', () => {
@@ -974,6 +980,7 @@ class StudioController {
         this.renderPlaylistTable();
         this.drawCurve();
         showToast(st('toast_added_count', { n: tracks.length }), 'success');
+        this.preanalyzeTracksBackground(tracks);
       }
     } catch (err) {
       showToast(st('read_audio_err', { err }), 'error');
@@ -988,11 +995,105 @@ class StudioController {
         this.renderPlaylistTable();
         this.drawCurve();
         showToast(st('toast_dropped_count', { n: tracks.length }), 'success');
+        this.preanalyzeTracksBackground(tracks);
       } else {
         showToast(st('toast_dropped_none'), 'warning');
       }
     } catch (err) {
       showToast(st('dropped_err', { err }), 'error');
+    }
+  }
+
+  applyPreanalyzedGridResults(results) {
+    if (!Array.isArray(results) || !results.length) return 0;
+    const byId = new Map(results.map((r) => [r.trackId, r]));
+    let updated = 0;
+    for (const tr of this.playlistTracks) {
+      const res = byId.get(tr.id);
+      if (!res) continue;
+      let changed = false;
+      if (Array.isArray(res.beatGrid) && res.beatGrid.length && (!Array.isArray(tr.beatGrid) || !tr.beatGrid.length)) {
+        tr.beatGrid = res.beatGrid;
+        if (res.beatGridSource) tr.beatGridSource = res.beatGridSource;
+        changed = true;
+      }
+      if ((!tr.bpm || tr.bpm <= 0) && res.detectedBpm > 0) {
+        tr.bpm = res.detectedBpm;
+        changed = true;
+      }
+      if (changed) {
+        updated += 1;
+        this.syncTrackCuesAcrossLists(tr);
+        if (this.deck?.currentTrack?.id === tr.id) {
+          this.deck.currentTrack.beatGrid = tr.beatGrid;
+          if (tr.beatGridSource) this.deck.currentTrack.beatGridSource = tr.beatGridSource;
+          if (tr.bpm > 0) this.deck.currentTrack.bpm = tr.bpm;
+          this.deck.updateTrackReadouts();
+          this.deck.drawWaveform();
+        }
+      }
+    }
+    if (updated > 0) {
+      this.renderPlaylistTable();
+      this.drawCurve();
+    }
+    return updated;
+  }
+
+  preanalyzeTracksBackground(tracks) {
+    const missing = (tracks || []).filter((t) => !Array.isArray(t.beatGrid) || t.beatGrid.length === 0);
+    if (!missing.length) return;
+    const usbRoot = getBridge()?.getCurrentRootPath?.() || null;
+    this.invoke('preanalyze_studio_tracks_cmd', {
+      tracks: missing,
+      usbRoot,
+      emitProgress: false,
+    })
+      .then((results) => {
+        this.applyPreanalyzedGridResults(results);
+      })
+      .catch(() => {});
+  }
+
+  async preanalyzePlaylistGrids() {
+    if (!this.playlistTracks.length) {
+      showToast(st('toast_need_tracks_ai'), 'info');
+      return;
+    }
+    const missing = this.playlistTracks.filter((t) => !Array.isArray(t.beatGrid) || t.beatGrid.length === 0);
+    if (!missing.length) {
+      showToast(st('grid_batch_all_ready'), 'info');
+      return;
+    }
+    const usbRoot = getBridge()?.getCurrentRootPath?.() || null;
+    this.openProgressModal({
+      title: st('grid_batch_title'),
+      msg: st('grid_batch_msg'),
+      initialLog: st('grid_batch_init_log', { n: missing.length }),
+    });
+    try {
+      const results = await this.invoke('preanalyze_studio_tracks_cmd', {
+        tracks: missing,
+        usbRoot,
+        emitProgress: true,
+      });
+      const updated = this.applyPreanalyzedGridResults(results);
+      this.finishProgressModal({
+        ok: true,
+        msg: st('grid_batch_done_log', { n: updated }),
+        level: 'ok',
+        resultHtml: `<p>${escapeHtml(st('grid_batch_done_log', { n: updated }))}</p>`,
+      });
+      showToast(st('grid_batch_done_log', { n: updated }), 'success');
+    } catch (err) {
+      const msg = String(err || st('common.unknown'));
+      const cancelled = msg.toLowerCase().includes('cancel');
+      this.finishProgressModal({
+        ok: false,
+        cancelled,
+        msg: cancelled ? st('ai_batch_cancel') : st('ai_batch_err', { err: msg }),
+        level: cancelled ? 'cancel' : 'error',
+      });
     }
   }
 
@@ -1409,15 +1510,30 @@ class StudioController {
     const cuesCopy = Array.isArray(updatedTrack.cuePoints)
       ? updatedTrack.cuePoints.map((c) => ({ ...c }))
       : [];
+    const gridCopy = Array.isArray(updatedTrack.beatGrid)
+      ? updatedTrack.beatGrid.map((m) => ({ ...m }))
+      : [];
+    const gridSource = updatedTrack.beatGridSource;
+    const bpmVal = Number(updatedTrack.bpm || 0);
     const key = trackMatchKeyJs(updatedTrack);
+    const applyTo = (t) => {
+      t.cuePoints = cuesCopy.map((c) => ({ ...c }));
+      if (gridCopy.length) {
+        t.beatGrid = gridCopy.map((m) => ({ ...m }));
+        if (gridSource) t.beatGridSource = gridSource;
+      }
+      if (bpmVal > 0 && (!t.bpm || t.bpm <= 0 || gridSource === 'dj')) {
+        t.bpm = bpmVal;
+      }
+    };
     for (const t of this.playlistTracks) {
       if (t !== updatedTrack && (t.id === updatedTrack.id || (key && trackMatchKeyJs(t) === key))) {
-        t.cuePoints = cuesCopy.map((c) => ({ ...c }));
+        applyTo(t);
       }
     }
     for (const t of this.usbSummary?.existingTracks || []) {
       if (t !== updatedTrack && (t.id === updatedTrack.id || (key && trackMatchKeyJs(t) === key))) {
-        t.cuePoints = cuesCopy.map((c) => ({ ...c }));
+        applyTo(t);
       }
     }
     const updRel = (updatedTrack.usbRelativePath || '').toLowerCase();
@@ -1425,7 +1541,7 @@ class StudioController {
       for (const r of pl.tracks || []) {
         const refRel = (r.usbRelativePath || '').toLowerCase();
         if ((updRel && refRel && updRel === refRel) || (key && r.matchKey === key)) {
-          r.cuePoints = cuesCopy.map((c) => ({ ...c }));
+          applyTo(r);
         }
       }
     }
@@ -2398,6 +2514,7 @@ class StudioController {
       ['#studio-btn-add-audio .btn-txt', st('add_audio')],
       ['#studio-btn-import-pl .btn-txt', st('import_list')],
       ['#studio-btn-harmonic-sort .btn-txt', st('sort_harmonic')],
+      ['#studio-btn-analyze-grid .btn-txt', st('analyze_grid_btn')],
       ['#studio-btn-ai-cues .btn-txt-pre', st('ai_cues_pre')],
       ['#studio-btn-ai-cues .btn-txt-post', st('ai_cues_post')],
       ['#vfd-btn-ai-cues .btn-txt-pre', st('ai_cues_pre')],
@@ -2431,6 +2548,8 @@ class StudioController {
     if (setFilter) setFilter.placeholder = st('filter_setlist_ph');
     const allAiBtn = document.getElementById('studio-btn-ai-cues');
     if (allAiBtn) allAiBtn.title = st('ai_cues_all_title');
+    const analyzeGridBtn = document.getElementById('studio-btn-analyze-grid');
+    if (analyzeGridBtn) analyzeGridBtn.title = st('analyze_grid_title');
     const deckAiBtn = document.getElementById('vfd-btn-ai-cues');
     if (deckAiBtn) deckAiBtn.title = st('ai_cues_deck_title');
     this.renderUsbSummary();

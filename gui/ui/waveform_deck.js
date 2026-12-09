@@ -31,6 +31,7 @@ export class WaveformDeckController {
     this.invoke = invokeFn;
     this.onTrackChange = options.onTrackChange || (() => {});
     this.onCuesChange = options.onCuesChange || options.onTrackChange || (() => {});
+    this.onGridChange = options.onGridChange || this.onCuesChange || (() => {});
     this.onAiCuesGenerated = options.onAiCuesGenerated || (() => {});
     this.onAudioError = options.onAudioError || (() => {});
     this.getPlaylist = options.getPlaylist || (() => []);
@@ -68,7 +69,7 @@ export class WaveformDeckController {
     this.nativeCurrentSec = 0;
     this.nativeDurationSec = 0;
     this.nativeVuBands = new Array(12).fill(0);
-    this.volume = 0.9;
+    this.volume = 0.75;
     this.keyLock = false;
     this.eqLow = 1.0;
     this.eqMid = 1.0;
@@ -130,6 +131,11 @@ export class WaveformDeckController {
       cueEditorDel: document.getElementById('vfd-cue-editor-del'),
       cueEditorClose: document.getElementById('vfd-cue-editor-close'),
       zoomGroup: document.getElementById('vfd-zoom-group'),
+      gridNudgeBack: document.getElementById('vfd-grid-nudge-back'),
+      gridSetBar1: document.getElementById('vfd-grid-set-bar1'),
+      gridNudgeFwd: document.getElementById('vfd-grid-nudge-fwd'),
+      gridHalf: document.getElementById('vfd-grid-half'),
+      gridDouble: document.getElementById('vfd-grid-double'),
       waveCanvas: document.getElementById('vfd-waveform-canvas'),
       vuCanvas: document.getElementById('vfd-vu-canvas'),
     };
@@ -174,7 +180,7 @@ export class WaveformDeckController {
     this.els.volSlider?.addEventListener('input', (e) => {
       const pct = Math.max(0, Math.min(100, Number(e.target.value) || 0));
       this.volume = pct / 100;
-      this.audio.volume = this.volume;
+      this.audio.volume = Math.min(1, Math.pow(this.volume, 1.6) * 0.75);
       if (this.els.volReadout) this.els.volReadout.textContent = `${Math.round(pct)}%`;
       this.syncNativeParams();
     });
@@ -224,6 +230,22 @@ export class WaveformDeckController {
       btn.addEventListener('click', () => {
         this.setZoom(Number(btn.dataset.waveZoom) || 1);
       });
+    });
+
+    this.els.gridNudgeBack?.addEventListener('click', (e) => {
+      this.nudgeBeatGrid(e.shiftKey ? -0.001 : -0.010);
+    });
+    this.els.gridSetBar1?.addEventListener('click', () => {
+      this.setBeatGridDownbeatHere();
+    });
+    this.els.gridNudgeFwd?.addEventListener('click', (e) => {
+      this.nudgeBeatGrid(e.shiftKey ? 0.001 : 0.010);
+    });
+    this.els.gridHalf?.addEventListener('click', () => {
+      this.scaleBeatGridBpm(0.5);
+    });
+    this.els.gridDouble?.addEventListener('click', () => {
+      this.scaleBeatGridBpm(2.0);
     });
 
     if (this.els.waveCanvas) {
@@ -478,6 +500,64 @@ export class WaveformDeckController {
     if (this.currentTrack) {
       this.onCuesChange(this.currentTrack);
     }
+  }
+
+  ensureEditableBeatGrid(track = this.currentTrack) {
+    if (!track) return false;
+    if (Array.isArray(track.beatGrid) && track.beatGrid.length > 0) return true;
+    const bpm = Number(track.bpm || 0);
+    if (bpm >= 40 && bpm <= 240) {
+      track.beatGrid = [{ positionSec: 0, bpm, beatNumber: 1 }];
+      return true;
+    }
+    return false;
+  }
+
+  commitBeatGridEdit(track = this.currentTrack) {
+    if (!track) return;
+    track.beatGridSource = 'dj';
+    if (this.zoom < 2) {
+      this.setZoom(4);
+    }
+    this.updateTrackReadouts();
+    this.drawWaveform();
+    this.onGridChange(track);
+  }
+
+  nudgeBeatGrid(deltaSec) {
+    const t = this.currentTrack;
+    if (!this.ensureEditableBeatGrid(t)) return;
+    t.beatGrid = t.beatGrid.map((m) => ({
+      ...m,
+      positionSec: Math.max(0, Math.round((Number(m.positionSec || 0) + deltaSec) * 10000) / 10000),
+    }));
+    this.commitBeatGridEdit(t);
+  }
+
+  setBeatGridDownbeatHere() {
+    const t = this.currentTrack;
+    if (!t) return;
+    const pos = Math.max(0, Math.round(this.getCurrentTimeSec() * 1000) / 1000);
+    const markerBpm = Array.isArray(t.beatGrid) && t.beatGrid[0]?.bpm > 0 ? t.beatGrid[0].bpm : 0;
+    const bpm = Number(t.bpm || 0) >= 40 ? Number(t.bpm) : markerBpm;
+    if (bpm < 40 || bpm > 240) return;
+    t.bpm = bpm;
+    t.beatGrid = [{ positionSec: pos, bpm, beatNumber: 1 }];
+    this.commitBeatGridEdit(t);
+  }
+
+  scaleBeatGridBpm(factor) {
+    const t = this.currentTrack;
+    if (!this.ensureEditableBeatGrid(t)) return;
+    const curBpm = Number(t.bpm || 0) > 0 ? Number(t.bpm) : Number(t.beatGrid[0]?.bpm || 0);
+    const nextBpm = Math.round(curBpm * factor * 100) / 100;
+    if (nextBpm < 40 || nextBpm > 240) return;
+    t.bpm = nextBpm;
+    t.beatGrid = t.beatGrid.map((m) => ({
+      ...m,
+      bpm: m.bpm > 0 ? Math.round(m.bpm * factor * 100) / 100 : nextBpm,
+    }));
+    this.commitBeatGridEdit(t);
   }
 
   addCueAtNextFreeSlot() {
@@ -963,6 +1043,31 @@ export class WaveformDeckController {
 
       const [previewRes, nativeRes] = await Promise.allSettled([previewReq, nativeReq]);
       if (this.currentTrack?.id !== track.id) return; // superseded
+
+      if (!Array.isArray(track.beatGrid) || track.beatGrid.length === 0) {
+        this.invoke('preanalyze_studio_tracks_cmd', {
+          tracks: [track],
+          usbRoot: this.getUsbRoot() || null,
+          emitProgress: false,
+        })
+          .then((list) => {
+            const res = Array.isArray(list) ? list[0] : null;
+            if (!res || !Array.isArray(res.beatGrid) || !res.beatGrid.length) return;
+            if (!Array.isArray(track.beatGrid) || !track.beatGrid.length) {
+              track.beatGrid = res.beatGrid;
+              if (res.beatGridSource) track.beatGridSource = res.beatGridSource;
+            }
+            if ((!track.bpm || track.bpm <= 0) && res.detectedBpm > 0) {
+              track.bpm = res.detectedBpm;
+            }
+            this.onGridChange(track);
+            if (this.currentTrack?.id === track.id) {
+              this.updateTrackReadouts();
+              this.drawWaveform();
+            }
+          })
+          .catch(() => {});
+      }
 
       const preview = previewRes.status === 'fulfilled' ? previewRes.value : null;
       if (preview) {
@@ -1674,7 +1779,7 @@ export class WaveformDeckController {
     for (let i = 0; i < bars; i++) {
       let val = 0.25;
       if (this.nativeMode && hasLive) {
-        val = Math.min(1, Math.max(0.06, (this.nativeVuBands[i] || 0) * 1.6));
+        val = Math.min(1, Math.max(0.06, (this.nativeVuBands[i] || 0) * 1.05));
       } else if (hasLive && this.freqData) {
         const bin = Math.min(this.freqData.length - 1, Math.floor((i / bars) * (this.freqData.length * 0.75)));
         val = this.freqData[bin] / 255;

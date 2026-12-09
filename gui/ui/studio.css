@@ -467,8 +467,8 @@
   color: #ffffff;
 }
 
-.vfd-zoom-group {
-  margin-left: auto;
+.vfd-zoom-group,
+.vfd-grid-edit-group {
   display: inline-flex;
   align-items: center;
   gap: 3px;
@@ -476,6 +476,10 @@
   border-radius: var(--radius-sm);
   background: var(--surface-recessed);
   border: 1px solid var(--border-hard);
+}
+
+.vfd-zoom-group {
+  margin-left: auto;
 }
 
 .vfd-zoom-tag {

@@ -6,6 +6,20 @@ El formato está basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1
 
 ---
 
+## [0.6.2] - 2026-12-09
+### Corregido & Mejorado
+- **Compatibilidad total de exportación USB para Pioneer Rekordbox 6 / 7 (`rekordbox_pdb_codec.rs`, `rekordbox_anlz.rs`, `studio.rs`, `preflight.rs`)**:
+  - Corrección de estructura binaria de `export.pdb` (cabeceras, punteros de índice/tabla y páginas enlazadas) y `ANLZ0000.DAT`/`.EXT` (`PCOB` Hot Cues y BeatGrid) evitando cierres o avisos de biblioteca USB corrupta al abrir en Rekordbox.
+  - Conservación de `/PIONEER/USBANLZ/...` en `analyze_path` dentro de `export.pdb` para que Rekordbox cargue correctamente Hot Cues y BeatGrid desde dispositivos USB en RB 6 y RB 7 (con retrocompatibilidad al leer rutas antiguas en Dedupp y Pre-Flight).
+  - Limpieza automática de cachés SQLite previas de Rekordbox 7 Device Library Plus (`exportLibrary.db*`, `exportSyncCore.db*`) en `PIONEER/rekordbox/` tras exportar `export.pdb`, garantizando que RB 7 lea siempre la base actualizada.
+- **Pre-análisis PCM de BeatGrid & controles de ajuste manual en Deck VFD (`auto_cues.rs`, `audio.rs`, `studio_commands.rs`, `studio.js`, `waveform_deck.js`, `locales/{es,en,fr}.js`)**:
+  - Nuevo botón **Analizar Grid** en Playlist Studio (`preanalyze_studio_tracks_cmd` / `preanalyze_beatgrids_batch`) para pre-analizar BPM exacto y rejilla PCM en paralelo sin sobrescribir BeatGrids existentes de software DJ.
+  - Controles manuales de ajuste de BeatGrid en el Deck (`◀ -10 ms`, `1.1`, `▶ +10 ms`, `÷2`, `×2`, con ajuste fino `±1 ms` usando `Shift`) completamente traducidos a `ES / EN / FR`.
+- **Reproductor de preescucha sin distorsión (`player.rs`, `waveform_deck.js`, `index.html`)**:
+  - Volumen por defecto ajustado al **75%** con curva logarítmica, limitador suave (`soft_limit`) y vúmetro calibrado para evitar recorte en rojo durante la preescucha en Playlist Studio.
+
+---
+
 ## [0.6.1] - 2026-12-06
 ### Añadido & Mejorado
 - **Arquitectura Multilenguaje Unificada (`i18n.js`, `locales/{es,en,fr}.js` y atributos declarativos `[data-i18n*]`)**:
