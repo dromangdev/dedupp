@@ -8,16 +8,32 @@ on:
       - 'feature/**'
     tags:
       - 'v*'
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - '.github/FUNDING.yml'
+      - '.gitignore'
+      - 'LICENSE*'
   pull_request:
     branches:
       - main
       - develop
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - '.github/FUNDING.yml'
+      - '.gitignore'
+      - 'LICENSE*'
   workflow_dispatch:
     inputs:
       tag_name:
         description: 'Target GitHub Release tag to attach installers (use -linux, -windows or -macos suffix for single-OS release)'
         required: false
         default: 'v0.6.2'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: write
@@ -27,13 +43,20 @@ jobs:
     name: Resolve Target Platforms
     runs-on: ubuntu-22.04
     outputs:
+      is_release: ${{ steps.resolve.outputs.is_release }}
       matrix: ${{ steps.resolve.outputs.matrix }}
       is_prerelease: ${{ steps.resolve.outputs.is_prerelease }}
       release_tag: ${{ steps.resolve.outputs.release_tag }}
     steps:
-      - name: Determine target OS matrix and release type
+      - name: Determine mode, target OS matrix, and release tag
         id: resolve
         run: |
+          IS_RELEASE="false"
+          if [[ "${{ github.ref }}" == refs/tags/v* ]] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            IS_RELEASE="true"
+          fi
+          echo "is_release=${IS_RELEASE}" >> "$GITHUB_OUTPUT"
+
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             TARGET="${{ github.event.inputs.tag_name }}"
           else
@@ -63,7 +86,7 @@ jobs:
           fi
 
       - name: Ensure GitHub Release Exists
-        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        if: steps.resolve.outputs.is_release == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.resolve.outputs.release_tag }}
@@ -73,9 +96,41 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-  build-desktop:
-    name: Test & Build (${{ matrix.os }})
+  test-ci:
+    name: Fast CI Check (JS & Workspace Tests)
     needs: prepare
+    if: needs.prepare.outputs.is_release != 'true'
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Validate Frontend JS Syntax
+        run: find gui/ui -name '*.js' -exec node --check {} +
+
+      - name: Install Linux system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libdbus-1-dev libasound2-dev pkg-config
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust Cache
+        uses: swatinem/rust-cache@v2
+
+      - name: Run Cargo Tests
+        run: cargo test --workspace
+
+  build-desktop:
+    name: Release Test & Build (${{ matrix.os }})
+    needs: prepare
+    if: needs.prepare.outputs.is_release == 'true'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -92,8 +147,7 @@ jobs:
 
       - name: Validate Frontend JS Syntax
         if: startsWith(matrix.os, 'ubuntu')
-        run: |
-          for f in gui/ui/*.js; do node --check "$f" || exit 1; done
+        run: find gui/ui -name '*.js' -exec node --check {} +
 
       - name: Install Linux system dependencies
         if: startsWith(matrix.os, 'ubuntu')
@@ -148,21 +202,24 @@ jobs:
       - name: Package CLI (Linux)
         if: startsWith(matrix.os, 'ubuntu')
         run: |
+          VERSION=$(grep -m1 '^version =' Cargo.toml | cut -d'"' -f2)
           mkdir -p target/release/cli-dist
-          tar -czvf target/release/cli-dist/dedupp_0.6.2_linux_amd64.tar.gz -C target/release dedupp
+          tar -czvf "target/release/cli-dist/dedupp_${VERSION}_linux_amd64.tar.gz" -C target/release dedupp
 
       - name: Package CLI (macOS Universal)
         if: startsWith(matrix.os, 'macos')
         run: |
+          VERSION=$(grep -m1 '^version =' Cargo.toml | cut -d'"' -f2)
           mkdir -p target/release/cli-dist
-          tar -czvf target/release/cli-dist/dedupp_0.6.2_macos_universal.tar.gz -C target/universal-apple-darwin/release dedupp
+          tar -czvf "target/release/cli-dist/dedupp_${VERSION}_macos_universal.tar.gz" -C target/universal-apple-darwin/release dedupp
 
       - name: Package CLI (Windows)
         if: startsWith(matrix.os, 'windows')
         shell: bash
         run: |
+          VERSION=$(grep -m1 '^version =' Cargo.toml | cut -d'"' -f2)
           mkdir -p target/release/cli-dist
-          tar -czvf target/release/cli-dist/dedupp_0.6.2_windows_x64.tar.gz -C target/release dedupp.exe
+          tar -czvf "target/release/cli-dist/dedupp_${VERSION}_windows_x64.tar.gz" -C target/release dedupp.exe
 
       - name: Upload Artifacts (macOS Universal DMG & CLI)
         if: startsWith(matrix.os, 'macos')
@@ -198,7 +255,6 @@ jobs:
             target/release/cli-dist/*.tar.gz
 
       - name: Publish to GitHub Release
-        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.prepare.outputs.release_tag }}
