@@ -30,6 +30,12 @@ on:
         description: 'Target GitHub Release tag to attach installers (use -linux, -windows or -macos suffix for single-OS release)'
         required: false
         default: 'v0.6.2'
+  workflow_call:
+    inputs:
+      tag_name:
+        description: 'Target GitHub Release tag to build and publish'
+        required: true
+        type: string
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -52,12 +58,14 @@ jobs:
         id: resolve
         run: |
           IS_RELEASE="false"
-          if [[ "${{ github.ref }}" == refs/tags/v* ]] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+          if [[ "${{ github.ref }}" == refs/tags/v* ]] || [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "${{ github.event_name }}" = "workflow_call" ]; then
             IS_RELEASE="true"
           fi
           echo "is_release=${IS_RELEASE}" >> "$GITHUB_OUTPUT"
 
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+          if [ "${{ github.event_name }}" = "workflow_call" ]; then
+            TARGET="${{ inputs.tag_name }}"
+          elif [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             TARGET="${{ github.event.inputs.tag_name }}"
           else
             TARGET="${{ github.ref_name }}"
@@ -77,7 +85,9 @@ jobs:
             echo 'is_prerelease=false' >> "$GITHUB_OUTPUT"
           fi
 
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "${{ github.event.inputs.tag_name }}" ]; then
+          if [ "${{ github.event_name }}" = "workflow_call" ] && [ -n "${{ inputs.tag_name }}" ]; then
+            echo "release_tag=${{ inputs.tag_name }}" >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "${{ github.event.inputs.tag_name }}" ]; then
             echo "release_tag=${{ github.event.inputs.tag_name }}" >> "$GITHUB_OUTPUT"
           elif [[ "${{ github.ref }}" == refs/tags/v* ]]; then
             echo "release_tag=${{ github.ref_name }}" >> "$GITHUB_OUTPUT"
@@ -104,6 +114,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_call' && inputs.tag_name || '' }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -139,6 +151,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_call' && inputs.tag_name || '' }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
