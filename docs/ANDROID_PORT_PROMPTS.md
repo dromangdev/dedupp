@@ -6,45 +6,38 @@ Este documento contiene prompts listos para copiar y pegar por fases, diseñados
 
 ---
 
-## Estado actual (Etapa 1 completada)
+## Estado actual (Etapas 1 y 2 completadas ✅ — Empezar en la **Etapa 3**)
 
-En `feature/android-support` ya quedó preparada la base compilable sin dependencias desktop:
-- **`crates/core/Cargo.toml`**: feature `default = ["desktop-audio", "desktop-trash"]` y perfil **`mobile-lite = []`** (desactiva `cpal` y `trash`).
-- **`crates/core/src/safe_actions.rs`**: `send_to_trash` deshabilitado en `mobile-lite` / `android`; `execute_with_progress` redirige `EliminationMode::Trash` → `EliminationMode::Quarantine` (`.dedupp_quarantine/`).
-- **`crates/core/src/player.rs`**: `cpal` desacoplado tras `#[cfg(all(feature = "desktop-audio", not(target_os = "android")))]`; en `mobile-lite` el backend mantiene la API de comandos sin abrir hilos nativos ni requerir `oboe`/`libc++_shared.so`, delegando la reproducción al `AudioStreamServer` + `<audio>` / WebAudio del WebView.
-- **`crates/core/src/preflight.rs` y `crates/dj-libraries/src/lib.rs`**: soporte `#[cfg(target_os = "android")]` en `probe_filesystem_type` (`statfs`) e `is_mount_boundary` (`/storage`, `/storage/emulated`, `/mnt/media_rw`).
-- **`gui/src-tauri/Cargo.toml`, `lib.rs`, `studio_commands.rs`, `preflight_commands.rs`, `updater.rs`**: feature **`mobile-lite`** (`default = ["desktop"]`), `rfd` opcional solo para desktop, listado inicial de `/storage` y `/mnt/media_rw` en Android, y soporte `.apk`/`.aab` en `updater::select_asset_for_platform`.
-- **`gui/ui/index.html` y `gui/ui/app.js`**: detección explícita de `platform-android` (evita activar estilos/arrastre de macOS en Android WebView).
+En `feature/android-support` ya quedaron completadas **tanto la Etapa 1 como la Etapa 2**:
 
----
+### Lo ya implementado en el repositorio (NO hay que repetirlo)
+- **Etapa 1 — Perfil `mobile-lite` y aislamiento multiplataforma**:
+  - **`crates/core/Cargo.toml`** y **`gui/src-tauri/Cargo.toml`**: feature **`mobile-lite`** y aislamiento de `cpal`, `trash` y `rfd` bajo `[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]` (Android nunca descarga ni compila esas dependencias de escritorio).
+  - **`crates/core/src/safe_actions.rs`**, **`player.rs`**, **`preflight.rs`** y **`crates/dj-libraries/src/lib.rs`**: `EliminationMode::Trash` redirigido a `Quarantine`, `NativeAudioPlayer` sin `cpal` en móvil, `statfs` y límites de montaje Android (`/storage`, `/storage/emulated`, `/mnt/media_rw`).
+  - **`gui/src-tauri/src/{lib,studio_commands,preflight_commands,updater}.rs`**: selectores `rfd` protegidos por `cfg`, detección inicial de `/storage` y `/mnt/media_rw`, soporte `.apk`/`.aab` en `updater.rs`.
+  - **`gui/ui/index.html` y `gui/ui/app.js`**: detección explícita de `platform-android`.
+- **Etapa 2 — Proyecto Android Tauri v2 (`gen/android/`) y primera APK compilada**:
+  - **`gui/src-tauri/gen/android/`**: scaffold completo generado (`compileSdk = 36`, `targetSdk = 35`, `minSdk = 24`, `ndk/27.3.13750724`).
+  - **`gui/package.json`**: script `tauri` para que Gradle ejecute `android-studio-script`.
+  - **`gui/src-tauri/capabilities/default.json`** (solo desktop) y **`capabilities/mobile.json`** (`android`, `iOS`).
+  - **`docs/ANDROID.md`**: requisitos exactos de JDK 17, Rust targets y Android SDK/NDK, además del comando probado para compilar la APK debug ARM64 (`app-universal-debug.apk`).
 
-## Etapa 2 — Entorno Android SDK/NDK + Scaffold Tauri v2 (`gen/android`)
-
-> **Objetivo**: Dejar instalado el toolchain Android (`aarch64-linux-android`, SDK, NDK), generar `gui/src-tauri/gen/android` con Tauri v2 y compilar la primera APK arrancable en emulador o móvil físico.
-
-### Prompt para Etapa 2
-```text
-Estamos trabajando en la rama `feature/android-support` de Dedupp (`/Users/dromang/Music/Ableton/DJ/Dedupp`) para construir **Dedupp Mobile** usando el perfil Cargo `mobile-lite`.
-
-Contexto ya implementado en Etapa 1:
-- `crates/core/Cargo.toml` tiene `mobile-lite` (sin `cpal` ni `trash`).
-- `gui/src-tauri/Cargo.toml` tiene `mobile-lite = ["dedupp-core/mobile-lite"]` (sin `rfd`).
-- `gui/src-tauri/src/lib.rs` ya expone `#[cfg_attr(mobile, tauri::mobile_entry_point)]`.
-
-Tu tarea en esta Etapa 2:
-1. Comprueba/instala el toolchain Android en este equipo (usa el plugin/skill `android-cli` si está disponible):
-   - Targets Rust: `aarch64-linux-android` (y opcionalmente `x86_64-linux-android` para emulador).
-   - Android SDK (`platforms/android-34` o `35`, `build-tools`, `platform-tools`) y **Android NDK** (necesario porque `rusqlite` usa `bundled`).
-2. Limpia cualquier warning en `cargo check -p dedupp-gui --no-default-features --features mobile-lite`.
-3. Inicializa el proyecto móvil de Tauri v2 (`cd gui && npx @tauri-apps/cli@2.12.5 android init`) generando `gui/src-tauri/gen/android/`.
-4. Crea `gui/src-tauri/capabilities/mobile.json` con los permisos necesarios para móvil (sin `window:allow-start-dragging` de desktop) y ajusta `gui/src-tauri/tauri.conf.json` si hace falta `bundle` / `app` para móvil.
-5. Verifica que compila una APK debug real con `--no-default-features --features mobile-lite` para `aarch64-linux-android` y prueba a instalarla/lanzarla en un emulador o dispositivo conectado.
-6. Documenta en `docs/ANDROID.md` los requisitos exactos de SDK/NDK y comandos usados, sin romper la compilación desktop (`cargo test --workspace`).
-```
+> [!IMPORTANT]
+> **Qué debe hacer el colaborador al clonar `feature/android-support`**:
+> 1. **No ejecutar** `tauri android init` ni rehacer la Etapa 2 (ya está en el repo).
+> 2. Configurar únicamente su entorno local (JDK 17, Android SDK 35/36, NDK `27.3.13750724` y `rustup target add aarch64-linux-android ...`) siguiendo [ANDROID.md](./ANDROID.md) y comprobar que le compila/arranca la APK en su móvil o emulador.
+> 3. **Empezar directamente el desarrollo con el prompt de la Etapa 3** de abajo.
 
 ---
 
-## Etapa 3 — Puente USB OTG (SAF + `ParcelFileDescriptor` + Staging Interno)
+## Etapa 2 — Entorno Android SDK/NDK + Scaffold Tauri v2 (`gen/android`) ✅ COMPLETADA
+
+> Ya implementada y verificada en `feature/android-support` (commit `31f6024`, APK debug ARM64 compilada).  
+> Únicamente si necesitas regenerar `gen/android/` desde cero o configurar un equipo nuevo, sigue las instrucciones de [ANDROID.md](./ANDROID.md).
+
+---
+
+## Etapa 3 — Puente USB OTG (SAF + `ParcelFileDescriptor` + Staging Interno) ⬅️ SIGUIENTE FASE
 
 > **Objetivo**: Hacer que Dedupp Mobile lea y escriba pendrives DJ reales conectados por USB OTG en Android 11+ (Scoped Storage) a máxima velocidad y sin riesgo de corrupción.
 
