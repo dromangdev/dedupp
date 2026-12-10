@@ -21,9 +21,10 @@ use dedupp_core::player::{
 use dedupp_core::studio::{
     analyze_studio_export, analyze_usb_to_usb_transfer, collect_local_audio_tracks,
     execute_studio_export_cancellable, execute_usb_to_usb_transfer_cancellable,
-    export_standalone_playlist, import_playlist_file_with_progress, inspect_local_audio_files,
-    scan_usb_studio_with_progress, ImportedPlaylistResult,
+    import_playlist_file_with_progress, scan_usb_studio_with_progress, ImportedPlaylistResult,
 };
+#[cfg(all(feature = "desktop", not(target_os = "android"), not(target_os = "ios")))]
+use dedupp_core::studio::{export_standalone_playlist, inspect_local_audio_files};
 use dj_libraries::engine_dj::is_engine_dj_running;
 use dj_libraries::is_rekordbox_running;
 use dj_libraries::types::{
@@ -364,31 +365,40 @@ pub async fn scan_usb_studio_cmd(
 
 #[tauri::command]
 pub async fn pick_audio_files_cmd(state: State<'_, StudioState>) -> Result<Vec<StudioTrack>, String> {
-    let picked = tauri::async_runtime::spawn_blocking(move || {
-        rfd::FileDialog::new()
-            .set_title("Añadir pistas de audio al Playlist Studio")
-            .add_filter(
-                "Audio DJ",
-                &[
-                    "mp3", "wav", "flac", "aif", "aiff", "m4a", "mp4", "ogg", "opus", "aac", "alac",
-                ],
-            )
-            .pick_files()
-            .unwrap_or_default()
-    })
-    .await
-    .map_err(|e| format!("Error abriendo selector: {e}"))?;
-
-    if picked.is_empty() {
-        return Ok(Vec::new());
+    #[cfg(not(all(feature = "desktop", not(target_os = "android"), not(target_os = "ios"))))]
+    {
+        let _ = state;
+        return Err("Selector de audio desktop deshabilitado en mobile-lite/Android (pendiente puente SAF).".to_string());
     }
 
-    let tracks =
-        tauri::async_runtime::spawn_blocking(move || inspect_local_audio_files(&picked))
-            .await
-            .map_err(|e| format!("Error analizando audio: {e}"))?;
-    state.audio_server.register_tracks(&tracks, None);
-    Ok(tracks)
+    #[cfg(all(feature = "desktop", not(target_os = "android"), not(target_os = "ios")))]
+    {
+        let picked = tauri::async_runtime::spawn_blocking(move || {
+            rfd::FileDialog::new()
+                .set_title("Añadir pistas de audio al Playlist Studio")
+                .add_filter(
+                    "Audio DJ",
+                    &[
+                        "mp3", "wav", "flac", "aif", "aiff", "m4a", "mp4", "ogg", "opus", "aac", "alac",
+                    ],
+                )
+                .pick_files()
+                .unwrap_or_default()
+        })
+        .await
+        .map_err(|e| format!("Error abriendo selector: {e}"))?;
+
+        if picked.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let tracks =
+            tauri::async_runtime::spawn_blocking(move || inspect_local_audio_files(&picked))
+                .await
+                .map_err(|e| format!("Error analizando audio: {e}"))?;
+        state.audio_server.register_tracks(&tracks, None);
+        Ok(tracks)
+    }
 }
 
 #[tauri::command]
@@ -407,16 +417,24 @@ pub async fn inspect_local_audio_files_cmd(
 
 #[tauri::command]
 pub async fn pick_playlist_file_cmd() -> Option<String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        rfd::FileDialog::new()
-            .set_title("Importar lista de reproducción (.m3u8 / .xml / .nml / .crate)")
-            .add_filter("DJ Playlists", &["m3u8", "m3u", "xml", "nml", "crate"])
-            .pick_file()
-            .map(|p| p.display().to_string())
-    })
-    .await
-    .ok()
-    .flatten()
+    #[cfg(not(all(feature = "desktop", not(target_os = "android"), not(target_os = "ios"))))]
+    {
+        return None;
+    }
+
+    #[cfg(all(feature = "desktop", not(target_os = "android"), not(target_os = "ios")))]
+    {
+        tauri::async_runtime::spawn_blocking(move || {
+            rfd::FileDialog::new()
+                .set_title("Importar lista de reproducción (.m3u8 / .xml / .nml / .crate)")
+                .add_filter("DJ Playlists", &["m3u8", "m3u", "xml", "nml", "crate"])
+                .pick_file()
+                .map(|p| p.display().to_string())
+        })
+        .await
+        .ok()
+        .flatten()
+    }
 }
 
 #[tauri::command]
@@ -545,16 +563,25 @@ pub async fn execute_usb_to_usb_transfer_cmd(
 
 #[tauri::command]
 pub async fn pick_usb_directory_cmd(title: Option<String>) -> Option<String> {
-    let dlg_title = title.unwrap_or_else(|| "Seleccionar unidad USB o carpeta destino".to_string());
-    tauri::async_runtime::spawn_blocking(move || {
-        rfd::FileDialog::new()
-            .set_title(&dlg_title)
-            .pick_folder()
-            .map(|p| p.display().to_string())
-    })
-    .await
-    .ok()
-    .flatten()
+    #[cfg(not(all(feature = "desktop", not(target_os = "android"), not(target_os = "ios"))))]
+    {
+        let _ = title;
+        return None;
+    }
+
+    #[cfg(all(feature = "desktop", not(target_os = "android"), not(target_os = "ios")))]
+    {
+        let dlg_title = title.unwrap_or_else(|| "Seleccionar unidad USB o carpeta destino".to_string());
+        tauri::async_runtime::spawn_blocking(move || {
+            rfd::FileDialog::new()
+                .set_title(&dlg_title)
+                .pick_folder()
+                .map(|p| p.display().to_string())
+        })
+        .await
+        .ok()
+        .flatten()
+    }
 }
 
 fn resolve_track_abs_path(
@@ -678,41 +705,50 @@ pub async fn export_standalone_playlist_cmd(
     default_ext: String,
     tracks: Vec<StudioTrack>,
 ) -> Result<Option<String>, String> {
-    let ext_clean = default_ext.trim_start_matches('.').to_ascii_lowercase();
-    let ext_final = if ext_clean.is_empty() {
-        "m3u8".to_string()
-    } else {
-        ext_clean
-    };
-    let safe_name = dj_libraries::utils::sanitize_filename(if playlist_title.trim().is_empty() {
-        "Setlist"
-    } else {
-        playlist_title.trim()
-    });
-    let dest_opt = tauri::async_runtime::spawn_blocking(move || {
-        rfd::FileDialog::new()
-            .set_file_name(format!("{safe_name}.{ext_final}"))
-            .add_filter("M3U8 Playlist", &["m3u8"])
-            .add_filter("Rekordbox XML", &["xml"])
-            .add_filter("Traktor NML", &["nml"])
-            .add_filter("Serato Crate", &["crate"])
-            .save_file()
-    })
-    .await
-    .map_err(|e| format!("Error abriendo diálogo guardar: {e}"))?;
+    #[cfg(not(all(feature = "desktop", not(target_os = "android"), not(target_os = "ios"))))]
+    {
+        let _ = (playlist_title, default_ext, tracks);
+        return Err("Exportación con diálogo desktop deshabilitada en mobile-lite/Android (pendiente puente SAF).".to_string());
+    }
 
-    let Some(dest) = dest_opt else {
-        return Ok(None);
-    };
+    #[cfg(all(feature = "desktop", not(target_os = "android"), not(target_os = "ios")))]
+    {
+        let ext_clean = default_ext.trim_start_matches('.').to_ascii_lowercase();
+        let ext_final = if ext_clean.is_empty() {
+            "m3u8".to_string()
+        } else {
+            ext_clean
+        };
+        let safe_name = dj_libraries::utils::sanitize_filename(if playlist_title.trim().is_empty() {
+            "Setlist"
+        } else {
+            playlist_title.trim()
+        });
+        let dest_opt = tauri::async_runtime::spawn_blocking(move || {
+            rfd::FileDialog::new()
+                .set_file_name(format!("{safe_name}.{ext_final}"))
+                .add_filter("M3U8 Playlist", &["m3u8"])
+                .add_filter("Rekordbox XML", &["xml"])
+                .add_filter("Traktor NML", &["nml"])
+                .add_filter("Serato Crate", &["crate"])
+                .save_file()
+        })
+        .await
+        .map_err(|e| format!("Error abriendo diálogo guardar: {e}"))?;
 
-    let dest_clone = dest.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        export_standalone_playlist(&dest_clone, &playlist_title, &tracks)
-    })
-    .await
-    .map_err(|e| format!("Error guardando archivo: {e}"))??;
+        let Some(dest) = dest_opt else {
+            return Ok(None);
+        };
 
-    Ok(Some(dest.display().to_string()))
+        let dest_clone = dest.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            export_standalone_playlist(&dest_clone, &playlist_title, &tracks)
+        })
+        .await
+        .map_err(|e| format!("Error guardando archivo: {e}"))??;
+
+        Ok(Some(dest.display().to_string()))
+    }
 }
 
 #[tauri::command]

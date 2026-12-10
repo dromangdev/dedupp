@@ -2,7 +2,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs::{self, File};
 use std::io::{Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(not(target_os = "android"))]
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use tauri::Emitter;
 
@@ -170,6 +172,10 @@ pub(crate) fn select_asset_for_platform<'a>(
                 ])
             }
         }
+        "android" => pick_by(&[
+            Box::new(|n| n.ends_with(".apk")),
+            Box::new(|n| n.ends_with(".aab")),
+        ]),
         _ => None,
     }
 }
@@ -836,6 +842,11 @@ pub async fn open_external_url_cmd(url: String) -> Result<(), String> {
             .spawn()
             .map_err(|e| format!("No se pudo abrir el enlace: {e}"))?;
     }
+    #[cfg(target_os = "android")]
+    {
+        return Err("La apertura nativa de enlaces en Android se integrará vía Intent / tauri-plugin-opener en la Etapa 3.".to_string());
+    }
+    #[cfg(not(target_os = "android"))]
     Ok(())
 }
 

@@ -2910,13 +2910,16 @@ async function initApp() {
   }
 }
 
-// Soporte de arrastre de ventana nativo y detección de plataforma (macOS / Windows / Linux)
+// Soporte de arrastre de ventana nativo y detección de plataforma (macOS / Windows / Linux / Android)
 function initWindowDragging() {
-  const isWindows = navigator.userAgent.includes("Windows") || (navigator.platform && navigator.platform.includes("Win"));
-  const isLinux = navigator.userAgent.includes("Linux") && !navigator.userAgent.includes("Android");
-  const platformCls = isWindows ? "platform-windows" : isLinux ? "platform-linux" : "platform-mac";
+  const isAndroid = navigator.userAgent.includes("Android");
+  const isWindows = !isAndroid && (navigator.userAgent.includes("Windows") || (navigator.platform && navigator.platform.includes("Win")));
+  const isLinux = !isAndroid && navigator.userAgent.includes("Linux");
+  const platformCls = isAndroid ? "platform-android" : isWindows ? "platform-windows" : isLinux ? "platform-linux" : "platform-mac";
   document.documentElement.classList.add(platformCls);
   document.body.classList.add(platformCls);
+
+  if (isAndroid) return;
 
   const topHeader = document.querySelector(".top-header");
   if (!topHeader) return;

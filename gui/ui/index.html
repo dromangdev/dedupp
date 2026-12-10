@@ -8,11 +8,13 @@
     (function () {
       var ua = navigator.userAgent || "";
       var pf = navigator.platform || "";
-      var cls = (ua.includes("Windows") || pf.includes("Win"))
-        ? "platform-windows"
-        : (ua.includes("Linux") && !ua.includes("Android"))
-          ? "platform-linux"
-          : "platform-mac";
+      var cls = ua.includes("Android")
+        ? "platform-android"
+        : (ua.includes("Windows") || pf.includes("Win"))
+          ? "platform-windows"
+          : ua.includes("Linux")
+            ? "platform-linux"
+            : "platform-mac";
       document.documentElement.classList.add(cls);
     })();
   </script>

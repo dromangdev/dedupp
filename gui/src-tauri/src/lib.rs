@@ -232,6 +232,52 @@ fn list_available_drives(lang: Option<String>) -> Vec<DriveItem> {
         });
     }
 
+    // 4. Detectar almacenamiento local y posibles puntos USB OTG en Android
+    #[cfg(target_os = "android")]
+    {
+        let mut seen_android = std::collections::HashSet::new();
+        for base in ["/storage", "/mnt/media_rw"] {
+            if let Ok(entries) = std::fs::read_dir(base) {
+                for entry in entries.flatten() {
+                    let p = entry.path();
+                    let name = p.file_name().unwrap_or_default().to_string_lossy().to_string();
+                    if !p.is_dir() || name.starts_with('.') || name == "self" {
+                        continue;
+                    }
+                    let target = if name == "emulated" && p.join("0").is_dir() {
+                        p.join("0")
+                    } else {
+                        p
+                    };
+                    if !seen_android.insert(target.clone()) {
+                        continue;
+                    }
+                    let is_internal = name == "emulated";
+                    let disk_space = DiskSpaceInfo::from_path(&target);
+                    let has_dj = !is_internal && has_dj_library_folders(&target);
+                    let display_name = if is_internal {
+                        "Android Internal".to_string()
+                    } else {
+                        name
+                    };
+                    let label = if is_internal {
+                        lbl_main(&display_name, &disk_space)
+                    } else if has_dj {
+                        lbl_dj(&display_name, &disk_space)
+                    } else {
+                        lbl_usb(&display_name, &disk_space)
+                    };
+                    drives.push(DriveItem {
+                        label,
+                        path: target.to_string_lossy().to_string(),
+                        is_usb: !is_internal,
+                        disk_space,
+                    });
+                }
+            }
+        }
+    }
+
     // 3. Carpeta de Música del usuario (~/Music)
     if let Ok(home) = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")) {
         let music_dir = Path::new(&home).join("Music");
@@ -295,46 +341,55 @@ fn get_disk_usage(path: String) -> Result<DiskSpaceInfo, String> {
 
 #[tauri::command]
 fn browse_folder(base_path: Option<String>) -> Result<Option<String>, String> {
-    let mut dialog = rfd::FileDialog::new()
-        .set_title("Selecciona una carpeta dentro de la unidad seleccionada");
-
-    let base = base_path.as_deref().map(Path::new);
-
-    if let Some(p) = base {
-        if p.exists() {
-            dialog = dialog.set_directory(p);
-        }
+    #[cfg(not(all(feature = "desktop", not(target_os = "android"), not(target_os = "ios"))))]
+    {
+        let _ = base_path;
+        return Err("Selector de carpeta desktop deshabilitado en mobile-lite/Android (pendiente puente SAF OTG).".to_string());
     }
 
-    let picked = dialog.pick_folder();
+    #[cfg(all(feature = "desktop", not(target_os = "android"), not(target_os = "ios")))]
+    {
+        let mut dialog = rfd::FileDialog::new()
+            .set_title("Selecciona una carpeta dentro de la unidad seleccionada");
 
-    if let (Some(picked_path), Some(base_p)) = (&picked, base) {
-        #[cfg(target_os = "windows")]
-        let is_subpath = {
-            let p1 = picked_path.to_string_lossy().to_lowercase().replace('/', "\\");
-            let mut p2 = base_p.to_string_lossy().to_lowercase().replace('/', "\\");
-            if !p2.ends_with('\\') {
-                p2.push('\\');
+        let base = base_path.as_deref().map(Path::new);
+
+        if let Some(p) = base {
+            if p.exists() {
+                dialog = dialog.set_directory(p);
             }
-            p1.starts_with(&p2) || p1 == p2.trim_end_matches('\\')
-        };
-        #[cfg(not(target_os = "windows"))]
-        let is_subpath = picked_path.starts_with(base_p);
-
-        if !is_subpath {
-            let unit_name = base_p
-                .file_name()
-                .map(|s| s.to_string_lossy())
-                .unwrap_or_else(|| base_p.to_string_lossy());
-            return Err(format!(
-                "Has seleccionado una carpeta fuera de la unidad '{}'. Por favor selecciona una carpeta dentro de {}.",
-                unit_name,
-                base_p.display()
-            ));
         }
-    }
 
-    Ok(picked.map(|p| p.to_string_lossy().to_string()))
+        let picked = dialog.pick_folder();
+
+        if let (Some(picked_path), Some(base_p)) = (&picked, base) {
+            #[cfg(target_os = "windows")]
+            let is_subpath = {
+                let p1 = picked_path.to_string_lossy().to_lowercase().replace('/', "\\");
+                let mut p2 = base_p.to_string_lossy().to_lowercase().replace('/', "\\");
+                if !p2.ends_with('\\') {
+                    p2.push('\\');
+                }
+                p1.starts_with(&p2) || p1 == p2.trim_end_matches('\\')
+            };
+            #[cfg(not(target_os = "windows"))]
+            let is_subpath = picked_path.starts_with(base_p);
+
+            if !is_subpath {
+                let unit_name = base_p
+                    .file_name()
+                    .map(|s| s.to_string_lossy())
+                    .unwrap_or_else(|| base_p.to_string_lossy());
+                return Err(format!(
+                    "Has seleccionado una carpeta fuera de la unidad '{}'. Por favor selecciona una carpeta dentro de {}.",
+                    unit_name,
+                    base_p.display()
+                ));
+            }
+        }
+
+        Ok(picked.map(|p| p.to_string_lossy().to_string()))
+    }
 }
 
 #[tauri::command]
@@ -531,6 +586,11 @@ fn open_system_trash() -> Result<(), String> {
             }
         }
     }
+    #[cfg(target_os = "android")]
+    {
+        return Err("Android no dispone de papelera de sistema para explorar; usa Cuarentena en el USB.".to_string());
+    }
+    #[allow(unreachable_code)]
     Ok(())
 }
 
@@ -820,6 +880,7 @@ pub fn run() {
         .manage(StudioState::new())
         .manage(PreflightState::new())
         .setup(|app| {
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
             if let Some(base_cfg) = app.config().app.windows.first() {
                 #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
                 let mut win_config = base_cfg.clone();
@@ -838,6 +899,10 @@ pub fn run() {
                     });
                 }
                 tauri::WebviewWindowBuilder::from_config(app.handle(), &win_config)?.build()?;
+            }
+            #[cfg(any(target_os = "android", target_os = "ios"))]
+            if let Some(base_cfg) = app.config().app.windows.first() {
+                tauri::WebviewWindowBuilder::from_config(app.handle(), base_cfg)?.build()?;
             }
             Ok(())
         })

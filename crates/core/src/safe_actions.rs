@@ -5,17 +5,27 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use thiserror::Error;
 
-#[cfg(target_os = "macos")]
+#[cfg(all(feature = "desktop-trash", target_os = "macos"))]
 use trash::macos::{DeleteMethod, TrashContextExtMacos};
 
 pub fn send_to_trash<P: AsRef<Path>>(path: P) -> Result<(), ActionError> {
-    #[allow(unused_mut)]
-    let mut ctx = trash::TrashContext::default();
-    #[cfg(target_os = "macos")]
-    ctx.set_delete_method(DeleteMethod::NsFileManager);
+    #[cfg(all(feature = "desktop-trash", not(any(target_os = "android", target_os = "ios"))))]
+    {
+        #[allow(unused_mut)]
+        let mut ctx = trash::TrashContext::default();
+        #[cfg(target_os = "macos")]
+        ctx.set_delete_method(DeleteMethod::NsFileManager);
 
-    ctx.delete(path.as_ref())
-        .map_err(|e| ActionError::TrashError(e.to_string()))
+        ctx.delete(path.as_ref())
+            .map_err(|e| ActionError::TrashError(e.to_string()))
+    }
+    #[cfg(any(not(feature = "desktop-trash"), target_os = "android", target_os = "ios"))]
+    {
+        let _ = path;
+        Err(ActionError::TrashError(
+            "System trash is unavailable in mobile-lite/Android builds; use Quarantine mode instead.".to_string(),
+        ))
+    }
 }
 
 #[derive(Error, Debug)]
@@ -219,12 +229,19 @@ impl SafeActionExecutor {
     pub fn execute_with_progress<F>(
         &self,
         decisions: &[DedupeDecision],
-        mode: EliminationMode,
+        requested_mode: EliminationMode,
         on_progress: F,
     ) -> Result<ExecutionResult, ActionError>
     where
         F: Fn(ActionProgress) + Send + Sync + 'static,
     {
+        #[cfg(any(not(feature = "desktop-trash"), target_os = "android", target_os = "ios"))]
+        let mode = match requested_mode {
+            EliminationMode::Trash => EliminationMode::Quarantine,
+            other => other,
+        };
+        #[cfg(all(feature = "desktop-trash", not(any(target_os = "android", target_os = "ios"))))]
+        let mode = requested_mode;
         let timestamp_str = Utc::now().format("%Y%m%d_%H%M%S").to_string();
         let timestamp_display = chrono::Local::now().format("%Y-%m-%d %H.%M.%S").to_string();
         

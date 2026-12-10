@@ -13,6 +13,11 @@ edition = "2021"
 name = "app_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[features]
+default = ["desktop"]
+desktop = ["dedupp-core/desktop-audio", "dedupp-core/desktop-trash"]
+mobile-lite = ["dedupp-core/mobile-lite"]
+
 [build-dependencies]
 tauri-build = { version = "2.7.4", features = [] }
 
@@ -22,9 +27,11 @@ serde = { version = "1.0", features = ["derive"] }
 log = "0.4"
 tauri = { version = "2.12.5", features = [] }
 tauri-plugin-log = "2"
-rfd = "0.18"
-dedupp-core = { path = "../../crates/core" }
+dedupp-core = { path = "../../crates/core", default-features = false }
 dj-libraries = { path = "../../crates/dj-libraries" }
 libc = { workspace = true }
 sha2 = { workspace = true }
 ureq = { version = "2", features = ["json"] }
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+rfd = "0.18"

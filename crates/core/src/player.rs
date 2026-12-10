@@ -5,11 +5,15 @@
 use std::fs;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+#[cfg(all(feature = "desktop-audio", not(target_os = "android")))]
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex, RwLock};
+#[cfg(all(feature = "desktop-audio", not(target_os = "android")))]
 use std::thread;
 
+#[cfg(all(feature = "desktop-audio", not(target_os = "android")))]
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+#[cfg(all(feature = "desktop-audio", not(target_os = "android")))]
 use cpal::SampleFormat;
 use serde::{Deserialize, Serialize};
 
@@ -76,6 +80,7 @@ pub struct DecodedAudioPcm {
 }
 
 impl DecodedAudioPcm {
+    #[cfg_attr(not(all(feature = "desktop-audio", not(target_os = "android"))), allow(dead_code))]
     #[inline]
     fn sample_linear(&self, frame_pos: f64) -> (f32, f32) {
         if self.frames == 0 {
@@ -164,6 +169,7 @@ impl DjChannelDsp {
     }
 }
 
+#[cfg_attr(not(all(feature = "desktop-audio", not(target_os = "android"))), allow(dead_code))]
 struct SharedEngineState {
     pcm: RwLock<Option<Arc<DecodedAudioPcm>>>,
     track_id: Mutex<Option<String>>,
@@ -211,6 +217,7 @@ impl SharedEngineState {
     }
 }
 
+#[cfg(all(feature = "desktop-audio", not(target_os = "android")))]
 enum EngineCmd {
     SelectDevice(Option<String>, mpsc::Sender<Result<String, String>>),
     EnsureStream,
@@ -220,67 +227,90 @@ enum EngineCmd {
 
 pub struct NativeAudioPlayer {
     shared: Arc<SharedEngineState>,
+    #[cfg(all(feature = "desktop-audio", not(target_os = "android")))]
     tx: Mutex<Sender<EngineCmd>>,
 }
 
 impl NativeAudioPlayer {
     pub fn start() -> Self {
         let shared = Arc::new(SharedEngineState::new());
-        let (tx, rx) = mpsc::channel::<EngineCmd>();
-        let shared_bg = Arc::clone(&shared);
+        #[cfg(all(feature = "desktop-audio", not(target_os = "android")))]
+        {
+            let (tx, rx) = mpsc::channel::<EngineCmd>();
+            let shared_bg = Arc::clone(&shared);
 
-        let _ = thread::Builder::new()
-            .name("dedupp-native-audio".into())
-            .spawn(move || {
-                audio_supervisor_loop(shared_bg, rx);
-            });
+            let _ = thread::Builder::new()
+                .name("dedupp-native-audio".into())
+                .spawn(move || {
+                    audio_supervisor_loop(shared_bg, rx);
+                });
 
-        Self {
-            shared,
-            tx: Mutex::new(tx),
+            return Self {
+                shared,
+                tx: Mutex::new(tx),
+            };
+        }
+        #[cfg(not(all(feature = "desktop-audio", not(target_os = "android"))))]
+        {
+            Self { shared }
         }
     }
 
     pub fn list_output_devices() -> Vec<AudioOutputDeviceInfo> {
-        let host = cpal::default_host();
-        let def_id = host
-            .default_output_device()
-            .and_then(|d| d.id().ok())
-            .map(|id| format!("{id:?}"));
-        let Ok(devices) = host.output_devices() else {
-            return Vec::new();
-        };
-        devices
-            .filter_map(|dev| {
-                let name = dev
-                    .description()
-                    .ok()
-                    .map(|desc| desc.name().to_string())
-                    .unwrap_or_else(|| dev.to_string());
-                let id_str = dev
-                    .id()
-                    .ok()
-                    .map(|id| format!("{id:?}"))
-                    .unwrap_or_else(|| name.clone());
-                let is_default = def_id.as_deref() == Some(id_str.as_str());
-                Some(AudioOutputDeviceInfo {
-                    id: id_str,
-                    name,
-                    is_default,
+        #[cfg(all(feature = "desktop-audio", not(target_os = "android")))]
+        {
+            let host = cpal::default_host();
+            let def_id = host
+                .default_output_device()
+                .and_then(|d| d.id().ok())
+                .map(|id| format!("{id:?}"));
+            let Ok(devices) = host.output_devices() else {
+                return Vec::new();
+            };
+            return devices
+                .filter_map(|dev| {
+                    let name = dev
+                        .description()
+                        .ok()
+                        .map(|desc| desc.name().to_string())
+                        .unwrap_or_else(|| dev.to_string());
+                    let id_str = dev
+                        .id()
+                        .ok()
+                        .map(|id| format!("{id:?}"))
+                        .unwrap_or_else(|| name.clone());
+                    let is_default = def_id.as_deref() == Some(id_str.as_str());
+                    Some(AudioOutputDeviceInfo {
+                        id: id_str,
+                        name,
+                        is_default,
+                    })
                 })
-            })
-            .collect()
+                .collect();
+        }
+        #[cfg(not(all(feature = "desktop-audio", not(target_os = "android"))))]
+        {
+            Vec::new()
+        }
     }
 
     pub fn set_output_device(&self, device_id: Option<String>) -> Result<String, String> {
-        let (rep_tx, rep_rx) = mpsc::channel();
-        if let Ok(tx) = self.tx.lock() {
-            tx.send(EngineCmd::SelectDevice(device_id, rep_tx))
-                .map_err(|e| format!("Audio thread unreachable: {e}"))?;
+        #[cfg(all(feature = "desktop-audio", not(target_os = "android")))]
+        {
+            let (rep_tx, rep_rx) = mpsc::channel();
+            if let Ok(tx) = self.tx.lock() {
+                tx.send(EngineCmd::SelectDevice(device_id, rep_tx))
+                    .map_err(|e| format!("Audio thread unreachable: {e}"))?;
+            }
+            return rep_rx
+                .recv()
+                .map_err(|e| format!("Sin respuesta del dispositivo de audio: {e}"))?;
         }
-        rep_rx
-            .recv()
-            .map_err(|e| format!("Sin respuesta del dispositivo de audio: {e}"))?
+        #[cfg(not(all(feature = "desktop-audio", not(target_os = "android"))))]
+        {
+            let _ = device_id;
+            Ok("WebAudio / Mobile".to_string())
+        }
     }
 
     pub fn load_decoded_pcm(
@@ -302,6 +332,7 @@ impl NativeAudioPlayer {
         self.shared.loop_active.store(false, Ordering::Relaxed);
         self.shared.playing.store(auto_play, Ordering::Relaxed);
 
+        #[cfg(all(feature = "desktop-audio", not(target_os = "android")))]
         if let Ok(tx) = self.tx.lock() {
             let _ = tx.send(EngineCmd::EnsureStream);
             let _ = tx.send(if auto_play { EngineCmd::Play } else { EngineCmd::Pause });
@@ -328,6 +359,7 @@ impl NativeAudioPlayer {
             self.shared.ended.store(false, Ordering::Relaxed);
         }
         self.shared.playing.store(play, Ordering::Relaxed);
+        #[cfg(all(feature = "desktop-audio", not(target_os = "android")))]
         if let Ok(tx) = self.tx.lock() {
             let _ = tx.send(EngineCmd::EnsureStream);
             let _ = tx.send(if play { EngineCmd::Play } else { EngineCmd::Pause });
@@ -390,6 +422,7 @@ impl NativeAudioPlayer {
     }
 }
 
+#[cfg(all(feature = "desktop-audio", not(target_os = "android")))]
 fn open_cpal_stream(
     shared: &Arc<SharedEngineState>,
     desired_id: Option<&str>,
@@ -602,6 +635,7 @@ fn open_cpal_stream(
     Ok((stream, dev_name))
 }
 
+#[cfg(all(feature = "desktop-audio", not(target_os = "android")))]
 fn audio_supervisor_loop(shared: Arc<SharedEngineState>, rx: mpsc::Receiver<EngineCmd>) {
     let mut stream_opt: Option<cpal::Stream> = None;
     let mut selected_device_id: Option<String> = None;
@@ -648,6 +682,7 @@ fn audio_supervisor_loop(shared: Arc<SharedEngineState>, rx: mpsc::Receiver<Engi
     }
 }
 
+#[cfg(all(feature = "desktop-audio", not(target_os = "android")))]
 fn st_pause(stream_opt: &Option<cpal::Stream>) -> Result<(), cpal::Error> {
     if let Some(ref st) = stream_opt {
         st.pause()

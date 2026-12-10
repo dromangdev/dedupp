@@ -537,6 +537,13 @@ fn probe_filesystem_type(path: &Path) -> (String, String) {
         }
     }
 
+    #[cfg(target_os = "android")]
+    {
+        if let Some((norm, raw)) = probe_unix_statfs(path) {
+            return (norm, raw);
+        }
+    }
+
     #[cfg(windows)]
     {
         if let Some((norm, raw)) = probe_windows_fs(path) {
@@ -645,7 +652,7 @@ fn probe_unix_statfs(path: &Path) -> Option<(String, String)> {
     };
     let c_path = CString::new(target.as_os_str().as_bytes()).ok()?;
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     unsafe {
         let mut buf: libc::statfs = std::mem::zeroed();
         if libc::statfs(c_path.as_ptr(), &mut buf) == 0 {

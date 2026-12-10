@@ -173,73 +173,91 @@ pub async fn export_preflight_report_cmd(
     content: String,
     extension: String,
 ) -> Result<Option<String>, String> {
-    let ext = extension.trim_start_matches('.').to_ascii_lowercase();
-    let filter_label = if ext == "json" { "JSON Report" } else { "Markdown / Text" };
-    let safe_name = dj_libraries::utils::sanitize_filename(if default_filename.trim().is_empty() {
-        "preflight_cabina"
-    } else {
-        default_filename.trim()
-    });
+    #[cfg(not(all(feature = "desktop", not(target_os = "android"), not(target_os = "ios"))))]
+    {
+        let _ = (default_filename, content, extension);
+        return Err("Exportación de informe desktop deshabilitada en mobile-lite/Android (pendiente puente SAF).".to_string());
+    }
 
-    let dest_opt = tauri::async_runtime::spawn_blocking(move || {
-        rfd::FileDialog::new()
-            .set_file_name(format!("{safe_name}.{ext}"))
-            .add_filter(filter_label, &[ext.as_str()])
-            .save_file()
-    })
-    .await
-    .map_err(|e| format!("Error abriendo diálogo guardar: {e}"))?;
+    #[cfg(all(feature = "desktop", not(target_os = "android"), not(target_os = "ios")))]
+    {
+        let ext = extension.trim_start_matches('.').to_ascii_lowercase();
+        let filter_label = if ext == "json" { "JSON Report" } else { "Markdown / Text" };
+        let safe_name = dj_libraries::utils::sanitize_filename(if default_filename.trim().is_empty() {
+            "preflight_cabina"
+        } else {
+            default_filename.trim()
+        });
 
-    let Some(dest) = dest_opt else {
-        return Ok(None);
-    };
+        let dest_opt = tauri::async_runtime::spawn_blocking(move || {
+            rfd::FileDialog::new()
+                .set_file_name(format!("{safe_name}.{ext}"))
+                .add_filter(filter_label, &[ext.as_str()])
+                .save_file()
+        })
+        .await
+        .map_err(|e| format!("Error abriendo diálogo guardar: {e}"))?;
 
-    std::fs::write(&dest, content).map_err(|e| format!("No se pudo escribir informe: {e}"))?;
-    Ok(Some(dest.display().to_string()))
+        let Some(dest) = dest_opt else {
+            return Ok(None);
+        };
+
+        std::fs::write(&dest, content).map_err(|e| format!("No se pudo escribir informe: {e}"))?;
+        Ok(Some(dest.display().to_string()))
+    }
 }
 
 #[tauri::command]
 pub fn reveal_in_file_manager_cmd(path: String) -> Result<(), String> {
-    let p = PathBuf::from(&path);
-    let folder = if p.is_file() {
-        p.parent().unwrap_or(&p)
-    } else {
-        p.as_path()
-    };
-
-    #[cfg(target_os = "macos")]
+    #[cfg(target_os = "android")]
     {
-        let mut cmd = std::process::Command::new("open");
-        if p.is_file() {
-            cmd.arg("-R").arg(&p);
+        let _ = path;
+        return Err("En Android usa la vista de archivos OTG integrada.".to_string());
+    }
+
+    #[cfg(not(target_os = "android"))]
+    {
+        let p = PathBuf::from(&path);
+        let folder = if p.is_file() {
+            p.parent().unwrap_or(&p)
         } else {
-            cmd.arg(folder);
+            p.as_path()
+        };
+
+        #[cfg(target_os = "macos")]
+        {
+            let mut cmd = std::process::Command::new("open");
+            if p.is_file() {
+                cmd.arg("-R").arg(&p);
+            } else {
+                cmd.arg(folder);
+            }
+            cmd.spawn().map_err(|e| format!("Error abriendo Finder: {e}"))?;
+            return Ok(());
         }
-        cmd.spawn().map_err(|e| format!("Error abriendo Finder: {e}"))?;
-        return Ok(());
-    }
 
-    #[cfg(target_os = "windows")]
-    {
-        let mut cmd = std::process::Command::new("explorer");
-        if p.is_file() {
-            cmd.arg(format!("/select,{}", p.display()));
-        } else {
-            cmd.arg(folder);
+        #[cfg(target_os = "windows")]
+        {
+            let mut cmd = std::process::Command::new("explorer");
+            if p.is_file() {
+                cmd.arg(format!("/select,{}", p.display()));
+            } else {
+                cmd.arg(folder);
+            }
+            cmd.spawn().map_err(|e| format!("Error abriendo Explorador: {e}"))?;
+            return Ok(());
         }
-        cmd.spawn().map_err(|e| format!("Error abriendo Explorador: {e}"))?;
-        return Ok(());
-    }
 
-    #[cfg(target_os = "linux")]
-    {
-        std::process::Command::new("xdg-open")
-            .arg(folder)
-            .spawn()
-            .map_err(|e| format!("Error abriendo gestor de archivos: {e}"))?;
-        return Ok(());
-    }
+        #[cfg(target_os = "linux")]
+        {
+            std::process::Command::new("xdg-open")
+                .arg(folder)
+                .spawn()
+                .map_err(|e| format!("Error abriendo gestor de archivos: {e}"))?;
+            return Ok(());
+        }
 
-    #[allow(unreachable_code)]
-    Ok(())
+        #[allow(unreachable_code)]
+        Ok(())
+    }
 }
