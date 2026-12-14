@@ -12,7 +12,7 @@ No necesitas instalar Rust ni herramientas de desarrollo. Puedes descargar los i
 
 | Plataforma | Arquitectura | Paquete / Instalador | Estado |
 | :--- | :--- | :--- | :--- |
-| 🍏 **macOS Universal** (Apple Silicon M1–M4 e Intel) | `universal` (`arm64` + `x86_64`) | [📦 **Dedupp_0.6.2_universal.dmg**](https://github.com/dromangdev/dedupp/releases/download/v0.6.2/Dedupp_0.6.2_universal.dmg) | ✅ Estable |
+| 🍏 **macOS Universal** (Apple Silicon M1–M6 e Intel) | `universal` (`arm64` + `x86_64`) | [📦 **Dedupp_0.6.2_universal.dmg**](https://github.com/dromangdev/dedupp/releases/download/v0.6.2/Dedupp_0.6.2_universal.dmg) | ✅ Estable |
 | 🪟 **Windows** (Windows 10 / 11 de 64 bits) | `x64` | [📦 **Dedupp_0.6.2_x64-setup.exe**](https://github.com/dromangdev/dedupp/releases/download/v0.6.2/Dedupp_0.6.2_x64-setup.exe) / [📦 **MSI (.msi)**](https://github.com/dromangdev/dedupp/releases/download/v0.6.2/Dedupp_0.6.2_x64_en-US.msi) | ✅ Estable |
 | 🐧 **Linux** (Universal para cualquier distribución) | `x64` | [📦 **Dedupp_0.6.2_amd64.AppImage**](https://github.com/dromangdev/dedupp/releases/download/v0.6.2/Dedupp_0.6.2_amd64.AppImage) | ✅ Estable |
 | 🐧 **Linux** (Debian, Ubuntu, Mint) | `x64` | [📦 **Dedupp_0.6.2_amd64.deb**](https://github.com/dromangdev/dedupp/releases/download/v0.6.2/Dedupp_0.6.2_amd64.deb) | ✅ Estable |
@@ -22,11 +22,17 @@ No necesitas instalar Rust ni herramientas de desarrollo. Puedes descargar los i
 
 ---
 
-### 🍏 Cómo instalar en macOS (Apple Silicon e Intel):
+### 🍏 Cómo instalar en macOS (Apple Silicon M1–M6 e Intel):
 1. Descarga [**Dedupp_0.6.2_universal.dmg**](https://github.com/dromangdev/dedupp/releases/download/v0.6.2/Dedupp_0.6.2_universal.dmg).
-2. Abre el archivo `.dmg` con doble clic.
-3. Arrastra el icono de **Dedupp** a tu carpeta de **Aplicaciones**.
+2. Abre el archivo `.dmg` con doble clic y arrastra **Dedupp** a tu carpeta de **Aplicaciones**.
+3. Si tu Mac (especialmente **macOS Sequoia 15+ o Tahoe** en MacBook Air/Pro recientes) muestra un aviso de *"Apple no puede verificar que Dedupp no contenga software malicioso"* al abrirla por primera vez:
+   - **Vía gráfica**: Abre **Ajustes del Sistema → Privacidad y seguridad** (abajo del todo en *Seguridad*) y pulsa **Abrir igualmente**.
+   - **O desde Terminal**:
+     ```bash
+     xattr -cr /Applications/Dedupp.app
+     ```
 4. ¡Listo! Ábrelo desde Spotlight (`Cmd + Espacio`), Launchpad o el Dock.
+> 💡 *Para más detalles sobre arquitectura Apple Silicon/Intel y Gatekeeper, consulta la [Guía de macOS](docs/MACOS.md).*
 
 ### 🪟 Cómo instalar en Windows:
 1. Descarga el instalador ejecutable [**`Dedupp_0.6.2_x64-setup.exe`**](https://github.com/dromangdev/dedupp/releases/download/v0.6.2/Dedupp_0.6.2_x64-setup.exe) (NSIS recomendado) o el paquete [**`Dedupp_0.6.2_x64_en-US.msi`**](https://github.com/dromangdev/dedupp/releases/download/v0.6.2/Dedupp_0.6.2_x64_en-US.msi).
@@ -210,7 +216,7 @@ dedupp /Volumes/MI_USB_DJ --apply
 
 ## 📚 Guías Detalladas por Plataforma
 
-- 🍏 [Guía de Uso en macOS](README.md)
+- 🍏 [Guía Completa para macOS](docs/MACOS.md)
 - 🪟 [Guía Completa para Windows](docs/WINDOWS.md)
 - 🐧 [Guía Completa para Linux](docs/LINUX.md)
 

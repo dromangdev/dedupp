@@ -37,6 +37,11 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
+    "macOS": {
+      "minimumSystemVersion": "10.13",
+      "signingIdentity": "-",
+      "hardenedRuntime": false
+    },
     "windows": {
       "certificateThumbprint": null,
       "digestAlgorithm": "sha256",
