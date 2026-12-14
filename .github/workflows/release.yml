@@ -88,8 +88,10 @@ jobs:
             echo "should_publish=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Validate Frontend JS Syntax
-        run: find gui/ui -name '*.js' -exec node --check {} +
+      - name: Validate Frontend JS Syntax & i18n Parity
+        run: |
+          find gui/ui -name '*.js' -exec node --check {} +
+          node scripts/check-i18n.mjs
 
       - name: Run Workspace Tests
         run: cargo test --workspace

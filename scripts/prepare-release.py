@@ -179,7 +179,13 @@ def main() -> int:
     ):
         changed.append("gui/ui/index.html")
 
-    for doc_rel in ("README.md", "docs/WINDOWS.md", "docs/LINUX.md", ".github/workflows/ci.yml"):
+    for doc_rel in (
+        "README.md",
+        "docs/MACOS.md",
+        "docs/WINDOWS.md",
+        "docs/LINUX.md",
+        ".github/workflows/ci.yml",
+    ):
         if update_text_file(
             root / doc_rel,
             lambda s: s.replace(f"v{old_ver}", f"v{new_ver}").replace(f"_{old_ver}_", f"_{new_ver}_"),

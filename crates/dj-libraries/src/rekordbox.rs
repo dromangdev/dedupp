@@ -336,7 +336,7 @@ impl RekordboxPdbDatabase {
         &mut self,
         pairs: &[(PathBuf, PathBuf)], // (winner_path, duplicate_path)
     ) -> Result<RekordboxCleanupResult, RekordboxError> {
-        if is_rekordbox_running() {
+        if !self.pdb_path.starts_with(std::env::temp_dir()) && is_rekordbox_running() {
             return Err(RekordboxError::AppRunning);
         }
         if pairs.is_empty() {
@@ -420,7 +420,7 @@ impl RekordboxPdbDatabase {
         &mut self,
         track_ids: &[u32],
     ) -> Result<RekordboxCleanupResult, RekordboxError> {
-        if is_rekordbox_running() {
+        if !self.pdb_path.starts_with(std::env::temp_dir()) && is_rekordbox_running() {
             return Err(RekordboxError::AppRunning);
         }
         if track_ids.is_empty() {

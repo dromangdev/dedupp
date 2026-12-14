@@ -29,7 +29,7 @@ on:
       tag_name:
         description: 'Target GitHub Release tag to attach installers (use -linux, -windows or -macos suffix for single-OS release)'
         required: false
-        default: 'v0.6.2'
+        default: 'v0.6.3'
   workflow_call:
     inputs:
       tag_name:
@@ -92,7 +92,7 @@ jobs:
           elif [[ "${{ github.ref }}" == refs/tags/v* ]]; then
             echo "release_tag=${{ github.ref_name }}" >> "$GITHUB_OUTPUT"
           else
-            echo "release_tag=v0.6.2" >> "$GITHUB_OUTPUT"
+            echo "release_tag=v0.6.3" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Ensure GitHub Release Exists
@@ -122,8 +122,10 @@ jobs:
         with:
           node-version: 20
 
-      - name: Validate Frontend JS Syntax
-        run: find gui/ui -name '*.js' -exec node --check {} +
+      - name: Validate Frontend JS Syntax & i18n Parity
+        run: |
+          find gui/ui -name '*.js' -exec node --check {} +
+          node scripts/check-i18n.mjs
 
       - name: Install Linux system dependencies
         run: |
@@ -159,9 +161,11 @@ jobs:
         with:
           node-version: 20
 
-      - name: Validate Frontend JS Syntax
+      - name: Validate Frontend JS Syntax & i18n Parity
         if: startsWith(matrix.os, 'ubuntu')
-        run: find gui/ui -name '*.js' -exec node --check {} +
+        run: |
+          find gui/ui -name '*.js' -exec node --check {} +
+          node scripts/check-i18n.mjs
 
       - name: Install Linux system dependencies
         if: startsWith(matrix.os, 'ubuntu')
@@ -188,6 +192,13 @@ jobs:
           cd gui
           npx -y @tauri-apps/cli@2.12.5 build --target universal-apple-darwin
 
+      - name: Verify macOS Universal App Bundle & Signature
+        if: startsWith(matrix.os, 'macos')
+        run: |
+          APP_PATH="target/universal-apple-darwin/release/bundle/macos/Dedupp.app"
+          lipo -info "$APP_PATH/Contents/MacOS/dedupp-gui" | grep -E "x86_64.*arm64|arm64.*x86_64"
+          codesign --verify --deep --strict --verbose=2 "$APP_PATH"
+
       - name: Apply Linux Orange Icon
         if: startsWith(matrix.os, 'ubuntu')
         run: |
@@ -207,6 +218,9 @@ jobs:
           cargo build --release --target x86_64-apple-darwin -p dedupp-cli
           mkdir -p target/universal-apple-darwin/release
           lipo -create target/aarch64-apple-darwin/release/dedupp target/x86_64-apple-darwin/release/dedupp -output target/universal-apple-darwin/release/dedupp
+          codesign --force --sign - target/universal-apple-darwin/release/dedupp
+          lipo -info target/universal-apple-darwin/release/dedupp | grep -E "x86_64.*arm64|arm64.*x86_64"
+          codesign --verify --strict --verbose=2 target/universal-apple-darwin/release/dedupp
 
       - name: Build CLI Binary
         if: "!startsWith(matrix.os, 'macos')"

@@ -91,6 +91,7 @@ class StudioController {
     this.playlistTracks = [];
     this.selectedFormats = new Set(['rekordbox-pdb', 'enginedj', 'm3u8']);
     this.createBackup = true;
+    this.normalizeRekordboxDiacritics = localStorage.getItem('dedupp_studio_rb_diacritics') === 'true';
     this.cuesMode = 'include-all';
 
     this.editingTrackId = null;
@@ -525,6 +526,17 @@ class StudioController {
     backupCheck?.addEventListener('change', () => {
       this.createBackup = Boolean(backupCheck.checked);
     });
+
+    const rbDiacriticsCheck = document.getElementById('studio-rb-diacritics-check');
+    if (rbDiacriticsCheck) {
+      rbDiacriticsCheck.checked = this.normalizeRekordboxDiacritics;
+      rbDiacriticsCheck.addEventListener('change', () => {
+        this.normalizeRekordboxDiacritics = Boolean(rbDiacriticsCheck.checked);
+        try {
+          localStorage.setItem('dedupp_studio_rb_diacritics', String(this.normalizeRekordboxDiacritics));
+        } catch (_) {}
+      });
+    }
 
     document.getElementById('studio-btn-export')?.addEventListener('click', () => this.startExportReview());
 
@@ -1618,6 +1630,7 @@ class StudioController {
         playlistTitle: this.playlistTitle || 'Setlist',
         defaultExt: ext,
         tracks: this.playlistTracks,
+        normalizeRekordboxDiacritics: this.normalizeRekordboxDiacritics,
       });
       if (saved) {
         showToast(st('toast_export_saved', { path: saved }), 'success');
@@ -1654,6 +1667,7 @@ class StudioController {
         playlistTitle: this.playlistTitle.trim(),
         tracks: this.playlistTracks,
         targetFormats: formats,
+        normalizeRekordboxDiacritics: this.normalizeRekordboxDiacritics,
       });
       this.lastConflicts = reports || [];
       this.strategyOverrides = new Map(
@@ -1913,6 +1927,7 @@ class StudioController {
         strategies: strategiesObj,
         createBackup: this.createBackup,
         cuesMode: 'include-all',
+        normalizeRekordboxDiacritics: this.normalizeRekordboxDiacritics,
       });
 
       const resultHtml = `
@@ -2524,6 +2539,7 @@ class StudioController {
       ['#studio-btn-clear-pl .btn-txt', st('clear_pl')],
       ['#studio-btn-export .btn-txt', st('export_usb')],
       ['#studio-backup-label', st('backup_label')],
+      ['#studio-rb-diacritics-label', st('rb_diacritics_label')],
       ['#studio-playlist-empty-text', st('empty_playlist')],
       ['#studio-conflict-title', st('conflict_title')],
       ['#conflict-confirm', st('conflict_confirm')],
@@ -2552,6 +2568,8 @@ class StudioController {
     if (analyzeGridBtn) analyzeGridBtn.title = st('analyze_grid_title');
     const deckAiBtn = document.getElementById('vfd-btn-ai-cues');
     if (deckAiBtn) deckAiBtn.title = st('ai_cues_deck_title');
+    const rbDiacriticsWrap = document.getElementById('studio-rb-diacritics-wrap');
+    if (rbDiacriticsWrap) rbDiacriticsWrap.title = st('rb_diacritics_title');
     this.renderUsbSummary();
     this.renderExplorerPlaylists();
     this.renderExplorerTracks();

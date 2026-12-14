@@ -58,9 +58,10 @@ use dj_libraries::types::{
     UsbTransferResult,
 };
 use dj_libraries::utils::{
-    ensure_usb_relative_path, generate_uuid_v4, get_basename, get_extension, is_audio_filename,
-    build_track_match_key, parse_artist_title_from_filename, sanitize_filename,
-    sanitize_folder_segment, tracks_are_equivalent,
+    build_track_match_key, ensure_usb_relative_path, generate_uuid_v4, get_basename, get_extension,
+    is_audio_filename, normalize_rekordbox_diacritics, parse_artist_title_from_filename,
+    sanitize_filename, sanitize_filename_with_options, sanitize_folder_segment_with_options,
+    tracks_are_equivalent,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1622,7 +1623,7 @@ fn find_matching_usb_track<'a>(
         .find(|u| tracks_are_equivalent(track, *u))
 }
 
-fn sanitize_usb_relative_path(raw_rel: &str) -> String {
+fn sanitize_usb_relative_path_with_options(raw_rel: &str, strip_diacritics: bool) -> String {
     let normalized = ensure_usb_relative_path(raw_rel);
     let raw_segs: Vec<&str> = normalized
         .split('/')
@@ -1637,13 +1638,80 @@ fn sanitize_usb_relative_path(raw_rel: &str) -> String {
         .enumerate()
         .map(|(idx, seg)| {
             if idx == last_idx {
-                sanitize_filename(seg)
+                sanitize_filename_with_options(seg, strip_diacritics)
             } else {
-                sanitize_folder_segment(seg)
+                sanitize_folder_segment_with_options(seg, strip_diacritics)
             }
         })
         .collect::<Vec<String>>()
         .join("/")
+}
+
+#[inline]
+fn is_rekordbox_format(fmt: DjSoftwareId) -> bool {
+    matches!(fmt, DjSoftwareId::RekordboxPdb | DjSoftwareId::RekordboxXml)
+}
+
+fn normalize_rekordbox_playlist_title(title: &str) -> String {
+    let clean = normalize_rekordbox_diacritics(title).trim().to_string();
+    if clean.is_empty() {
+        title.trim().to_string()
+    } else {
+        clean
+    }
+}
+
+fn normalize_rekordbox_cues(cues: &[StudioCuePoint]) -> Vec<StudioCuePoint> {
+    cues.iter()
+        .map(|c| {
+            let mut copy = c.clone();
+            copy.name = normalize_rekordbox_diacritics(&copy.name);
+            copy
+        })
+        .collect()
+}
+
+#[inline]
+fn maybe_normalize_rb_text(value: &str, normalize: bool) -> String {
+    if normalize {
+        normalize_rekordbox_diacritics(value)
+    } else {
+        value.to_string()
+    }
+}
+
+#[inline]
+fn maybe_normalize_rb_opt(value: &str, normalize: bool) -> Option<String> {
+    (!value.is_empty()).then(|| maybe_normalize_rb_text(value, normalize))
+}
+
+fn build_rekordbox_xml_track(
+    tr: &StudioTrack,
+    usb_path: String,
+    normalize_diacritics: bool,
+) -> RekordboxXmlBuildTrack {
+    let cue_points = if normalize_diacritics {
+        normalize_rekordbox_cues(&tr.cue_points)
+    } else {
+        tr.cue_points.clone()
+    };
+    RekordboxXmlBuildTrack {
+        usb_path,
+        title: maybe_normalize_rb_text(&tr.title, normalize_diacritics),
+        artist: maybe_normalize_rb_text(&tr.artist, normalize_diacritics),
+        album: maybe_normalize_rb_opt(&tr.album, normalize_diacritics),
+        genre: maybe_normalize_rb_opt(&tr.genre, normalize_diacritics),
+        bpm: (tr.bpm > 0.0).then_some(tr.bpm),
+        musical_key: (!tr.musical_key.is_empty()).then(|| tr.musical_key.clone()),
+        duration_sec: (tr.duration_sec > 0).then_some(tr.duration_sec as f64),
+        bitrate_kbps: (tr.bitrate > 0).then_some(tr.bitrate),
+        sample_rate: (tr.sample_rate > 0).then_some(tr.sample_rate),
+        file_size: Some(tr.file_size),
+        year: (tr.year > 0).then_some(tr.year),
+        comment: maybe_normalize_rb_opt(&tr.comment, normalize_diacritics),
+        cue_points,
+        beat_grid: tr.beat_grid.clone(),
+    }
 }
 
 fn compute_unique_renamed_title(base: &str, existing: &[&StudioPlaylist]) -> String {
@@ -1667,11 +1735,27 @@ pub fn analyze_studio_export(
     tracks: &[StudioTrack],
     target_formats: &[DjSoftwareId],
 ) -> Result<Vec<FormatConflictReport>, String> {
+    analyze_studio_export_with_options(usb_root, playlist_title, tracks, target_formats, false)
+}
+
+/// Analyzes destination format collisions with optional Rekordbox diacritic normalization.
+pub fn analyze_studio_export_with_options(
+    usb_root: &Path,
+    playlist_title: &str,
+    tracks: &[StudioTrack],
+    target_formats: &[DjSoftwareId],
+    normalize_rekordbox_diacritics_opt: bool,
+) -> Result<Vec<FormatConflictReport>, String> {
     let summary = scan_usb_studio(usb_root)?;
     let clean_title = playlist_title.trim();
 
     let mut reports = Vec::with_capacity(target_formats.len());
     for &fmt in target_formats {
+        let lookup_title = if normalize_rekordbox_diacritics_opt && is_rekordbox_format(fmt) {
+            normalize_rekordbox_playlist_title(clean_title)
+        } else {
+            clean_title.to_string()
+        };
         let same_fmt_pls: Vec<&StudioPlaylist> = summary
             .existing_playlists
             .iter()
@@ -1680,12 +1764,12 @@ pub fn analyze_studio_export(
         let existing_pl = same_fmt_pls
             .iter()
             .copied()
-            .find(|p| p.folder_path.is_none() && p.name.trim().eq_ignore_ascii_case(clean_title))
+            .find(|p| p.folder_path.is_none() && p.name.trim().eq_ignore_ascii_case(&lookup_title))
             .or_else(|| {
                 same_fmt_pls
                     .iter()
                     .copied()
-                    .find(|p| p.name.trim().eq_ignore_ascii_case(clean_title))
+                    .find(|p| p.name.trim().eq_ignore_ascii_case(&lookup_title))
             })
             .cloned();
 
@@ -1967,10 +2051,12 @@ fn create_studio_backup(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn copy_or_reuse_track_on_usb(
     usb_root: &Path,
     tr: &StudioTrack,
     shared_audio_root: &str,
+    normalize_copied_paths: bool,
     existing_usb_tracks: &mut Vec<StudioTrack>,
     copied_local_map: &mut HashMap<String, String>,
     copied_audio_files: &mut usize,
@@ -2004,19 +2090,22 @@ fn copy_or_reuse_track_on_usb(
             let preserved_rel = tr
                 .usb_relative_path
                 .as_deref()
-                .map(sanitize_usb_relative_path)
+                .map(|p| sanitize_usb_relative_path_with_options(p, normalize_copied_paths))
                 .filter(|p| {
                     !p.is_empty() && !p.to_ascii_lowercase().starts_with("_dj_usb_sync_backup/")
                 });
             let desired_rel = if let Some(rel) = preserved_rel {
                 rel
             } else {
-                let artist_dir = sanitize_folder_segment(if tr.artist.trim().is_empty() {
-                    "Unknown Artist"
-                } else {
-                    &tr.artist
-                });
-                let safe_file = sanitize_filename(&tr.filename);
+                let artist_dir = sanitize_folder_segment_with_options(
+                    if tr.artist.trim().is_empty() {
+                        "Unknown Artist"
+                    } else {
+                        &tr.artist
+                    },
+                    normalize_copied_paths,
+                );
+                let safe_file = sanitize_filename_with_options(&tr.filename, normalize_copied_paths);
                 format!("{shared_audio_root}/{artist_dir}/{safe_file}")
             };
             let (dest_rel, was_reused) =
@@ -2078,6 +2167,7 @@ fn write_exported_playlist_to_format(
     strategy: ConflictStrategy,
     exported_tracks: &[(StudioTrack, String)],
     clear_cues_when_empty: bool,
+    normalize_rb_diacritics: bool,
     eng_db_rel: &str,
     rb_xml_rel: &str,
     traktor_nml_rel: &str,
@@ -2093,11 +2183,16 @@ fn write_exported_playlist_to_format(
         DjSoftwareId::RekordboxPdb => {
             let mut rb_tracks = Vec::with_capacity(exported_tracks.len());
             for (tr, rel) in exported_tracks {
+                let effective_cues = if normalize_rb_diacritics {
+                    normalize_rekordbox_cues(&tr.cue_points)
+                } else {
+                    tr.cue_points.clone()
+                };
                 let anlz_dir = compute_rekordbox_anlz_dir(rel);
                 let anlz_rel = format!("{anlz_dir}/ANLZ0000.DAT");
                 let anlz_abs = usb_root.join(&anlz_rel);
                 let anlz_ext_abs = usb_root.join(format!("{anlz_dir}/ANLZ0000.EXT"));
-                if !anlz_abs.is_file() || !tr.cue_points.is_empty() || clear_cues_when_empty {
+                if !anlz_abs.is_file() || !effective_cues.is_empty() || clear_cues_when_empty {
                     if let Some(parent) = anlz_abs.parent() {
                         let _ = fs::create_dir_all(parent);
                     }
@@ -2109,12 +2204,12 @@ fn write_exported_playlist_to_format(
                         } else {
                             None
                         },
-                        &tr.cue_points,
+                        &effective_cues,
                         &tr.beat_grid,
                     );
                     let _ = fs::write(&anlz_abs, &dat);
-                    if !tr.cue_points.is_empty() {
-                        let ext = build_rekordbox_anlz_ext_with_cues(rel, &tr.cue_points);
+                    if !effective_cues.is_empty() {
+                        let ext = build_rekordbox_anlz_ext_with_cues(rel, &effective_cues);
                         let _ = fs::write(&anlz_ext_abs, &ext);
                     } else if clear_cues_when_empty && anlz_ext_abs.is_file() {
                         let _ = fs::remove_file(&anlz_ext_abs);
@@ -2125,10 +2220,10 @@ fn write_exported_playlist_to_format(
                 let clean_anlz = anlz_rel.trim_start_matches('/');
                 rb_tracks.push(RekordboxBuildTrack {
                     usb_path: rel.clone(),
-                    title: tr.title.clone(),
-                    artist: tr.artist.clone(),
-                    album: (!tr.album.is_empty()).then(|| tr.album.clone()),
-                    genre: (!tr.genre.is_empty()).then(|| tr.genre.clone()),
+                    title: maybe_normalize_rb_text(&tr.title, normalize_rb_diacritics),
+                    artist: maybe_normalize_rb_text(&tr.artist, normalize_rb_diacritics),
+                    album: maybe_normalize_rb_opt(&tr.album, normalize_rb_diacritics),
+                    genre: maybe_normalize_rb_opt(&tr.genre, normalize_rb_diacritics),
                     bpm: (tr.bpm > 0.0).then_some(tr.bpm),
                     musical_key: (!tr.musical_key.is_empty()).then(|| tr.musical_key.clone()),
                     duration_sec: (tr.duration_sec > 0).then_some(tr.duration_sec as f64),
@@ -2136,7 +2231,7 @@ fn write_exported_playlist_to_format(
                     sample_rate: (tr.sample_rate > 0).then_some(tr.sample_rate),
                     file_size: Some(tr.file_size),
                     year: (tr.year > 0).then_some(tr.year),
-                    comment: (!tr.comment.is_empty()).then(|| tr.comment.clone()),
+                    comment: maybe_normalize_rb_opt(&tr.comment, normalize_rb_diacritics),
                     analyze_path: Some(format!("/{clean_anlz}")),
                 });
             }
@@ -2178,23 +2273,7 @@ fn write_exported_playlist_to_format(
                 .map(|c| parse_rekordbox_xml(&c));
             let build_tracks: Vec<RekordboxXmlBuildTrack> = exported_tracks
                 .iter()
-                .map(|(tr, rel)| RekordboxXmlBuildTrack {
-                    usb_path: rel.clone(),
-                    title: tr.title.clone(),
-                    artist: tr.artist.clone(),
-                    album: (!tr.album.is_empty()).then(|| tr.album.clone()),
-                    genre: (!tr.genre.is_empty()).then(|| tr.genre.clone()),
-                    bpm: (tr.bpm > 0.0).then_some(tr.bpm),
-                    musical_key: (!tr.musical_key.is_empty()).then(|| tr.musical_key.clone()),
-                    duration_sec: (tr.duration_sec > 0).then_some(tr.duration_sec as f64),
-                    bitrate_kbps: (tr.bitrate > 0).then_some(tr.bitrate),
-                    sample_rate: (tr.sample_rate > 0).then_some(tr.sample_rate),
-                    file_size: Some(tr.file_size),
-                    year: (tr.year > 0).then_some(tr.year),
-                    comment: (!tr.comment.is_empty()).then(|| tr.comment.clone()),
-                    cue_points: tr.cue_points.clone(),
-                    beat_grid: tr.beat_grid.clone(),
-                })
+                .map(|(tr, rel)| build_rekordbox_xml_track(tr, rel.clone(), normalize_rb_diacritics))
                 .collect();
             let xml_out = build_rekordbox_xml(
                 effective_title,
@@ -2452,6 +2531,36 @@ pub fn execute_studio_export_cancellable<F>(
     create_backup: bool,
     cues_mode: TransferCuesMode,
     cancel: Option<&AtomicBool>,
+    on_progress: F,
+) -> Result<StudioExportResult, String>
+where
+    F: FnMut(StudioExportProgress),
+{
+    execute_studio_export_cancellable_with_options(
+        usb_root,
+        playlist_title,
+        tracks,
+        target_formats,
+        strategies,
+        create_backup,
+        cues_mode,
+        false,
+        cancel,
+        on_progress,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn execute_studio_export_cancellable_with_options<F>(
+    usb_root: &Path,
+    playlist_title: &str,
+    tracks: &[StudioTrack],
+    target_formats: &[DjSoftwareId],
+    strategies: &HashMap<DjSoftwareId, ConflictStrategy>,
+    create_backup: bool,
+    cues_mode: TransferCuesMode,
+    normalize_rb_diacritics: bool,
+    cancel: Option<&AtomicBool>,
     mut on_progress: F,
 ) -> Result<StudioExportResult, String>
 where
@@ -2474,6 +2583,9 @@ where
     if active_formats.is_empty() {
         return Err("Todos los formatos seleccionados están en modo Omitir.".to_string());
     }
+
+    let normalize_copied_paths =
+        normalize_rb_diacritics && active_formats.iter().any(|&f| is_rekordbox_format(f));
 
     let total_steps = (tracks.len() + active_formats.len()).max(1);
     on_progress(StudioExportProgress {
@@ -2521,6 +2633,7 @@ where
             usb_root,
             tr,
             shared_audio_root,
+            normalize_copied_paths,
             &mut summary.existing_tracks,
             &mut copied_local_map,
             &mut copied_audio_files,
@@ -2559,18 +2672,23 @@ where
             .get(&fmt)
             .copied()
             .unwrap_or(ConflictStrategy::Update);
+        let format_title = if normalize_rb_diacritics && is_rekordbox_format(fmt) {
+            normalize_rekordbox_playlist_title(clean_title)
+        } else {
+            clean_title.to_string()
+        };
         let effective_title = if strategy == ConflictStrategy::Rename {
             let pls = existing_titles_by_fmt(fmt);
             if pls
                 .iter()
-                .any(|p| p.name.trim().eq_ignore_ascii_case(clean_title))
+                .any(|p| p.name.trim().eq_ignore_ascii_case(&format_title))
             {
-                compute_unique_renamed_title(clean_title, &pls)
+                compute_unique_renamed_title(&format_title, &pls)
             } else {
-                clean_title.to_string()
+                format_title
             }
         } else {
-            clean_title.to_string()
+            format_title
         };
 
         on_progress(StudioExportProgress {
@@ -2587,6 +2705,7 @@ where
             strategy,
             &exported_tracks,
             clear_cues_when_empty,
+            normalize_rb_diacritics,
             eng_db_rel,
             rb_xml_rel,
             traktor_nml_rel,
@@ -3129,6 +3248,7 @@ where
                 target_usb_root,
                 tr,
                 shared_audio_root,
+                false,
                 &mut target_summary.existing_tracks,
                 &mut copied_local_map,
                 &mut copied_audio_files,
@@ -3198,6 +3318,7 @@ where
                 conflict_strategy,
                 &exported_tracks,
                 clear_cues_when_empty,
+                false,
                 eng_db_rel,
                 rb_xml_rel,
                 traktor_nml_rel,
@@ -3234,6 +3355,16 @@ pub fn export_standalone_playlist(
     playlist_title: &str,
     tracks: &[StudioTrack],
 ) -> Result<(), String> {
+    export_standalone_playlist_with_options(dest_path, playlist_title, tracks, false)
+}
+
+/// Writes a standalone playlist file with optional Rekordbox diacritic normalization for `.xml`.
+pub fn export_standalone_playlist_with_options(
+    dest_path: &Path,
+    playlist_title: &str,
+    tracks: &[StudioTrack],
+    normalize_rb_diacritics: bool,
+) -> Result<(), String> {
     let ext = dest_path
         .extension()
         .and_then(|e| e.to_str())
@@ -3249,27 +3380,16 @@ pub fn export_standalone_playlist(
 
     match ext.as_str() {
         "xml" => {
+            let eff_title = if normalize_rb_diacritics {
+                normalize_rekordbox_playlist_title(playlist_title)
+            } else {
+                playlist_title.to_string()
+            };
             let items: Vec<RekordboxXmlBuildTrack> = tracks
                 .iter()
-                .map(|tr| RekordboxXmlBuildTrack {
-                    usb_path: track_rel(tr),
-                    title: tr.title.clone(),
-                    artist: tr.artist.clone(),
-                    album: (!tr.album.is_empty()).then(|| tr.album.clone()),
-                    genre: (!tr.genre.is_empty()).then(|| tr.genre.clone()),
-                    bpm: (tr.bpm > 0.0).then_some(tr.bpm),
-                    musical_key: (!tr.musical_key.is_empty()).then(|| tr.musical_key.clone()),
-                    duration_sec: (tr.duration_sec > 0).then_some(tr.duration_sec as f64),
-                    bitrate_kbps: (tr.bitrate > 0).then_some(tr.bitrate),
-                    sample_rate: (tr.sample_rate > 0).then_some(tr.sample_rate),
-                    file_size: Some(tr.file_size),
-                    year: (tr.year > 0).then_some(tr.year),
-                    comment: (!tr.comment.is_empty()).then(|| tr.comment.clone()),
-                    cue_points: tr.cue_points.clone(),
-                    beat_grid: tr.beat_grid.clone(),
-                })
+                .map(|tr| build_rekordbox_xml_track(tr, track_rel(tr), normalize_rb_diacritics))
                 .collect();
-            let xml = build_rekordbox_xml(playlist_title, &items, None, ConflictStrategy::Update);
+            let xml = build_rekordbox_xml(&eff_title, &items, None, ConflictStrategy::Update);
             fs::write(dest_path, xml).map_err(|e| e.to_string())
         }
         "nml" => {

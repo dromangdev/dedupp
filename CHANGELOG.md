@@ -6,6 +6,18 @@ El formato está basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1
 
 ---
 
+## [0.6.3] - 2026-12-14
+### Cambios
+- fix(macos): seal universal app bundle with ad-hoc signature and add macOS guide
+- feat(studio): add Rekordbox diacritics normalization checkbox
+- fix(engine-dj): relink duplicates reliably and add E2E/i18n regression test suite
+- ci(release): fall back to PR when main branch protection blocks bot push
+- ci(release): automate develop -> main release promotion, version bump, changelog and multiplatform build
+- ci: run fast Ubuntu checks on branches/PRs, ignore docs, and reserve heavy multi-OS builds for tags/releases
+- Create FUNDING.yml
+
+---
+
 ## [0.6.2] - 2026-12-09
 ### Corregido & Mejorado
 - **Compatibilidad total de exportación USB para Pioneer Rekordbox 6 / 7 (`rekordbox_pdb_codec.rs`, `rekordbox_anlz.rs`, `studio.rs`, `preflight.rs`)**:

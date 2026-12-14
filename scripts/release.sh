@@ -32,8 +32,9 @@ if git rev-parse -q --verify "refs/tags/${RELEASE_TAG}" >/dev/null; then
   exit 1
 fi
 
-echo "==> Validando sintaxis JS y tests del workspace..."
+echo "==> Validando sintaxis JS, i18n y batería completa de tests..."
 find gui/ui -name '*.js' -exec node --check {} +
+node scripts/check-i18n.mjs
 cargo test --workspace
 
 echo "==> Comiteando release ${RELEASE_TAG} en develop..."

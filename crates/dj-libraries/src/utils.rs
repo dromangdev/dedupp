@@ -5,10 +5,109 @@ pub const AUDIO_EXTENSIONS: &[&str] = &[
     "mp3", "wav", "aif", "aiff", "flac", "m4a", "mp4", "opus", "aac", "ogg", "alac",
 ];
 
-pub fn sanitize_filename(name: &str) -> String {
-    let mut out = String::with_capacity(name.len());
+#[inline]
+fn is_combining_diacritic(ch: char) -> bool {
+    matches!(
+        ch as u32,
+        0x0300..=0x036F
+            | 0x1AB0..=0x1AFF
+            | 0x1DC0..=0x1DFF
+            | 0x20D0..=0x20FF
+            | 0xFE20..=0xFE2F
+    )
+}
+
+#[inline]
+fn transliterate_diacritic_char(ch: char) -> Option<&'static str> {
+    Some(match ch {
+        'À' | 'Á' | 'Â' | 'Ã' | 'Ä' | 'Å' | 'Ā' | 'Ă' | 'Ą' | 'Ǎ' | 'Ȁ' | 'Ȃ' => "A",
+        'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' | 'ā' | 'ă' | 'ą' | 'ǎ' | 'ȁ' | 'ȃ' => "a",
+        'Æ' | 'Ǣ' => "AE",
+        'æ' | 'ǣ' => "ae",
+        'Ç' | 'Ć' | 'Ĉ' | 'Ċ' | 'Č' => "C",
+        'ç' | 'ć' | 'ĉ' | 'ċ' | 'č' => "c",
+        'Ð' | 'Ď' | 'Đ' => "D",
+        'ð' | 'ď' | 'đ' => "d",
+        'È' | 'É' | 'Ê' | 'Ë' | 'Ē' | 'Ĕ' | 'Ė' | 'Ę' | 'Ě' | 'Ȅ' | 'Ȇ' => "E",
+        'è' | 'é' | 'ê' | 'ë' | 'ē' | 'ĕ' | 'ė' | 'ę' | 'ě' | 'ȅ' | 'ȇ' => "e",
+        'Ĝ' | 'Ğ' | 'Ġ' | 'Ģ' | 'Ǧ' => "G",
+        'ĝ' | 'ğ' | 'ġ' | 'ģ' | 'ǧ' => "g",
+        'Ĥ' | 'Ħ' => "H",
+        'ĥ' | 'ħ' => "h",
+        'Ì' | 'Í' | 'Î' | 'Ï' | 'Ĩ' | 'Ī' | 'Ĭ' | 'Į' | 'İ' | 'Ǐ' | 'Ȉ' | 'Ȋ' => "I",
+        'ì' | 'í' | 'î' | 'ï' | 'ĩ' | 'ī' | 'ĭ' | 'į' | 'ı' | 'ǐ' | 'ȉ' | 'ȋ' => "i",
+        'Ĳ' => "IJ",
+        'ĳ' => "ij",
+        'Ĵ' => "J",
+        'ĵ' => "j",
+        'Ķ' | 'Ǩ' => "K",
+        'ķ' | 'ǩ' => "k",
+        'Ĺ' | 'Ļ' | 'Ľ' | 'Ŀ' | 'Ł' => "L",
+        'ĺ' | 'ļ' | 'ľ' | 'ŀ' | 'ł' => "l",
+        'Ñ' | 'Ń' | 'Ņ' | 'Ň' => "N",
+        'ñ' | 'ń' | 'ņ' | 'ň' => "n",
+        'Ò' | 'Ó' | 'Ô' | 'Õ' | 'Ö' | 'Ø' | 'Ō' | 'Ŏ' | 'Ő' | 'Ơ' | 'Ǒ' | 'Ȍ' | 'Ȏ' => "O",
+        'ò' | 'ó' | 'ô' | 'õ' | 'ö' | 'ø' | 'ō' | 'ŏ' | 'ő' | 'ơ' | 'ǒ' | 'ȍ' | 'ȏ' => "o",
+        'Œ' => "OE",
+        'œ' => "oe",
+        'Ŕ' | 'Ŗ' | 'Ř' | 'Ȑ' | 'Ȓ' => "R",
+        'ŕ' | 'ŗ' | 'ř' | 'ȑ' | 'ȓ' => "r",
+        'Ś' | 'Ŝ' | 'Ş' | 'Š' | 'Ș' => "S",
+        'ś' | 'ŝ' | 'ş' | 'š' | 'ș' => "s",
+        'ß' => "ss",
+        'ẞ' => "SS",
+        'Ţ' | 'Ť' | 'Ŧ' | 'Ț' => "T",
+        'ţ' | 'ť' | 'ŧ' | 'ț' => "t",
+        'Þ' => "TH",
+        'þ' => "th",
+        'Ù' | 'Ú' | 'Û' | 'Ü' | 'Ũ' | 'Ū' | 'Ŭ' | 'Ů' | 'Ű' | 'Ų' | 'Ư' | 'Ǔ' | 'Ȕ' | 'Ȗ' => {
+            "U"
+        }
+        'ù' | 'ú' | 'û' | 'ü' | 'ũ' | 'ū' | 'ŭ' | 'ů' | 'ű' | 'ų' | 'ư' | 'ǔ' | 'ȕ' | 'ȗ' => {
+            "u"
+        }
+        'Ŵ' => "W",
+        'ŵ' => "w",
+        'Ý' | 'Ÿ' | 'Ŷ' => "Y",
+        'ý' | 'ÿ' | 'ŷ' => "y",
+        'Ź' | 'Ż' | 'Ž' => "Z",
+        'ź' | 'ż' | 'ž' => "z",
+        '\u{2018}' | '\u{2019}' | '\u{02BC}' | '\u{00B4}' | '\u{2032}' => "'",
+        '\u{201C}' | '\u{201D}' | '\u{2033}' => "\"",
+        '\u{2013}' | '\u{2014}' | '\u{2212}' => "-",
+        '\u{00A0}' | '\u{2007}' | '\u{202F}' => " ",
+        '\u{00A1}' => "!",
+        '\u{00BF}' => "?",
+        _ => return None,
+    })
+}
+
+/// Strips combining marks and transliterates Latin diacritics into plain ASCII characters
+/// for legacy and modern Pioneer Rekordbox / CDJ / XDJ hardware compatibility.
+pub fn normalize_rekordbox_diacritics(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for ch in input.chars() {
+        if is_combining_diacritic(ch) {
+            continue;
+        }
+        if let Some(repl) = transliterate_diacritic_char(ch) {
+            out.push_str(repl);
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
+pub fn sanitize_filename_with_options(name: &str, strip_diacritics: bool) -> String {
+    let source = if strip_diacritics {
+        normalize_rekordbox_diacritics(name)
+    } else {
+        name.to_string()
+    };
+    let mut out = String::with_capacity(source.len());
     let mut prev_space = false;
-    for ch in name.chars() {
+    for ch in source.chars() {
         let mapped = match ch {
             '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' => '_',
             c if (c as u32) <= 0x1f => '_',
@@ -33,14 +132,22 @@ pub fn sanitize_filename(name: &str) -> String {
     }
 }
 
-pub fn sanitize_folder_segment(name: &str) -> String {
-    let clean = sanitize_filename(name);
+pub fn sanitize_filename(name: &str) -> String {
+    sanitize_filename_with_options(name, false)
+}
+
+pub fn sanitize_folder_segment_with_options(name: &str, strip_diacritics: bool) -> String {
+    let clean = sanitize_filename_with_options(name, strip_diacritics);
     let trimmed = clean.trim_end_matches('.');
     if trimmed.is_empty() {
         "Unknown".to_string()
     } else {
         trimmed.to_string()
     }
+}
+
+pub fn sanitize_folder_segment(name: &str) -> String {
+    sanitize_folder_segment_with_options(name, false)
 }
 
 pub fn normalize_text(value: &str) -> String {
@@ -401,4 +508,26 @@ pub fn generate_uuid_v4() -> String {
         bytes[14],
         bytes[15]
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalize_rekordbox_diacritics_handles_nfc_and_macos_nfd() {
+        assert_eq!(
+            normalize_rekordbox_diacritics("Canción de Ñoño — Café Crème & Über Øresund"),
+            "Cancion de Nono - Cafe Creme & Uber Oresund"
+        );
+        // macOS NFD decomposed combining marks (e + U+0301, n + U+0303, o + U+0308)
+        assert_eq!(
+            normalize_rekordbox_diacritics("Cafe\u{0301} Nin\u{0303}o Ko\u{0308}ln"),
+            "Cafe Nino Koln"
+        );
+        assert_eq!(
+            sanitize_filename_with_options("Sébastien Léger – L’Œuvre?.mp3", true),
+            "Sebastien Leger - L'OEuvre_.mp3"
+        );
+    }
 }

@@ -396,6 +396,8 @@ window.DeduppI18n?.registerLocale('es', {
   'studio.clear_pl': 'Vaciar',
   'studio.export_usb': 'Analizar y Exportar al USB',
   'studio.backup_label': 'Backup automático antes de escribir (_dj_usb_sync_backup)',
+  'studio.rb_diacritics_label': 'Normalizar diacríticos para Rekordbox / CDJ (á→a, ñ→n)',
+  'studio.rb_diacritics_title': 'Elimina tildes y diacríticos en nombres de archivo copiados, playlists, cues y metadatos al exportar a Rekordbox / CDJ',
   'studio.empty_playlist': 'Arrastra archivos de audio aquí o carga una playlist del USB para empezar.',
   'studio.in_usb': 'En USB',
   'studio.copy_local': 'Copiar al USB',
