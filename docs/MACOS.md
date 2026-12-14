@@ -9,8 +9,8 @@ Esta guía describe la instalación, compatibilidad de arquitecturas y particula
 ### Instalador Universal (Intel + Apple Silicon en un mismo paquete)
 No necesitas instalar Rust, Xcode ni Rosetta 2. Los instaladores oficiales de macOS son **binarios Mach-O Universales (`arm64` + `x86_64`)**:
 
-- **Aplicación de Escritorio (`.dmg`)**: [📦 **`Dedupp_0.6.2_universal.dmg`**](https://github.com/dromangdev/dedupp/releases/download/v0.6.2/Dedupp_0.6.2_universal.dmg)
-- **Binario CLI portable (`dedupp`)**: [📦 **`dedupp_0.6.2_macos_universal.tar.gz`**](https://github.com/dromangdev/dedupp/releases/download/v0.6.2/dedupp_0.6.2_macos_universal.tar.gz)
+- **Aplicación de Escritorio (`.dmg`)**: [📦 **`Dedupp_0.6.3_universal.dmg`**](https://github.com/dromangdev/dedupp/releases/download/v0.6.3/Dedupp_0.6.3_universal.dmg)
+- **Binario CLI portable (`dedupp`)**: [📦 **`dedupp_0.6.3_macos_universal.tar.gz`**](https://github.com/dromangdev/dedupp/releases/download/v0.6.3/dedupp_0.6.3_macos_universal.tar.gz)
 
 ### Compatibilidad Hardware y Sistema
 | Arquitectura / Chip | Tipo de ejecución | macOS mínimo |
@@ -49,7 +49,7 @@ Y abre **Dedupp** normalmente desde Aplicaciones o Spotlight (`Cmd + Espacio`).
 
 Si prefieres la herramienta de terminal:
 ```bash
-tar -xzvf dedupp_0.6.2_macos_universal.tar.gz
+tar -xzvf dedupp_0.6.3_macos_universal.tar.gz
 xattr -d com.apple.quarantine ./dedupp 2>/dev/null || true
 sudo install -m 755 dedupp /usr/local/bin/
 ```
