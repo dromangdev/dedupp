@@ -122,8 +122,10 @@ jobs:
         with:
           node-version: 20
 
-      - name: Validate Frontend JS Syntax
-        run: find gui/ui -name '*.js' -exec node --check {} +
+      - name: Validate Frontend JS Syntax & i18n Parity
+        run: |
+          find gui/ui -name '*.js' -exec node --check {} +
+          node scripts/check-i18n.mjs
 
       - name: Install Linux system dependencies
         run: |
@@ -159,9 +161,11 @@ jobs:
         with:
           node-version: 20
 
-      - name: Validate Frontend JS Syntax
+      - name: Validate Frontend JS Syntax & i18n Parity
         if: startsWith(matrix.os, 'ubuntu')
-        run: find gui/ui -name '*.js' -exec node --check {} +
+        run: |
+          find gui/ui -name '*.js' -exec node --check {} +
+          node scripts/check-i18n.mjs
 
       - name: Install Linux system dependencies
         if: startsWith(matrix.os, 'ubuntu')
