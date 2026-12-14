@@ -3,7 +3,10 @@ use dedupp_core::preflight::{
     remove_usb_junk_files, run_cabina_preflight, CabinaHardwareProfile, PreflightOptions,
     PreflightTagFix,
 };
-use dedupp_core::studio::{execute_studio_export, scan_usb_studio};
+use dedupp_core::studio::{
+    analyze_studio_export_with_options, execute_studio_export,
+    execute_studio_export_cancellable_with_options, scan_usb_studio,
+};
 use dedupp_core::{
     group_duplicates, DecisionEngine, DedupeCriterion, EliminationMode, SafeActionExecutor, Scanner,
     UiLang,
@@ -11,9 +14,12 @@ use dedupp_core::{
 use dj_libraries::engine_dj::{
     parse_engine_mdb, upsert_engine_playlist_mdb, EngineDjDatabase, EngineTrackInsertInput,
 };
+use dj_libraries::rekordbox_anlz::{compute_rekordbox_anlz_dir, parse_rekordbox_anlz_cues};
 use dj_libraries::rekordbox_pdb_codec::parse_rekordbox_pdb;
+use dj_libraries::rekordbox_xml::parse_rekordbox_xml;
 use dj_libraries::types::{
     AudioSourceKind, BeatGridMarker, ConflictStrategy, DjSoftwareId, StudioCuePoint, StudioTrack,
+    TransferCuesMode,
 };
 use std::collections::HashMap;
 use std::f32::consts::TAU;
@@ -410,4 +416,145 @@ fn e2e_localization_es_en_fr_consistency() {
     assert_ne!(summaries[1], summaries[2]);
 
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn e2e_studio_export_normalizes_rekordbox_diacritics_for_copied_files_and_metadata() {
+    let root = temp_test_dir("dedupp_e2e_rb_diacritics");
+    let local_dir = root.join("local");
+    let usb = root.join("usb");
+    fs::create_dir_all(&local_dir).unwrap();
+    fs::create_dir_all(&usb).unwrap();
+
+    // Includes both NFC precomposed and macOS NFD decomposed diacritics
+    let src_filename = "Cafe\u{0301} & Ñoño - Canción Ünique.wav";
+    let src_wav = local_dir.join(src_filename);
+    write_wav_pcm_16(&src_wav, 44_100, 1.5);
+    let src_size = fs::metadata(&src_wav).unwrap().len();
+
+    let tr = StudioTrack {
+        id: "tr_diacritics".into(),
+        title: "Canción Ünique".into(),
+        artist: "Café & Ñoño".into(),
+        album: "Edición Crème".into(),
+        genre: "Electrónica".into(),
+        filename: src_filename.into(),
+        local_path: Some(src_wav.display().to_string()),
+        usb_relative_path: None,
+        file_size: src_size,
+        duration_sec: 2,
+        bpm: 124.0,
+        musical_key: "8A".into(),
+        bitrate: 705,
+        sample_rate: 44_100,
+        year: 2024,
+        comment: "Álbum España".into(),
+        rating: 0,
+        artwork_data_url: None,
+        cue_points: vec![StudioCuePoint {
+            slot: 0,
+            position_sec: 0.4,
+            name: "Subidón Ñ".into(),
+            color: "#e8590c".into(),
+        }],
+        beat_grid: vec![BeatGridMarker {
+            position_sec: 0.1,
+            bpm: 124.0,
+            beat_number: 1,
+        }],
+        source_kind: AudioSourceKind::LocalFile,
+        present_in_formats: Vec::new(),
+    };
+
+    let fmts = vec![
+        DjSoftwareId::RekordboxPdb,
+        DjSoftwareId::RekordboxXml,
+        DjSoftwareId::EngineDj,
+    ];
+    let strats: HashMap<DjSoftwareId, ConflictStrategy> =
+        fmts.iter().map(|f| (*f, ConflictStrategy::Update)).collect();
+
+    let res = execute_studio_export_cancellable_with_options(
+        &usb,
+        "Sesión Verano — Málaga",
+        &[tr.clone()],
+        &fmts,
+        &strats,
+        false,
+        TransferCuesMode::IncludeAll,
+        true,
+        None,
+        |_| {},
+    )
+    .expect("diacritics-normalized export must succeed");
+    assert_eq!(res.exported_formats.len(), 3);
+    assert_eq!(res.copied_audio_files, 1);
+
+    // 1. Copied file and artist folder on USB must be ASCII without diacritics
+    let expected_rel = "Contents/Cafe & Nono/Cafe & Nono - Cancion Unique.wav";
+    assert!(
+        usb.join(expected_rel).is_file(),
+        "expected normalized audio file at {expected_rel}"
+    );
+    assert!(expected_rel.is_ascii());
+
+    // 2. Rekordbox export.pdb + ANLZ must have normalized playlist title, track metadata & cue names
+    let pdb = parse_rekordbox_pdb(
+        &fs::read(usb.join("PIONEER").join("rekordbox").join("export.pdb")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(pdb.playlists.len(), 1);
+    assert_eq!(pdb.playlists[0].name, "Sesion Verano - Malaga");
+    assert_eq!(pdb.tracks.len(), 1);
+    assert_eq!(pdb.tracks[0].usb_path, expected_rel);
+    assert_eq!(pdb.tracks[0].title, "Cancion Unique");
+    assert_eq!(pdb.tracks[0].artist, "Cafe & Nono");
+
+    let anlz_dir = compute_rekordbox_anlz_dir(expected_rel);
+    let dat_cues = parse_rekordbox_anlz_cues(
+        &fs::read(usb.join(&anlz_dir).join("ANLZ0000.DAT")).unwrap(),
+    );
+    assert_eq!(dat_cues.len(), 1);
+    let ext_cues = parse_rekordbox_anlz_cues(
+        &fs::read(usb.join(&anlz_dir).join("ANLZ0000.EXT")).unwrap(),
+    );
+    assert_eq!(ext_cues.len(), 1);
+    assert_eq!(ext_cues[0].name, "Subidon N");
+
+    // 3. Rekordbox XML must also have normalized metadata, playlist & cues
+    let rb_xml = parse_rekordbox_xml(&fs::read_to_string(usb.join("rekordbox.xml")).unwrap());
+    assert_eq!(rb_xml.playlists.len(), 1);
+    assert_eq!(rb_xml.playlists[0].name, "Sesion Verano - Malaga");
+    assert_eq!(rb_xml.tracks.len(), 1);
+    assert_eq!(rb_xml.tracks[0].usb_path, expected_rel);
+    assert_eq!(rb_xml.tracks[0].title, "Cancion Unique");
+    assert_eq!(rb_xml.tracks[0].artist, "Cafe & Nono");
+    assert_eq!(rb_xml.tracks[0].album.as_deref(), Some("Edicion Creme"));
+    assert_eq!(rb_xml.tracks[0].genre.as_deref(), Some("Electronica"));
+    assert_eq!(rb_xml.tracks[0].comment.as_deref(), Some("Album Espana"));
+    assert_eq!(rb_xml.tracks[0].cue_points[0].name, "Subidon N");
+
+    // 4. Engine DJ keeps rich UTF-8 title/playlist while linking to the exact normalized USB file
+    let eng = parse_engine_mdb(
+        &usb.join("Engine Library/Database2/m.db"),
+        "Engine Library/Database2",
+        None,
+    )
+    .unwrap();
+    assert_eq!(eng.playlists[0].title, "Sesión Verano — Málaga");
+    assert_eq!(eng.tracks[0].title, "Canción Ünique");
+    assert_eq!(eng.tracks[0].usb_path, expected_rel);
+
+    // 5. Conflict analyzer with normalize=true recognizes existing normalized Rekordbox playlist
+    let reports = analyze_studio_export_with_options(
+        &usb,
+        "Sesión Verano — Málaga",
+        &[tr],
+        &fmts,
+        true,
+    )
+    .unwrap();
+    assert!(reports.iter().all(|r| r.existing_playlist.is_some()));
+
+    let _ = fs::remove_dir_all(&root);
 }

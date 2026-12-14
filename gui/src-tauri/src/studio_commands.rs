@@ -19,10 +19,10 @@ use dedupp_core::player::{
     AudioOutputDeviceInfo, NativeAudioPlayer, PlayerParams, PlayerStatus,
 };
 use dedupp_core::studio::{
-    analyze_studio_export, analyze_usb_to_usb_transfer, collect_local_audio_tracks,
-    execute_studio_export_cancellable, execute_usb_to_usb_transfer_cancellable,
-    export_standalone_playlist, import_playlist_file_with_progress, inspect_local_audio_files,
-    scan_usb_studio_with_progress, ImportedPlaylistResult,
+    analyze_studio_export_with_options, analyze_usb_to_usb_transfer, collect_local_audio_tracks,
+    execute_studio_export_cancellable_with_options, execute_usb_to_usb_transfer_cancellable,
+    export_standalone_playlist_with_options, import_playlist_file_with_progress,
+    inspect_local_audio_files, scan_usb_studio_with_progress, ImportedPlaylistResult,
 };
 use dj_libraries::engine_dj::is_engine_dj_running;
 use dj_libraries::is_rekordbox_running;
@@ -450,15 +450,24 @@ pub async fn analyze_studio_export_cmd(
     playlist_title: String,
     tracks: Vec<StudioTrack>,
     target_formats: Vec<DjSoftwareId>,
+    normalize_rekordbox_diacritics: Option<bool>,
 ) -> Result<Vec<FormatConflictReport>, String> {
+    let strip_diacritics = normalize_rekordbox_diacritics.unwrap_or(false);
     tauri::async_runtime::spawn_blocking(move || {
-        analyze_studio_export(Path::new(&usb_root), &playlist_title, &tracks, &target_formats)
+        analyze_studio_export_with_options(
+            Path::new(&usb_root),
+            &playlist_title,
+            &tracks,
+            &target_formats,
+            strip_diacritics,
+        )
     })
     .await
     .map_err(|e| format!("Error analizando exportación: {e}"))?
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn execute_studio_export_cmd(
     app: tauri::AppHandle,
     state: State<'_, StudioState>,
@@ -469,12 +478,14 @@ pub async fn execute_studio_export_cmd(
     strategies: HashMap<DjSoftwareId, ConflictStrategy>,
     create_backup: bool,
     cues_mode: Option<TransferCuesMode>,
+    normalize_rekordbox_diacritics: Option<bool>,
 ) -> Result<StudioExportResult, String> {
     state.operation_cancel.store(false, Ordering::SeqCst);
     let cancel = Arc::clone(&state.operation_cancel);
     let effective_cues_mode = cues_mode.unwrap_or_default();
+    let strip_diacritics = normalize_rekordbox_diacritics.unwrap_or(false);
     tauri::async_runtime::spawn_blocking(move || {
-        execute_studio_export_cancellable(
+        execute_studio_export_cancellable_with_options(
             Path::new(&usb_root),
             &playlist_title,
             &tracks,
@@ -482,6 +493,7 @@ pub async fn execute_studio_export_cmd(
             &strategies,
             create_backup,
             effective_cues_mode,
+            strip_diacritics,
             Some(&cancel),
             |progress| {
                 let _ = app.emit("studio-export-progress", progress);
@@ -677,6 +689,7 @@ pub async fn export_standalone_playlist_cmd(
     playlist_title: String,
     default_ext: String,
     tracks: Vec<StudioTrack>,
+    normalize_rekordbox_diacritics: Option<bool>,
 ) -> Result<Option<String>, String> {
     let ext_clean = default_ext.trim_start_matches('.').to_ascii_lowercase();
     let ext_final = if ext_clean.is_empty() {
@@ -684,11 +697,15 @@ pub async fn export_standalone_playlist_cmd(
     } else {
         ext_clean
     };
-    let safe_name = dj_libraries::utils::sanitize_filename(if playlist_title.trim().is_empty() {
-        "Setlist"
-    } else {
-        playlist_title.trim()
-    });
+    let strip_diacritics = normalize_rekordbox_diacritics.unwrap_or(false);
+    let safe_name = dj_libraries::utils::sanitize_filename_with_options(
+        if playlist_title.trim().is_empty() {
+            "Setlist"
+        } else {
+            playlist_title.trim()
+        },
+        strip_diacritics && ext_final == "xml",
+    );
     let dest_opt = tauri::async_runtime::spawn_blocking(move || {
         rfd::FileDialog::new()
             .set_file_name(format!("{safe_name}.{ext_final}"))
@@ -707,7 +724,12 @@ pub async fn export_standalone_playlist_cmd(
 
     let dest_clone = dest.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        export_standalone_playlist(&dest_clone, &playlist_title, &tracks)
+        export_standalone_playlist_with_options(
+            &dest_clone,
+            &playlist_title,
+            &tracks,
+            strip_diacritics,
+        )
     })
     .await
     .map_err(|e| format!("Error guardando archivo: {e}"))??;
